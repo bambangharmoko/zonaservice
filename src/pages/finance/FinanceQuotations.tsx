@@ -105,11 +105,11 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
   return (
     <div className="font-sans text-xs leading-relaxed text-black">
       {/* Kop Surat Resmi Toko (Otomatis & Terkunci) */}
-      <div className="flex items-center justify-between pb-3 border-b-2 border-black mb-4 gap-4">
-        <div className="w-16 h-16 flex items-center justify-center shrink-0">
+      <div className="flex items-center justify-between pb-2.5 border-b-2 border-black mb-3 gap-3">
+        <div className="w-14 h-14 flex items-center justify-center shrink-0">
           <QRCodeSVG
             value="https://wa.me/6285183267911"
-            size={60}
+            size={52}
             bgColor="#ffffff"
             fgColor="#000000"
             level="M"
@@ -117,19 +117,21 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
         </div>
 
         <div className="text-center flex-1">
-          <h1 className="text-lg font-black tracking-wider uppercase text-black">ZONA SERVICE BALIKPAPAN</h1>
-          <p className="text-[11px] font-semibold text-neutral-800">
+          <h1 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
+            ZONA SERVICE BALIKPAPAN
+          </h1>
+          <p className="text-[10px] font-semibold text-neutral-800 mt-0.5">
             Spesialis Service Laptop, Komputer, Maintenance & Pengadaan Komponen
           </p>
-          <p className="text-[10px] text-neutral-600 mt-0.5">
+          <p className="text-[9px] text-neutral-600 mt-0.5">
             Jalan Karya Mukti II No 28 RT 26, Balikpapan • HP/WA: 0851-8326-7911 • Email: zonaservicebalikpapan@gmail.com
           </p>
         </div>
 
-        <div className="w-16 h-16 flex items-center justify-center shrink-0">
+        <div className="w-14 h-14 flex items-center justify-center shrink-0">
           <QRCodeSVG
             value={`${window.location.origin}/track/${quote.ticket_number}`}
-            size={60}
+            size={52}
             bgColor="#ffffff"
             fgColor="#000000"
             level="M"
@@ -138,19 +140,19 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Judul Surat & Identitas Dokumen */}
-      <div className="text-center mb-5">
-        <h2 className="text-sm font-bold uppercase tracking-wide border-b border-black inline-block pb-0.5">
+      <div className="text-center mb-3">
+        <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wide border-b border-black inline-block pb-0.5">
           SURAT PENAWARAN BIAYA PERBAIKAN
         </h2>
-        <p className="text-[10px] font-mono mt-1 font-semibold">
+        <p className="text-[9.5px] font-mono mt-0.5 font-semibold text-neutral-800">
           Nomor: {quote.quotation_number}
         </p>
       </div>
 
       {/* Header Meta Surat (Tanggal & Tujuan) */}
-      <div className="flex justify-between items-start mb-4 text-[11px]">
+      <div className="flex justify-between items-start mb-3 text-[10px]">
         <div>
-          <table className="text-left">
+          <table className="text-left text-[10px]">
             <tbody>
               <tr>
                 <td className="w-20 font-semibold align-top text-neutral-700">Kepada Yth.</td>
@@ -178,7 +180,7 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
         </div>
 
         <div className="text-right">
-          <table className="text-right">
+          <table className="text-right text-[10px]">
             <tbody>
               <tr>
                 <td className="font-semibold text-neutral-700">Tanggal Surat:</td>
@@ -204,7 +206,7 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Paragraf Pembuka Resmi */}
-      <div className="mb-4 text-[11px] leading-relaxed text-justify">
+      <div className="mb-2.5 text-[10px] leading-relaxed text-justify">
         <p>
           Dengan hormat,
           <br />
@@ -215,27 +217,27 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Identitas Unit & Hasil Diagnosa */}
-      <div className="mb-4">
-        <h3 className="font-bold text-[11px] uppercase bg-neutral-100 p-1 border border-black mb-1">
+      <div className="mb-3">
+        <h3 className="font-bold text-[9.5px] uppercase bg-neutral-100 px-1.5 py-0.5 border border-black mb-1">
           A. IDENTITAS PERANGKAT & HASIL DIAGNOSA AWAL
         </h3>
-        <table className="w-full text-[10.5px] border-collapse border border-black">
+        <table className="w-full text-[10px] border-collapse border border-black">
           <tbody>
             <tr>
-              <td className="border border-black p-1.5 font-semibold bg-neutral-50 w-1/4">Perangkat & Tipe</td>
-              <td className="border border-black p-1.5 font-medium">{quote.device_info}</td>
-              <td className="border border-black p-1.5 font-semibold bg-neutral-50 w-1/5">No. Seri / SN</td>
-              <td className="border border-black p-1.5 font-mono">{quote.serial_number || "-"}</td>
+              <td className="border border-black p-1 font-semibold bg-neutral-50 w-1/4">Perangkat & Tipe</td>
+              <td className="border border-black p-1 font-medium">{quote.device_info}</td>
+              <td className="border border-black p-1 font-semibold bg-neutral-50 w-1/5">No. Seri / SN</td>
+              <td className="border border-black p-1 font-mono">{quote.serial_number || "-"}</td>
             </tr>
             <tr>
-              <td className="border border-black p-1.5 font-semibold bg-neutral-50">Keluhan / Kerusakan</td>
-              <td className="border border-black p-1.5" colSpan={3}>
+              <td className="border border-black p-1 font-semibold bg-neutral-50">Keluhan / Kerusakan</td>
+              <td className="border border-black p-1" colSpan={3}>
                 {quote.damage_description || "-"}
               </td>
             </tr>
             <tr>
-              <td className="border border-black p-1.5 font-semibold bg-neutral-50">Hasil Diagnosa Teknisi</td>
-              <td className="border border-black p-1.5" colSpan={3}>
+              <td className="border border-black p-1 font-semibold bg-neutral-50">Hasil Diagnosa Teknisi</td>
+              <td className="border border-black p-1" colSpan={3}>
                 {quote.technician_diagnosis || "Pemeriksaan teknis selesai."}
               </td>
             </tr>
@@ -244,35 +246,35 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Tabel Rincian Biaya (Itemized Table) */}
-      <div className="mb-4">
-        <h3 className="font-bold text-[11px] uppercase bg-neutral-100 p-1 border border-black mb-1">
+      <div className="mb-3">
+        <h3 className="font-bold text-[9.5px] uppercase bg-neutral-100 px-1.5 py-0.5 border border-black mb-1">
           B. RINCIAN ESTIMASI BIAYA & KOMPONEN
         </h3>
-        <table className="w-full text-[10.5px] border-collapse border border-black">
+        <table className="w-full text-[10px] border-collapse border border-black">
           <thead>
             <tr className="bg-neutral-100 text-center font-bold">
-              <th className="border border-black p-1.5 w-8">No</th>
-              <th className="border border-black p-1.5 text-left">Deskripsi Jasa / Komponen Sparepart</th>
-              <th className="border border-black p-1.5 w-14">Qty</th>
-              <th className="border border-black p-1.5 w-28 text-right">Harga Satuan (Rp)</th>
-              <th className="border border-black p-1.5 w-28 text-right">Jumlah (Rp)</th>
+              <th className="border border-black p-1 w-8">No</th>
+              <th className="border border-black p-1 text-left">Deskripsi Jasa / Komponen Sparepart</th>
+              <th className="border border-black p-1 w-12">Qty</th>
+              <th className="border border-black p-1 w-24 text-right">Harga Satuan (Rp)</th>
+              <th className="border border-black p-1 w-24 text-right">Jumlah (Rp)</th>
             </tr>
           </thead>
           <tbody>
             {quote.items.map((it, idx) => (
               <tr key={idx}>
-                <td className="border border-black p-1.5 text-center font-mono">{idx + 1}</td>
-                <td className="border border-black p-1.5">
+                <td className="border border-black p-1 text-center font-mono">{idx + 1}</td>
+                <td className="border border-black p-1">
                   <span className="font-medium">{it.description}</span>
                   {it.is_sparepart && (
-                    <span className="text-[9px] text-neutral-500 block italic">Komponen / Suku Cadang</span>
+                    <span className="text-[8.5px] text-neutral-500 block italic">Komponen / Suku Cadang</span>
                   )}
                 </td>
-                <td className="border border-black p-1.5 text-center font-mono">{it.quantity}</td>
-                <td className="border border-black p-1.5 text-right font-mono">
+                <td className="border border-black p-1 text-center font-mono">{it.quantity}</td>
+                <td className="border border-black p-1 text-right font-mono">
                   {formatRupiah(it.unit_price)}
                 </td>
-                <td className="border border-black p-1.5 text-right font-mono font-semibold">
+                <td className="border border-black p-1 text-right font-mono font-semibold">
                   {formatRupiah(it.subtotal)}
                 </td>
               </tr>
@@ -280,28 +282,28 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4} className="border border-black p-1.5 text-right font-semibold bg-neutral-50">
+              <td colSpan={4} className="border border-black p-1 text-right font-semibold bg-neutral-50">
                 Subtotal Biaya:
               </td>
-              <td className="border border-black p-1.5 text-right font-mono font-semibold bg-neutral-50">
+              <td className="border border-black p-1 text-right font-mono font-semibold bg-neutral-50">
                 {formatRupiah(quote.subtotal)}
               </td>
             </tr>
             {quote.total_discount > 0 && (
               <tr>
-                <td colSpan={4} className="border border-black p-1.5 text-right font-semibold bg-neutral-50">
+                <td colSpan={4} className="border border-black p-1 text-right font-semibold bg-neutral-50">
                   Diskon:
                 </td>
-                <td className="border border-black p-1.5 text-right font-mono font-semibold text-neutral-800 bg-neutral-50">
+                <td className="border border-black p-1 text-right font-mono font-semibold text-neutral-800 bg-neutral-50">
                   -{formatRupiah(quote.total_discount)}
                 </td>
               </tr>
             )}
-            <tr className="bg-neutral-100 font-bold text-xs">
-              <td colSpan={4} className="border border-black p-2 text-right uppercase">
+            <tr className="bg-neutral-100 font-bold text-[10.5px]">
+              <td colSpan={4} className="border border-black p-1.5 text-right uppercase">
                 TOTAL ESTIMASI PENAWARAN:
               </td>
-              <td className="border border-black p-2 text-right font-mono text-sm">
+              <td className="border border-black p-1.5 text-right font-mono text-xs">
                 {formatRupiah(quote.grand_total)}
               </td>
             </tr>
@@ -310,7 +312,7 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Klausul Masa Berlaku */}
-      <div className="mb-3 p-2 bg-neutral-50 border border-black text-[10px] space-y-0.5">
+      <div className="mb-2.5 p-1.5 bg-neutral-50 border border-black text-[9px] space-y-0.5">
         <p className="font-bold">⏳ KETENTUAN MASA BERLAKU PENAWARAN:</p>
         <p>
           Penawaran ini berlaku selama <strong>14 (empat belas) hari kalender</strong> sejak tanggal surat ini
@@ -324,11 +326,14 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Syarat dan Ketentuan Layanan (7 Butir Resmi) */}
-      <div className="mb-4 text-[9px] leading-tight">
-        <h3 className="font-bold text-[10px] uppercase border-b border-black pb-0.5 mb-1">
+      <div
+        className="mb-2 text-[8.5px] leading-tight"
+        style={{ pageBreakInside: "avoid", breakInside: "avoid" }}
+      >
+        <h3 className="font-bold text-[9px] uppercase border-b border-black pb-0.5 mb-1">
           C. SYARAT DAN KETENTUAN LAYANAN SERVIS
         </h3>
-        <ol className="list-decimal pl-3.5 space-y-0.5 text-neutral-800">
+        <ol className="list-decimal pl-3 space-y-0.5 text-neutral-800">
           {OFFICIAL_TERMS.map((term, tIdx) => (
             <li key={tIdx}>
               <strong>{term.title}:</strong> {term.desc}
@@ -338,21 +343,24 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
       </div>
 
       {/* Area Tanda Tangan & Persetujuan (Approval Block) */}
-      <div className="mt-6 pt-2 border-t border-black">
-        <table className="w-full text-center text-[10.5px]">
+      <div
+        className="mt-2.5 pt-1.5 border-t border-black"
+        style={{ pageBreakInside: "avoid", breakInside: "avoid" }}
+      >
+        <table className="w-full text-center text-[10px]">
           <tbody>
             <tr>
-              <td className="w-1/2 pb-14 align-top">
+              <td className="w-1/2 pb-9 align-top">
                 <p className="font-bold">Disetujui Oleh,</p>
                 <p className="text-neutral-700">Pelanggan / Perwakilan Instansi</p>
-                <p className="text-[9px] text-neutral-500 italic mt-0.5">
+                <p className="text-[8.5px] text-neutral-500 italic mt-0.5">
                   (Tanda Tangan & Stempel Perusahaan/Instansi)
                 </p>
               </td>
-              <td className="w-1/2 pb-14 align-top">
+              <td className="w-1/2 pb-9 align-top">
                 <p className="font-bold">Hormat Kami,</p>
                 <p className="text-neutral-700">Zona Service Balikpapan</p>
-                <p className="text-[9px] text-neutral-500 italic mt-0.5">(Penanggung Jawab / Bagian Finance)</p>
+                <p className="text-[8.5px] text-neutral-500 italic mt-0.5">(Penanggung Jawab / Bagian Finance)</p>
               </td>
             </tr>
             <tr>
@@ -361,12 +369,12 @@ function QuotationDocumentView({ quote }: { quote: FinanceQuotation }) {
                   ( {quote.customer_name || "................................................."} )
                 </p>
                 {quote.customer_company && (
-                  <p className="text-[9.5px] text-neutral-600">{quote.customer_company}</p>
+                  <p className="text-[9px] text-neutral-600">{quote.customer_company}</p>
                 )}
               </td>
               <td>
                 <p className="font-bold underline">( Zona Service Balikpapan )</p>
-                <p className="text-[9.5px] text-neutral-600">Bagian Administrasi & Keuangan</p>
+                <p className="text-[9px] text-neutral-600">Bagian Administrasi & Keuangan</p>
               </td>
             </tr>
           </tbody>
@@ -677,7 +685,9 @@ export default function FinanceQuotations() {
         userId: user?.id,
       });
 
-      toast.info(`Penawaran ${rejectConfirmTarget.quotation_number} ditandai ditolak.`);
+      toast.info(
+        `Penawaran ${rejectConfirmTarget.quotation_number} ditolak. Status tiket servis otomatis diubah menjadi "Cancel by Customer".`
+      );
       setRejectConfirmTarget(null);
       if (previewQuotation?.id === rejectConfirmTarget.id) {
         setPreviewQuotation((prev) => (prev ? { ...prev, status: "rejected" } : null));
@@ -718,9 +728,109 @@ export default function FinanceQuotations() {
     window.open(`https://wa.me/${formattedPhone}?text=${msg}`, "_blank");
   };
 
-  // Print PDF
-  const handlePrintQuotation = () => {
-    window.print();
+  // Print PDF via clean isolated iframe (avoids Radix UI dialog overlay, portals, dark mode and scrolling traps)
+  const handlePrintQuotation = (targetQuote?: FinanceQuotation) => {
+    const quote = targetQuote || previewQuotation;
+    if (!quote) return;
+
+    const printNode = document.getElementById("printable-quotation");
+    if (!printNode) {
+      window.print();
+      return;
+    }
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "quotation-print-frame";
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.visibility = "hidden";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc) {
+      window.print();
+      return;
+    }
+
+    let styles = "";
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
+      styles += el.outerHTML;
+    });
+
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
+      <html lang="id">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>Surat Penawaran - ${quote.quotation_number}</title>
+          ${styles}
+          <style>
+            @page {
+              size: A4 portrait;
+              margin: 8mm 12mm 8mm 12mm;
+            }
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              background-color: #ffffff !important;
+              color: #000000 !important;
+              font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            * {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+              box-sizing: border-box;
+            }
+            #quotation-print-sheet {
+              width: 100% !important;
+              max-width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              background: #ffffff !important;
+              color: #000000 !important;
+            }
+            #quotation-print-sheet > div {
+              box-shadow: none !important;
+              border: none !important;
+              padding: 0 !important;
+              margin: 0 !important;
+              min-height: 0 !important;
+              max-width: 100% !important;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="quotation-print-sheet">
+            ${printNode.innerHTML}
+          </div>
+        </body>
+      </html>
+    `);
+    doc.close();
+
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (err) {
+        console.error("Print iframe failed, fallback to window.print():", err);
+        window.print();
+      } finally {
+        setTimeout(() => {
+          try {
+            document.body.removeChild(iframe);
+          } catch {}
+        }, 1500);
+      }
+    }, 250);
   };
 
   // Filtered quotations list
@@ -755,7 +865,7 @@ export default function FinanceQuotations() {
       <div className="space-y-6 max-w-7xl mx-auto print:p-0 print:m-0">
         {/* Printable Document (Only visible when printing) */}
         {previewQuotation && (
-          <div className="hidden print:block text-black bg-white w-full p-4">
+          <div className="hidden print:block text-black bg-white w-full p-0 m-0">
             <QuotationDocumentView quote={previewQuotation} />
           </div>
         )}
@@ -993,6 +1103,22 @@ export default function FinanceQuotations() {
                         >
                           <Eye className="h-3.5 w-3.5" />
                           <span>Preview A4</span>
+                        </Button>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs gap-1 text-primary hover:bg-primary/10 border-primary/30"
+                          onClick={() => {
+                            setPreviewQuotation(quote);
+                            setTimeout(() => {
+                              handlePrintQuotation(quote);
+                            }, 150);
+                          }}
+                          title="Cetak Langsung Format A4"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Cetak</span>
                         </Button>
 
                         <Button
@@ -1607,9 +1733,20 @@ export default function FinanceQuotations() {
                 <XCircle className="h-5 w-5" />
                 Tandai Penawaran Ditolak
               </AlertDialogTitle>
-              <AlertDialogDescription className="text-xs">
-                Apakah Anda yakin ingin menandai Surat Penawaran{" "}
-                <strong>#{rejectConfirmTarget?.quotation_number}</strong> sebagai ditolak oleh pelanggan?
+              <AlertDialogDescription className="text-xs space-y-2">
+                <p>
+                  Apakah Anda yakin ingin menandai Surat Penawaran{" "}
+                  <strong>#{rejectConfirmTarget?.quotation_number}</strong> sebagai ditolak oleh pelanggan?
+                </p>
+                <div className="p-2 rounded bg-destructive/10 text-destructive text-[11px] space-y-1">
+                  <p className="font-semibold">⚠️ Tindakan Otomatis Sistem:</p>
+                  <p>
+                    • Status tiket servis terkait <strong>#{rejectConfirmTarget?.ticket_number}</strong> akan otomatis diubah menjadi <strong>"Cancel by Customer"</strong>.
+                  </p>
+                  <p>
+                    • Komponen sparepart (jika ada yang sempat dialokasikan pada tiket ini) akan otomatis dikembalikan ke inventaris stok.
+                  </p>
+                </div>
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1619,7 +1756,7 @@ export default function FinanceQuotations() {
                 disabled={rejecting}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                {rejecting ? "Menyimpan..." : "Tandai Ditolak"}
+                {rejecting ? "Menyimpan..." : "Konfirmasi Tolak (Cancel by Customer)"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

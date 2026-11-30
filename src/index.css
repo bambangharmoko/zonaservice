@@ -129,6 +129,11 @@
     padding: 0 !important;
     margin: 0 !important;
   }
+
+  /* Hilangkan seluruh portal Radix UI (modal, dialog, backdrop) saat mencetak dokumen */
+  [data-radix-portal] {
+    display: none !important;
+  }
 }
 
 /* â”€â”€ PWA Standalone Mode: Nonaktifkan seleksi teks biasa â”€â”€ */

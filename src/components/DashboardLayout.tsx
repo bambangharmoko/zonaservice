@@ -194,7 +194,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
 
       <div
         className={cn(
-          "flex-1 flex flex-col min-h-screen min-w-0 transition-all duration-300 print:min-h-0 print:block",
+          "flex-1 flex flex-col min-h-screen min-w-0 transition-all duration-300 print:min-h-0 print:block print:pl-0",
           sidebarOpen ? "md:pl-64" : "md:pl-0"
         )}
       >

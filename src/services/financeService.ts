@@ -1379,9 +1379,29 @@ export const financeService = {
         const author = options?.authorName || "Finance";
         if (newStatus === "approved") {
           const nextStatus = options?.nextTicketStatus || "Perbaikan";
+
+          const { data: ticketData } = await supabase
+            .from("service_orders")
+            .select("unit_checks")
+            .eq("id", updatedQuote.ticket_id)
+            .single();
+          const currentChecks = (ticketData?.unit_checks || {}) as Record<string, any>;
+
           await supabase
             .from("service_orders")
-            .update({ status: nextStatus as any })
+            .update({
+              status: nextStatus as any,
+              unit_checks: {
+                ...currentChecks,
+                _latest_quotation: {
+                  ...(currentChecks._latest_quotation || {}),
+                  id: updatedQuote.id,
+                  quotation_number: updatedQuote.quotation_number,
+                  grand_total: updatedQuote.grand_total,
+                  status: "approved",
+                },
+              } as any,
+            })
             .eq("id", updatedQuote.ticket_id);
 
           await supabase.from("service_updates").insert({
@@ -1391,10 +1411,48 @@ export const financeService = {
             updated_by: options?.userId,
           });
         } else if (newStatus === "rejected") {
+          const { data: ticketData } = await supabase
+            .from("service_orders")
+            .select("*")
+            .eq("id", updatedQuote.ticket_id)
+            .single();
+
+          if (ticketData) {
+            try {
+              await financeService.restoreCancelledTicketSpareparts(ticketData);
+            } catch (err) {
+              console.warn("Failed to restore spareparts on quotation rejection:", err);
+            }
+
+            const currentChecks = (ticketData.unit_checks || {}) as Record<string, any>;
+            await supabase
+              .from("service_orders")
+              .update({
+                status: "Cancelled" as any,
+                unit_checks: {
+                  ...currentChecks,
+                  _latest_quotation: {
+                    ...(currentChecks._latest_quotation || {}),
+                    id: updatedQuote.id,
+                    quotation_number: updatedQuote.quotation_number,
+                    grand_total: updatedQuote.grand_total,
+                    status: "rejected",
+                  },
+                } as any,
+              })
+              .eq("id", updatedQuote.ticket_id);
+          } else {
+            await supabase
+              .from("service_orders")
+              .update({ status: "Cancelled" as any })
+              .eq("id", updatedQuote.ticket_id);
+          }
+
           await supabase.from("service_updates").insert({
             order_id: updatedQuote.ticket_id,
-            status: "Menunggu Persetujuan Pelanggan" as any,
-            description: `[PENAWARAN DITOLAK] Penawaran ${updatedQuote.quotation_number} tidak disetujui / ditolak oleh pelanggan. Dicatat oleh ${author}.`,
+            status: "Cancelled" as any,
+            cancel_type: "Cancel by Customer",
+            description: `[PENAWARAN DITOLAK] Pelanggan menolak Surat Penawaran ${updatedQuote.quotation_number} (Rp ${updatedQuote.grand_total.toLocaleString("id-ID")}). Status tiket otomatis diubah menjadi Cancel by Customer oleh ${author}.`,
             updated_by: options?.userId,
           });
         }
