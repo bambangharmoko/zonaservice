@@ -568,12 +568,12 @@ export default function FinancePOS() {
                         )}
                       </div>
 
-                      <div className="mt-3 pt-2 border-t border-border/40 flex items-center justify-between">
-                        <span className="font-bold text-xs sm:text-sm text-emerald-400">
+                      <div className="mt-3 pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-1 min-w-0">
+                        <span className="font-bold text-xs sm:text-sm text-emerald-400 truncate min-w-0" title={formatRupiah(prod.selling_price)}>
                           {formatRupiah(prod.selling_price)}
                         </span>
                         {inCartItem && (
-                          <Badge className="bg-emerald-600 text-white text-[10px] h-5 px-1.5">
+                          <Badge className="bg-emerald-600 text-white text-[10px] h-5 px-1.5 shrink-0">
                             {inCartItem.quantity} di keranjang
                           </Badge>
                         )}
@@ -946,9 +946,9 @@ export default function FinancePOS() {
                         <span>-{formatRupiah(discountAmount)}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-base font-extrabold pt-2 border-t text-foreground">
+                    <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-extrabold pt-2 border-t text-foreground min-w-0">
                       <span>Grand Total</span>
-                      <span className="text-emerald-400">{formatRupiah(grandTotal)}</span>
+                      <span className="text-emerald-400 font-mono truncate" title={formatRupiah(grandTotal)}>{formatRupiah(grandTotal)}</span>
                     </div>
                   </div>
 

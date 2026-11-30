@@ -254,7 +254,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           <NotificationBell />
         </header>
 
-        <main className="flex-1 overflow-auto px-3 py-4 sm:px-4 md:p-6 print:overflow-visible print:p-0">{children}</main>
+        <main className="flex-1 overflow-auto px-3 py-4 sm:px-4 md:p-6 print:overflow-visible print:p-0 min-w-0">{children}</main>
       </div>
     </div>
   );

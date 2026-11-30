@@ -904,57 +904,60 @@ export default function FinanceQuotations() {
         </div>
 
         {/* Stats Summary Row - Screen only */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
-          <Card className="hover:shadow-sm transition-shadow">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground font-medium">Total Penawaran</p>
-                <p className="text-2xl font-bold mt-0.5">{stats.total}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Surat resmi diterbitkan</p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 print:hidden">
+          <Card className="hover:shadow-sm transition-shadow min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] sm:text-xs text-muted-foreground font-medium truncate">Total Penawaran</p>
+                <p className="text-lg sm:text-2xl font-bold mt-0.5 truncate">{stats.total}</p>
+                <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Surat resmi terbit</p>
               </div>
-              <div className="p-3 bg-muted rounded-xl text-primary">
-                <FileText className="h-5 w-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="hover:shadow-sm transition-shadow">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground font-medium">Menunggu Respon</p>
-                <p className="text-2xl font-bold mt-0.5 text-amber-500">{stats.sent}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Masa berlaku 14 hari</p>
-              </div>
-              <div className="p-3 bg-amber-500/10 rounded-xl text-amber-500">
-                <Clock className="h-5 w-5" />
+              <div className="p-2 sm:p-3 bg-muted rounded-lg sm:rounded-xl text-primary shrink-0">
+                <FileText className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-sm transition-shadow">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground font-medium">Disetujui Pelanggan</p>
-                <p className="text-2xl font-bold mt-0.5 text-success">{stats.approved}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Lanjut proses perbaikan</p>
+          <Card className="hover:shadow-sm transition-shadow min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] sm:text-xs text-muted-foreground font-medium truncate">Menunggu Respon</p>
+                <p className="text-lg sm:text-2xl font-bold mt-0.5 text-amber-500 truncate">{stats.sent}</p>
+                <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Berlaku 14 hari</p>
               </div>
-              <div className="p-3 bg-success/10 rounded-xl text-success">
-                <CheckCircle2 className="h-5 w-5" />
+              <div className="p-2 sm:p-3 bg-amber-500/10 rounded-lg sm:rounded-xl text-amber-500 shrink-0">
+                <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-sm transition-shadow">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground font-medium">Total Nilai Penawaran</p>
-                <p className="text-lg font-bold mt-0.5 truncate text-foreground">
+          <Card className="hover:shadow-sm transition-shadow min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] sm:text-xs text-muted-foreground font-medium truncate">Disetujui Pelanggan</p>
+                <p className="text-lg sm:text-2xl font-bold mt-0.5 text-success truncate">{stats.approved}</p>
+                <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Lanjut perbaikan</p>
+              </div>
+              <div className="p-2 sm:p-3 bg-success/10 rounded-lg sm:rounded-xl text-success shrink-0">
+                <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="col-span-2 sm:col-span-1 hover:shadow-sm transition-shadow min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] sm:text-xs text-muted-foreground font-medium truncate">Total Nilai Penawaran</p>
+                <p
+                  className="text-sm sm:text-base lg:text-lg font-bold mt-0.5 truncate text-foreground"
+                  title={formatRupiah(stats.totalNominal)}
+                >
                   {formatRupiah(stats.totalNominal)}
                 </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Akumulasi estimasi aktif</p>
+                <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Akumulasi estimasi aktif</p>
               </div>
-              <div className="p-3 bg-primary/10 rounded-xl text-primary">
-                <Building className="h-5 w-5" />
+              <div className="p-2 sm:p-3 bg-primary/10 rounded-lg sm:rounded-xl text-primary shrink-0">
+                <Building className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>
@@ -1085,19 +1088,25 @@ export default function FinanceQuotations() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-0 border-border/60">
-                      <div className="text-right">
-                        <p className="text-xs text-muted-foreground">Total Penawaran</p>
-                        <p className="text-base font-bold text-foreground font-mono">
-                          {formatRupiah(quote.grand_total)}
-                        </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between md:justify-end gap-2.5 sm:gap-3 shrink-0 pt-2.5 md:pt-0 border-t md:border-0 border-border/60 min-w-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto min-w-0">
+                        <span className="text-xs text-muted-foreground sm:hidden font-medium">Total Penawaran:</span>
+                        <div className="text-right min-w-0">
+                          <p className="text-xs text-muted-foreground hidden sm:block">Total Penawaran</p>
+                          <p
+                            className="text-sm sm:text-base font-bold text-foreground font-mono truncate"
+                            title={formatRupiah(quote.grand_total)}
+                          >
+                            {formatRupiah(quote.grand_total)}
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end w-full sm:w-auto">
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-8 text-xs gap-1"
+                          className="h-8 text-xs gap-1 px-2.5"
                           onClick={() => setPreviewQuotation(quote)}
                           title="Lihat & Cetak Format A4"
                         >
@@ -1108,7 +1117,7 @@ export default function FinanceQuotations() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-8 text-xs gap-1 text-primary hover:bg-primary/10 border-primary/30"
+                          className="h-8 text-xs gap-1 px-2.5 text-primary hover:bg-primary/10 border-primary/30"
                           onClick={() => {
                             setPreviewQuotation(quote);
                             setTimeout(() => {
@@ -1118,13 +1127,13 @@ export default function FinanceQuotations() {
                           title="Cetak Langsung Format A4"
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Cetak</span>
+                          <span>Cetak</span>
                         </Button>
 
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-success hover:text-success hover:bg-success/10"
+                          className="h-8 w-8 text-success hover:text-success hover:bg-success/10 shrink-0"
                           onClick={() => sendQuotationWhatsApp(quote)}
                           title="Kirim ke WhatsApp"
                         >
@@ -1136,17 +1145,17 @@ export default function FinanceQuotations() {
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-8 text-xs text-success border-success/30 hover:bg-success/10 gap-1"
+                              className="h-8 text-xs text-success border-success/30 hover:bg-success/10 gap-1 px-2.5 shrink-0"
                               onClick={() => setApproveConfirmTarget(quote)}
                               title="Tandai Disetujui & Lanjutkan Tiket"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span className="hidden lg:inline">Setujui</span>
+                              <span>Setujui</span>
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                              className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
                               onClick={() => setRejectConfirmTarget(quote)}
                               title="Tandai Ditolak"
                             >

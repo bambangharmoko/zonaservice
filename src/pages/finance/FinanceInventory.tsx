@@ -285,41 +285,46 @@ export default function FinanceInventory() {
         </div>
 
         {/* Top Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Total Item Barang</p>
-                <p className="text-xl font-bold mt-1">{products.length} Produk</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Total Item Barang</p>
+                <p className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 truncate">{products.length} Produk</p>
               </div>
-              <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center">
-                <Package className="h-5 w-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Estimasi Nilai Aset Stok (HPP)</p>
-                <p className="text-xl font-bold mt-1 text-emerald-400">{formatRupiah(totalAssetValue)}</p>
-              </div>
-              <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <TrendingUp className="h-5 w-5" />
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0">
+                <Package className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Stok Menipis / Kritis</p>
-                <p className="text-xl font-bold mt-1 text-amber-400">
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Estimasi Nilai Aset Stok (HPP)</p>
+                <p
+                  className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 text-emerald-400 truncate"
+                  title={formatRupiah(totalAssetValue)}
+                >
+                  {formatRupiah(totalAssetValue)}
+                </p>
+              </div>
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
+                <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Stok Menipis / Kritis</p>
+                <p className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 text-amber-400 truncate">
                   {products.filter((p) => p.stock <= p.min_stock).length} Produk
                 </p>
               </div>
-              <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center">
-                <AlertTriangle className="h-5 w-5" />
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>

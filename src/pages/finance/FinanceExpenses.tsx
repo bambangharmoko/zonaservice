@@ -220,39 +220,49 @@ export default function FinanceExpenses() {
         </div>
 
         {/* Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Pengeluaran Hari Ini</p>
-                <p className="text-xl font-bold mt-1 text-amber-400">{formatRupiah(todayExpenses)}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Pengeluaran Hari Ini</p>
+                <p
+                  className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 text-amber-400 truncate"
+                  title={formatRupiah(todayExpenses)}
+                >
+                  {formatRupiah(todayExpenses)}
+                </p>
               </div>
-              <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center">
-                <Calendar className="h-5 w-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Pengeluaran Bulan Ini</p>
-                <p className="text-xl font-bold mt-1 text-rose-400">{formatRupiah(thisMonthExpenses)}</p>
-              </div>
-              <div className="h-10 w-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center">
-                <ArrowDownRight className="h-5 w-5" />
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
+                <Calendar className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-border/60">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Total Catatan</p>
-                <p className="text-xl font-bold mt-1">{expenses.length} Transaksi</p>
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Pengeluaran Bulan Ini</p>
+                <p
+                  className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 text-rose-400 truncate"
+                  title={formatRupiah(thisMonthExpenses)}
+                >
+                  {formatRupiah(thisMonthExpenses)}
+                </p>
               </div>
-              <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center">
-                <ReceiptText className="h-5 w-5" />
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center shrink-0">
+                <ArrowDownRight className="h-4 w-4 sm:h-5 sm:w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Total Catatan</p>
+                <p className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 truncate">{expenses.length} Transaksi</p>
+              </div>
+              <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0">
+                <ReceiptText className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
             </CardContent>
           </Card>

@@ -225,103 +225,118 @@ export default function FinanceOverview() {
         </div>
 
         {/* 5 Kartu Metrik Utama Sesuai PRD */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
           {/* 1. Omzet */}
-          <Card className="border-border/60 shadow-sm hover:border-emerald-500/40 transition-all">
-            <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <Card className="border-border/60 shadow-sm hover:border-emerald-500/40 transition-all overflow-hidden min-w-0">
+            <CardHeader className="p-3 sm:p-4 pb-1 sm:pb-2 flex flex-row items-center justify-between space-y-0 gap-1.5">
+              <CardTitle className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
                 1. Omzet (Kotor)
               </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
-                <TrendingUp className="h-4 w-4" />
+              <div className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
             </CardHeader>
-            <CardContent className="p-4 pt-1">
-              <div className="text-xl font-bold tracking-tight text-foreground truncate">
+            <CardContent className="p-3 sm:p-4 pt-1 min-w-0 overflow-hidden">
+              <div
+                className="text-sm sm:text-lg lg:text-xl font-bold tracking-tight text-foreground truncate"
+                title={formatRupiah(omzet)}
+              >
                 {formatRupiah(omzet)}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
-                <span>{filteredInvoices.length} nota transaksi lunas</span>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 sm:mt-1 flex items-center gap-1 truncate">
+                <span>{filteredInvoices.length} nota lunas</span>
               </p>
             </CardContent>
           </Card>
 
           {/* 2. Total Modal (HPP) */}
-          <Card className="border-border/60 shadow-sm hover:border-blue-500/40 transition-all">
-            <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <Card className="border-border/60 shadow-sm hover:border-blue-500/40 transition-all overflow-hidden min-w-0">
+            <CardHeader className="p-3 sm:p-4 pb-1 sm:pb-2 flex flex-row items-center justify-between space-y-0 gap-1.5">
+              <CardTitle className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
                 2. Modal (HPP)
               </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center">
-                <ShoppingBag className="h-4 w-4" />
+              <div className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
             </CardHeader>
-            <CardContent className="p-4 pt-1">
-              <div className="text-xl font-bold tracking-tight text-foreground truncate">
+            <CardContent className="p-3 sm:p-4 pt-1 min-w-0 overflow-hidden">
+              <div
+                className="text-sm sm:text-lg lg:text-xl font-bold tracking-tight text-foreground truncate"
+                title={formatRupiah(totalModalHpp)}
+              >
                 {formatRupiah(totalModalHpp)}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                Harga modal barang terjual
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 sm:mt-1 truncate">
+                Harga modal barang
               </p>
             </CardContent>
           </Card>
 
           {/* 3. Laba Kotor */}
-          <Card className="border-border/60 shadow-sm hover:border-cyan-500/40 transition-all">
-            <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <Card className="border-border/60 shadow-sm hover:border-cyan-500/40 transition-all overflow-hidden min-w-0">
+            <CardHeader className="p-3 sm:p-4 pb-1 sm:pb-2 flex flex-row items-center justify-between space-y-0 gap-1.5">
+              <CardTitle className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
                 3. Laba Kotor
               </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
-                <DollarSign className="h-4 w-4" />
+              <div className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
             </CardHeader>
-            <CardContent className="p-4 pt-1">
-              <div className="text-xl font-bold tracking-tight text-cyan-500 truncate">
+            <CardContent className="p-3 sm:p-4 pt-1 min-w-0 overflow-hidden">
+              <div
+                className="text-sm sm:text-lg lg:text-xl font-bold tracking-tight text-cyan-500 truncate"
+                title={formatRupiah(labaKotor)}
+              >
                 {formatRupiah(labaKotor)}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                Omzet dikurangi HPP barang
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 sm:mt-1 truncate">
+                Omzet - HPP barang
               </p>
             </CardContent>
           </Card>
 
           {/* 4. Pengeluaran Operasional */}
-          <Card className="border-border/60 shadow-sm hover:border-amber-500/40 transition-all">
-            <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <Card className="border-border/60 shadow-sm hover:border-amber-500/40 transition-all overflow-hidden min-w-0">
+            <CardHeader className="p-3 sm:p-4 pb-1 sm:pb-2 flex flex-row items-center justify-between space-y-0 gap-1.5">
+              <CardTitle className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
                 4. Biaya Operasional
               </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center">
-                <ArrowDownRight className="h-4 w-4" />
+              <div className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center">
+                <ArrowDownRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
             </CardHeader>
-            <CardContent className="p-4 pt-1">
-              <div className="text-xl font-bold tracking-tight text-amber-500 truncate">
+            <CardContent className="p-3 sm:p-4 pt-1 min-w-0 overflow-hidden">
+              <div
+                className="text-sm sm:text-lg lg:text-xl font-bold tracking-tight text-amber-500 truncate"
+                title={formatRupiah(pengeluaranOperasional)}
+              >
                 {formatRupiah(pengeluaranOperasional)}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
-                <span>{filteredExpenses.length} catatan pengeluaran</span>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 sm:mt-1 flex items-center gap-1 truncate">
+                <span>{filteredExpenses.length} pengeluaran</span>
               </p>
             </CardContent>
           </Card>
 
           {/* 5. Laba Bersih */}
-          <Card className="border-border/60 shadow-sm bg-gradient-to-br from-emerald-500/5 via-card to-card hover:border-emerald-500/50 transition-all">
-            <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-emerald-400 font-bold">
+          <Card className="col-span-2 sm:col-span-2 lg:col-span-1 border-border/60 shadow-sm bg-gradient-to-br from-emerald-500/5 via-card to-card hover:border-emerald-500/50 transition-all overflow-hidden min-w-0">
+            <CardHeader className="p-3 sm:p-4 pb-1 sm:pb-2 flex flex-row items-center justify-between space-y-0 gap-1.5">
+              <CardTitle className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider text-emerald-400 font-bold truncate">
                 5. Laba Bersih
               </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                <ArrowUpRight className="h-4 w-4" />
+              <div className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
             </CardHeader>
-            <CardContent className="p-4 pt-1">
-              <div className={`text-xl font-extrabold tracking-tight truncate ${labaBersih >= 0 ? "text-emerald-400" : "text-rose-500"}`}>
+            <CardContent className="p-3 sm:p-4 pt-1 min-w-0 overflow-hidden">
+              <div
+                className={`text-base sm:text-xl lg:text-2xl font-extrabold tracking-tight truncate ${labaBersih >= 0 ? "text-emerald-400" : "text-rose-500"}`}
+                title={formatRupiah(labaBersih)}
+              >
                 {formatRupiah(labaBersih)}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                Laba Kotor - Operasional
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 sm:mt-1 truncate">
+                Laba Kotor - Biaya Operasional
               </p>
             </CardContent>
           </Card>

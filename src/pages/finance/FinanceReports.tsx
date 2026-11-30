@@ -322,38 +322,56 @@ export default function FinanceReports() {
         </div>
 
         {/* Financial Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <Card className="border-border/60">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground uppercase font-semibold">Total Pemasukan (Omzet)</p>
-              <p className="text-xl font-bold mt-1 text-emerald-400">{formatRupiah(totalOmzet)}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">{filteredInvoices.length} nota transaksi</p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 min-w-0 overflow-hidden">
+              <p className="text-[10.5px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Total Pemasukan (Omzet)</p>
+              <p
+                className="text-sm sm:text-lg lg:text-xl font-bold mt-0.5 sm:mt-1 text-emerald-400 truncate"
+                title={formatRupiah(totalOmzet)}
+              >
+                {formatRupiah(totalOmzet)}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">{filteredInvoices.length} nota transaksi</p>
             </CardContent>
           </Card>
 
-          <Card className="border-border/60">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground uppercase font-semibold">Total Modal (HPP)</p>
-              <p className="text-xl font-bold mt-1 text-blue-400">{formatRupiah(totalHpp)}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Biaya kulakan barang terjual</p>
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 min-w-0 overflow-hidden">
+              <p className="text-[10.5px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Total Modal (HPP)</p>
+              <p
+                className="text-sm sm:text-lg lg:text-xl font-bold mt-0.5 sm:mt-1 text-blue-400 truncate"
+                title={formatRupiah(totalHpp)}
+              >
+                {formatRupiah(totalHpp)}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Biaya kulakan barang</p>
             </CardContent>
           </Card>
 
-          <Card className="border-border/60">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground uppercase font-semibold">Biaya Operasional</p>
-              <p className="text-xl font-bold mt-1 text-rose-400">{formatRupiah(totalPengeluaran)}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">{filteredExpenses.length} catatan pengeluaran</p>
+          <Card className="border-border/60 min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 min-w-0 overflow-hidden">
+              <p className="text-[10.5px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Biaya Operasional</p>
+              <p
+                className="text-sm sm:text-lg lg:text-xl font-bold mt-0.5 sm:mt-1 text-rose-400 truncate"
+                title={formatRupiah(totalPengeluaran)}
+              >
+                {formatRupiah(totalPengeluaran)}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">{filteredExpenses.length} catatan pengeluaran</p>
             </CardContent>
           </Card>
 
-          <Card className="border-border/60 bg-gradient-to-br from-emerald-500/5 to-card">
-            <CardContent className="p-4">
-              <p className="text-xs text-emerald-400 uppercase font-bold">Laba Bersih Akhir</p>
-              <p className={`text-xl font-extrabold mt-1 ${labaBersih >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+          <Card className="border-border/60 bg-gradient-to-br from-emerald-500/5 to-card min-w-0 overflow-hidden">
+            <CardContent className="p-3 sm:p-4 min-w-0 overflow-hidden">
+              <p className="text-[10.5px] sm:text-xs text-emerald-400 uppercase font-bold truncate">Laba Bersih Akhir</p>
+              <p
+                className={`text-sm sm:text-lg lg:text-xl font-extrabold mt-0.5 sm:mt-1 truncate ${labaBersih >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                title={formatRupiah(labaBersih)}
+              >
                 {formatRupiah(labaBersih)}
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Setelah dikurangi HPP & Biaya</p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">Setelah HPP & Biaya</p>
             </CardContent>
           </Card>
         </div>
