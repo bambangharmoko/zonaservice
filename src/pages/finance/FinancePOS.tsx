@@ -54,10 +54,12 @@ import {
   Check,
   Tag,
   Info,
+  MessageCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
+import { QRCodeSVG } from "qrcode.react";
 
 interface CartItem {
   id: string;
@@ -72,6 +74,212 @@ interface CartItem {
   is_from_ticket?: boolean;
   is_service_labor?: boolean;
   product?: FinanceProduct;
+}
+
+function formatRupiahHelper(val: number) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(val || 0);
+}
+
+// ─────────────────────────────────────────────────────────────
+// OFFICIAL A6 RECEIPT DOCUMENT VIEW (105 mm x 148 mm)
+// ─────────────────────────────────────────────────────────────
+function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const trackingUrl = invoice.ticket_number
+    ? `${origin}/track/${invoice.ticket_number}`
+    : "https://wa.me/6285183267911";
+
+  return (
+    <div className="font-mono text-black text-[9px] leading-snug w-full max-w-[360px] mx-auto p-1 bg-white select-text">
+      {/* Kop Toko Resmi */}
+      <div className="flex items-center justify-between pb-1.5 border-b border-dashed border-black gap-2">
+        <div className="w-11 h-11 flex items-center justify-center shrink-0">
+          <QRCodeSVG
+            value="https://wa.me/6285183267911"
+            size={42}
+            bgColor="#ffffff"
+            fgColor="#000000"
+            level="M"
+          />
+        </div>
+        <div className="text-center flex-1">
+          <h1 className="font-extrabold text-[12px] tracking-wider uppercase leading-tight text-black">
+            ZONA SERVICE
+          </h1>
+          <p className="text-[8px] font-semibold text-neutral-800">
+            Spesialis Laptop, Komputer & Suku Cadang
+          </p>
+          <p className="text-[7.5px] text-neutral-600 mt-0.5 leading-tight">
+            Jl. Karya Mukti II No 28 RT 26, Balikpapan
+          </p>
+          <p className="text-[7.5px] font-bold text-neutral-800">
+            Telp / WA: 0851-8326-7911
+          </p>
+        </div>
+        <div className="w-11 h-11 flex items-center justify-center shrink-0">
+          <QRCodeSVG
+            value={trackingUrl}
+            size={42}
+            bgColor="#ffffff"
+            fgColor="#000000"
+            level="M"
+          />
+        </div>
+      </div>
+
+      {/* Judul & Nomor Nota */}
+      <div className="text-center py-1 border-b border-dashed border-black">
+        <p className="font-bold uppercase text-[9.5px] tracking-wide">
+          NOTA TRANSAKSI / STRUK PEMBAYARAN
+        </p>
+        <p className="font-bold text-[9.5px] mt-0.5">
+          NO: {invoice.invoice_number}
+        </p>
+      </div>
+
+      {/* Metadata Transaksi */}
+      <div className="py-1 border-b border-dashed border-black text-[8.5px] space-y-0.5">
+        <div className="flex justify-between">
+          <span className="text-neutral-600">Tanggal:</span>
+          <span className="font-semibold">
+            {format(parseISO(invoice.date || invoice.created_at), "dd/MM/yyyy HH:mm")}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-neutral-600">Pelanggan:</span>
+          <span className="font-bold text-black">{invoice.customer_name}</span>
+        </div>
+        {invoice.ticket_number && (
+          <div className="flex justify-between font-bold">
+            <span className="text-neutral-600">Ref. Tiket Servis:</span>
+            <span>#{invoice.ticket_number}</span>
+          </div>
+        )}
+        {invoice.device_info && (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Perangkat:</span>
+            <span className="font-medium text-right max-w-[200px] truncate">{invoice.device_info}</span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-neutral-600">Kasir / Admin:</span>
+          <span>{invoice.author_name || "Finance"}</span>
+        </div>
+        {invoice.status === "void" && (
+          <div className="p-0.5 text-center font-bold text-red-600 border border-red-600 mt-1">
+            *** NOTA TELAH DIBATALKAN (VOID) ***
+          </div>
+        )}
+      </div>
+
+      {/* Rincian Item (Itemized List) */}
+      <div className="py-1 border-b border-dashed border-black space-y-1">
+        <div className="flex justify-between font-bold text-[8px] uppercase border-b border-neutral-300 pb-0.5">
+          <span>Deskripsi Item</span>
+          <span>Jumlah (Rp)</span>
+        </div>
+        {(invoice.items || []).map((item, idx) => (
+          <div key={idx} className="space-y-0.5 text-[8.5px]">
+            <div className="font-semibold flex justify-between">
+              <span>{item.product_name}</span>
+              {item.is_from_ticket && (
+                <span className="text-[7.5px] font-normal italic">[Sparepart Servis]</span>
+              )}
+            </div>
+            <div className="flex justify-between text-neutral-600 text-[8px]">
+              <span>
+                {item.quantity} x {formatRupiahHelper(item.selling_price)}
+              </span>
+              <span className="font-semibold text-black">{formatRupiahHelper(item.subtotal)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Perhitungan Pembayaran */}
+      <div className="py-1 border-b border-dashed border-black text-[8.5px] space-y-0.5">
+        <div className="flex justify-between text-neutral-600">
+          <span>Subtotal:</span>
+          <span>{formatRupiahHelper(invoice.subtotal)}</span>
+        </div>
+        {invoice.total_discount > 0 && (
+          <div className="flex justify-between text-neutral-800">
+            <span>Diskon:</span>
+            <span>-{formatRupiahHelper(invoice.total_discount)}</span>
+          </div>
+        )}
+        <div className="flex justify-between font-extrabold text-[10px] pt-0.5 border-t border-neutral-300 text-black">
+          <span>TOTAL AKHIR:</span>
+          <span>{formatRupiahHelper(invoice.grand_total)}</span>
+        </div>
+        <div className="flex justify-between text-neutral-600 pt-0.5">
+          <span>Bayar ({invoice.payment_method}):</span>
+          <span>{formatRupiahHelper(invoice.amount_paid)}</span>
+        </div>
+        {invoice.change_amount > 0 && (
+          <div className="flex justify-between text-neutral-600">
+            <span>Kembalian:</span>
+            <span className="font-semibold">{formatRupiahHelper(invoice.change_amount)}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Masa Garansi Servis */}
+      <div className="py-1 border-b border-dashed border-black text-[8px] space-y-0.5 bg-neutral-50 px-1">
+        <div className="flex justify-between font-bold">
+          <span>Masa Garansi Servis:</span>
+          <span>
+            {invoice.warranty_duration && invoice.warranty_duration > 0
+              ? `${invoice.warranty_duration} Hari Kalender`
+              : "Tanpa Garansi"}
+          </span>
+        </div>
+        {invoice.warranty_duration && invoice.warranty_duration > 0 && invoice.warranty_end_date && (
+          <div className="flex justify-between text-neutral-700">
+            <span>Berlaku Hingga:</span>
+            <span className="font-semibold">
+              {format(parseISO(invoice.warranty_end_date), "dd MMMM yyyy", { locale: idLocale })}
+            </span>
+          </div>
+        )}
+        {invoice.warranty_notes && (
+          <p className="text-[7.5px] text-neutral-600 italic mt-0.5">
+            Ketentuan: {invoice.warranty_notes}
+          </p>
+        )}
+      </div>
+
+      {/* Syarat & Ketentuan Singkat Toko */}
+      <div className="py-1 border-b border-dashed border-black text-[7.5px] text-neutral-600 leading-tight space-y-0.5">
+        <p className="font-semibold text-black">Ketentuan Transaksi & Garansi:</p>
+        <p>1. Simpan nota struk ini sebagai bukti sah klaim garansi servis.</p>
+        <p>2. Garansi tidak berlaku bila segel rusak, human error, atau cairan.</p>
+        <p>3. Barang retail yang dibeli tidak dapat ditukar kecuali bergaransi.</p>
+      </div>
+
+      {/* Footer & Tanda Tangan */}
+      <div className="pt-1.5 text-center text-[7.5px] text-neutral-600 space-y-1">
+        <p className="font-semibold text-black text-[8px]">
+          Terima kasih atas kunjungan & kepercayaan Anda!
+        </p>
+        <p>Scan QR code di atas untuk cek garansi/tiket atau hubungi WhatsApp.</p>
+        <div className="flex justify-between pt-2 px-3 text-center text-[7.5px]">
+          <div>
+            <p className="pb-5">Pelanggan,</p>
+            <p className="font-semibold">( {invoice.customer_name} )</p>
+          </div>
+          <div>
+            <p className="pb-5">Hormat Kami,</p>
+            <p className="font-semibold">( Zona Service )</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function FinancePOS() {
@@ -412,8 +620,153 @@ export default function FinancePOS() {
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  // Print A6 Receipt using isolated hidden iframe (guarantees A6 paper size & avoids modal traps)
+  const handlePrint = (targetInvoice?: FinanceInvoice) => {
+    const inv = targetInvoice || printedInvoice;
+    if (!inv) return;
+
+    const printNode = document.getElementById("printable-receipt-a6");
+    if (!printNode) {
+      window.print();
+      return;
+    }
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "receipt-print-frame";
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.visibility = "hidden";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc) {
+      window.print();
+      return;
+    }
+
+    let styles = "";
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
+      styles += el.outerHTML;
+    });
+
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
+      <html lang="id">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>Nota Struk - ${inv.invoice_number}</title>
+          ${styles}
+          <style>
+            @page {
+              size: A6 portrait;
+              margin: 4mm 5mm 4mm 5mm;
+            }
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              background-color: #ffffff !important;
+              color: #000000 !important;
+              font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            * {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+              box-sizing: border-box;
+            }
+            #receipt-a6-sheet {
+              width: 100% !important;
+              max-width: 95mm !important;
+              margin: 0 auto !important;
+              padding: 0 !important;
+              background: #ffffff !important;
+              color: #000000 !important;
+              font-size: 9px !important;
+              line-height: 1.35 !important;
+            }
+            #receipt-a6-sheet > div {
+              box-shadow: none !important;
+              border: none !important;
+              padding: 0 !important;
+              margin: 0 !important;
+              min-height: 0 !important;
+              max-width: 100% !important;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="receipt-a6-sheet">
+            ${printNode.innerHTML}
+          </div>
+        </body>
+      </html>
+    `);
+    doc.close();
+
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (err) {
+        console.error("Print iframe failed, fallback to window.print():", err);
+        window.print();
+      } finally {
+        setTimeout(() => {
+          try {
+            document.body.removeChild(iframe);
+          } catch {}
+        }, 1500);
+      }
+    }, 250);
+  };
+
+  // WhatsApp receipt share
+  const sendInvoiceWhatsApp = (inv: FinanceInvoice) => {
+    if (!inv.customer_phone) {
+      toast.error("Nomor WhatsApp pelanggan tidak tercantum pada nota ini");
+      return;
+    }
+    const cleanPhone = inv.customer_phone.replace(/\D/g, "");
+    const formattedPhone = cleanPhone.startsWith("0") ? `62${cleanPhone.slice(1)}` : cleanPhone;
+    const origin = window.location.origin;
+    const trackUrl = inv.ticket_number ? `${origin}/track/${inv.ticket_number}` : "";
+
+    const itemsText = (inv.items || [])
+      .map((it) => `• ${it.product_name} (${it.quantity}x @ ${formatRupiah(it.selling_price)}) = ${formatRupiah(it.subtotal)}`)
+      .join("\n");
+
+    const warrantyText = inv.warranty_duration && inv.warranty_duration > 0
+      ? `\n🛡️ *Garansi Servis:* ${inv.warranty_duration} Hari (s/d ${format(parseISO(inv.warranty_end_date!), "dd MMMM yyyy", { locale: idLocale })})`
+      : "";
+
+    const trackText = trackUrl ? `\n🔍 *Lacak Status Tiket:* ${trackUrl}` : "";
+
+    const msg = encodeURIComponent(
+      `Halo Bapak/Ibu *${inv.customer_name}*,\n\n` +
+      `Terima kasih telah bertransaksi di *Zona Service Balikpapan*! 🙏\n\n` +
+      `📄 *No. Nota:* ${inv.invoice_number}\n` +
+      `📅 *Tanggal:* ${format(parseISO(inv.date || inv.created_at), "dd/MM/yyyy HH:mm")}\n` +
+      (inv.device_info ? `💻 *Perangkat:* ${inv.device_info}\n` : "") +
+      `\n*Rincian Pembelian:*\n${itemsText}\n\n` +
+      `💰 *Total:* ${formatRupiah(inv.grand_total)}\n` +
+      `💳 *Pembayaran (${inv.payment_method}):* ${formatRupiah(inv.amount_paid)}\n` +
+      (inv.change_amount > 0 ? `💵 *Kembalian:* ${formatRupiah(inv.change_amount)}\n` : "") +
+      warrantyText +
+      trackText +
+      `\n\nSimpan pesan ini sebagai bukti sah transaksi & klaim garansi Anda.\n\n` +
+      `*Zona Service Balikpapan*\n` +
+      `Jl. Karya Mukti II No 28 RT 26, Balikpapan\n` +
+      `WhatsApp: 0851-8326-7911`
+    );
+
+    window.open(`https://wa.me/${formattedPhone}?text=${msg}`, "_blank");
   };
 
   const formatRupiah = (val: number) => {
@@ -450,6 +803,12 @@ export default function FinancePOS() {
   return (
     <DashboardLayout>
       <div className="space-y-4 max-w-7xl mx-auto">
+        {/* Printable Receipt (Only visible when printing with browser Ctrl+P) */}
+        {printedInvoice && (
+          <div className="hidden print:block text-black bg-white w-full p-0 m-0">
+            <ReceiptDocumentViewA6 invoice={printedInvoice} />
+          </div>
+        )}
         {/* Top Header & Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1210,152 +1569,87 @@ export default function FinancePOS() {
           </DialogContent>
         </Dialog>
 
-        {/* DIALOG: CETAK STRUK / NOTA MINIMALIS */}
+        {/* DIALOG: CETAK STRUK / NOTA FORMAT A6 */}
         <Dialog open={!!printedInvoice} onOpenChange={(open) => !open && setPrintedInvoice(null)}>
-          <DialogContent className="max-w-md p-6">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Printer className="h-5 w-5 text-emerald-400" />
-                Struk Nota Transaksi
-              </DialogTitle>
-            </DialogHeader>
-
-            {printedInvoice && (
-              <div ref={printAreaRef} className="space-y-4 py-2 text-foreground font-mono text-xs">
-                {/* Header Struk */}
-                <div className="text-center pb-3 border-b border-dashed border-border space-y-1">
-                  <h3 className="font-extrabold text-base tracking-wider">ZONA SERVICE</h3>
-                  <p className="text-[11px] text-muted-foreground">
-                    Jl. Ahmad Yani No.118, Balikpapan
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">Telp / WA: 0811-540-4999</p>
-                </div>
-
-                {/* Metadata */}
-                <div className="space-y-1 text-[11px] pb-2 border-b border-dashed border-border">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">No. Nota:</span>
-                    <span className="font-bold">{printedInvoice.invoice_number}</span>
-                  </div>
-                  {printedInvoice.ticket_number && (
-                    <div className="flex justify-between text-purple-400 font-bold">
-                      <span>Ref. Tiket Servis:</span>
-                      <span>#{printedInvoice.ticket_number}</span>
-                    </div>
-                  )}
-                  {printedInvoice.device_info && (
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Perangkat / Unit:</span>
-                      <span className="font-medium text-foreground">{printedInvoice.device_info}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Tanggal:</span>
-                    <span>
-                      {format(parseISO(printedInvoice.date || printedInvoice.created_at), "dd/MM/yyyy HH:mm")}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Pelanggan:</span>
-                    <span>{printedInvoice.customer_name}</span>
-                  </div>
-                  {printedInvoice.status === "void" && (
-                    <div className="p-1 rounded bg-rose-500/20 text-rose-400 text-center font-bold text-xs mt-1">
-                      *** NOTA TELAH DIBATALKAN (VOID) ***
-                    </div>
-                  )}
-                </div>
-
-                {/* Items */}
-                <div className="space-y-1.5 py-1">
-                  {(printedInvoice.items || []).map((item, idx) => (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="font-medium flex items-center justify-between">
-                        <span>{item.product_name}</span>
-                        {item.is_from_ticket && (
-                          <span className="text-[9px] text-cyan-400 font-normal">[Sparepart Servis]</span>
-                        )}
-                      </div>
-                      <div className="flex justify-between text-[11px] text-muted-foreground">
-                        <span>
-                          {item.quantity} x {formatRupiah(item.selling_price)}
-                        </span>
-                        <span className="text-foreground font-bold">{formatRupiah(item.subtotal)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Totals */}
-                <div className="space-y-1 pt-2 border-t border-dashed border-border text-[11px]">
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Subtotal</span>
-                    <span>{formatRupiah(printedInvoice.subtotal)}</span>
-                  </div>
-                  {printedInvoice.total_discount > 0 && (
-                    <div className="flex justify-between text-amber-400">
-                      <span>Diskon</span>
-                      <span>-{formatRupiah(printedInvoice.total_discount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-sm font-extrabold pt-1 border-t text-foreground">
-                    <span>TOTAL</span>
-                    <span>{formatRupiah(printedInvoice.grand_total)}</span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground pt-1">
-                    <span>Bayar ({printedInvoice.payment_method})</span>
-                    <span>{formatRupiah(printedInvoice.amount_paid)}</span>
-                  </div>
-                  {printedInvoice.change_amount > 0 && (
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Kembalian</span>
-                      <span>{formatRupiah(printedInvoice.change_amount)}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Masa Garansi pada Struk */}
-                <div className="pt-2 border-t border-dashed border-border space-y-0.5 text-[11px]">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Masa Garansi Servis:</span>
-                    <span className="font-bold text-foreground">
-                      {printedInvoice.warranty_duration && printedInvoice.warranty_duration > 0
-                        ? `${printedInvoice.warranty_duration} Hari`
-                        : "Tanpa Garansi"}
-                    </span>
-                  </div>
-                  {printedInvoice.warranty_duration && printedInvoice.warranty_duration > 0 && printedInvoice.warranty_end_date && (
-                    <div className="flex justify-between text-[10px] text-emerald-400">
-                      <span>Berlaku Hingga:</span>
-                      <span>{format(parseISO(printedInvoice.warranty_end_date), "dd MMMM yyyy", { locale: idLocale })}</span>
-                    </div>
-                  )}
-                  {printedInvoice.warranty_notes && (
-                    <p className="text-[10px] text-muted-foreground italic">
-                      Ketentuan: {printedInvoice.warranty_notes}
-                    </p>
-                  )}
-                </div>
-
-                <div className="text-center pt-4 pb-1 border-t border-dashed border-border text-[10px] text-muted-foreground">
-                  <p>Terima kasih atas kunjungan & kepercayaan Anda!</p>
-                  <p className="mt-0.5">Garansi servis dan penukaran barang berlaku sesuai syarat & ketentuan.</p>
+          <DialogContent className="max-w-lg max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background">
+            <DialogHeader className="p-4 border-b bg-muted/20 flex flex-row items-center justify-between">
+              <div>
+                <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                  <Printer className="h-5 w-5 text-emerald-500" />
+                  Struk Nota Transaksi
+                </DialogTitle>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
+                    Format Kertas: A6 (105 x 148 mm)
+                  </Badge>
+                  <span className="text-xs font-mono text-muted-foreground font-semibold">
+                    {printedInvoice?.invoice_number}
+                  </span>
                 </div>
               </div>
-            )}
 
-            <DialogFooter className="flex gap-2 sm:justify-end">
+              <div className="flex items-center gap-1.5">
+                {printedInvoice?.customer_phone && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs gap-1 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10"
+                    onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
+                    title="Kirim Struk ke WhatsApp Pelanggan"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">WhatsApp</span>
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => handlePrint()}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 h-8 text-xs shadow-sm"
+                  title="Cetak Nota Ukuran A6"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Cetak (A6)</span>
+                </Button>
+              </div>
+            </DialogHeader>
+
+            {/* A6 Paper Canvas Preview Container */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
+              {printedInvoice && (
+                <div
+                  id="printable-receipt-a6"
+                  ref={printAreaRef}
+                  className="bg-white text-black w-full max-w-[360px] shadow-md rounded border border-neutral-300 p-4 font-mono text-xs"
+                >
+                  <ReceiptDocumentViewA6 invoice={printedInvoice} />
+                </div>
+              )}
+            </div>
+
+            <DialogFooter className="p-3 border-t bg-muted/20 flex flex-row items-center justify-between">
               <Button variant="outline" size="sm" onClick={() => setPrintedInvoice(null)}>
                 Tutup
               </Button>
-              <Button
-                size="sm"
-                onClick={handlePrint}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              >
-                <Printer className="h-4 w-4" />
-                Cetak Struk
-              </Button>
+              <div className="flex items-center gap-2">
+                {printedInvoice?.customer_phone && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10 gap-1 sm:hidden"
+                    onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => handlePrint()}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm"
+                >
+                  <Printer className="h-4 w-4" />
+                  Cetak Nota A6
+                </Button>
+              </div>
             </DialogFooter>
           </DialogContent>
         </Dialog>
