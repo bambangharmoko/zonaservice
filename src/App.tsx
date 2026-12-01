@@ -68,6 +68,7 @@ const App = () => (
                 <Route path="/dashboard/finance" element={<ProtectedRoute><FinanceRoute><FinanceOverview /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/pos" element={<ProtectedRoute><FinanceRoute><FinancePOS /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/quotations" element={<ProtectedRoute><FinanceRoute><FinanceQuotations /></FinanceRoute></ProtectedRoute>} />
+                <Route path="/dashboard/finance/customers" element={<ProtectedRoute><FinanceRoute><CustomerManagement /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/inventory" element={<ProtectedRoute><FinanceRoute><FinanceInventory /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/expenses" element={<ProtectedRoute><FinanceRoute><FinanceExpenses /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/reports" element={<ProtectedRoute><FinanceRoute><FinanceReports /></FinanceRoute></ProtectedRoute>} />

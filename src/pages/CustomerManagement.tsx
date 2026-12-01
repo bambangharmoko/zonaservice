@@ -34,8 +34,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Search, Edit, Trash2, ArrowLeft, Filter, ShieldCheck } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Search, Edit, Trash2, ArrowLeft, Filter, ShieldCheck, Plus, Building2, Mail } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
 import { useUpdateEffect } from "@/hooks/useUpdateEffect";
 
@@ -44,6 +44,7 @@ interface SavedCustomer {
   customer_name: string;
   customer_phone: string;
   customer_email: string | null;
+  nama_perusahaan?: string | null;
   created_at: string;
   created_by: string;
 }
@@ -51,16 +52,27 @@ interface SavedCustomer {
 export default function CustomerManagementPage() {
   const { user, hasRole } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isFinanceWorkspace = location.pathname.startsWith("/dashboard/finance");
   const [customers, setCustomers] = useState<SavedCustomer[]>([]);
   const [search, setSearch] = useSessionStorageState("customers_search", "");
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useSessionStorageState("customers_page", 1);
   const itemsPerPage = 10;
 
+  // Create new customer
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCompany, setNewCompany] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [creating, setCreating] = useState(false);
+
   // Edit
   const [editOpen, setEditOpen] = useState(false);
   const [editCustomer, setEditCustomer] = useState<SavedCustomer | null>(null);
   const [editName, setEditName] = useState("");
+  const [editCompany, setEditCompany] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
 
@@ -109,7 +121,8 @@ export default function CustomerManagementPage() {
     return (
       c.customer_name.toLowerCase().includes(q) ||
       c.customer_phone.includes(q) ||
-      (c.customer_email || "").toLowerCase().includes(q)
+      (c.customer_email || "").toLowerCase().includes(q) ||
+      (c.nama_perusahaan || "").toLowerCase().includes(q)
     );
   });
 
@@ -120,9 +133,56 @@ export default function CustomerManagementPage() {
   const totalPages = Math.ceil(filtered.length / itemsPerPage);
   const paginatedData = filtered.slice((page - 1) * itemsPerPage, page * itemsPerPage);
 
+  const handleCreateCustomer = async () => {
+    if (!newName.trim() || !newPhone.trim()) {
+      toast.error("Nama pelanggan dan No HP wajib diisi!");
+      return;
+    }
+    if (!user?.id) {
+      toast.error("Sesi login tidak valid");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const payload: any = {
+        customer_name: newName.trim(),
+        customer_phone: newPhone.trim(),
+        customer_email: newEmail.trim() || null,
+        nama_perusahaan: newCompany.trim() || null,
+        created_by: user.id,
+      };
+
+      let { error } = await supabase.from("saved_customers").insert(payload);
+
+      // Graceful fallback if nama_perusahaan column hasn't been migrated yet
+      if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
+        delete payload.nama_perusahaan;
+        const retry = await supabase.from("saved_customers").insert(payload);
+        error = retry.error;
+      }
+
+      if (error) {
+        toast.error("Gagal menambah pelanggan: " + error.message);
+        return;
+      }
+
+      toast.success("Pelanggan baru berhasil disimpan!");
+      setCreateOpen(false);
+      setNewName("");
+      setNewCompany("");
+      setNewPhone("");
+      setNewEmail("");
+      fetchCustomers();
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const openEdit = (c: SavedCustomer) => {
     setEditCustomer(c);
     setEditName(c.customer_name);
+    setEditCompany(c.nama_perusahaan || "");
     setEditPhone(c.customer_phone);
     setEditEmail(c.customer_email || "");
     setEditOpen(true);
@@ -133,14 +193,27 @@ export default function CustomerManagementPage() {
       toast.error("Nama dan No HP wajib diisi!");
       return;
     }
-    const { error } = await supabase
+    const updatePayload: any = {
+      customer_name: editName.trim(),
+      customer_phone: editPhone.trim(),
+      customer_email: editEmail.trim() || null,
+      nama_perusahaan: editCompany.trim() || null,
+    };
+
+    let { error } = await supabase
       .from("saved_customers")
-      .update({
-        customer_name: editName.trim(),
-        customer_phone: editPhone.trim(),
-        customer_email: editEmail.trim() || null,
-      })
+      .update(updatePayload)
       .eq("id", editCustomer.id);
+
+    if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
+      delete updatePayload.nama_perusahaan;
+      const retry = await supabase
+        .from("saved_customers")
+        .update(updatePayload)
+        .eq("id", editCustomer.id);
+      error = retry.error;
+    }
+
     if (error) {
       toast.error("Gagal menyimpan: " + error.message);
       return;
@@ -288,18 +361,37 @@ export default function CustomerManagementPage() {
   return (
     <DashboardLayout>
       <div className="max-w-3xl mx-auto space-y-4">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate("/dashboard")}>
-            <ArrowLeft className="h-4 w-4" />
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(isFinanceWorkspace ? "/dashboard/finance" : "/dashboard")}
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div>
+              <h1 className="text-xl font-bold">Kelola Data Pelanggan</h1>
+              <p className="text-xs text-muted-foreground">
+                Data pelanggan & instansi corporate untuk sinkronisasi Tiket Servis dan Penawaran Finance
+              </p>
+            </div>
+          </div>
+
+          <Button
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+            className="gradient-primary gap-1.5"
+          >
+            <Plus className="h-4 w-4" /> Tambah Pelanggan
           </Button>
-          <h1 className="text-xl font-bold">Kelola Data Pelanggan</h1>
         </div>
 
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Cari nama, no HP, atau email..."
+              placeholder="Cari nama, nama perusahaan/instansi, no HP, atau email..."
               className="pl-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -386,12 +478,22 @@ export default function CustomerManagementPage() {
             <p className="text-xs text-muted-foreground">Menampilkan {paginatedData.length} dari total {filtered.length} pelanggan</p>
             {paginatedData.map((c) => (
               <Card key={c.id}>
-                <CardContent className="p-4 flex items-center justify-between">
-                  <div className="min-w-0">
-                    <p className="font-medium text-sm truncate">{c.customer_name}</p>
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-medium text-sm truncate">{c.customer_name}</p>
+                      {c.nama_perusahaan && (
+                        <Badge variant="outline" className="text-[10px] gap-1 bg-primary/5 text-primary border-primary/20">
+                          <Building2 className="h-2.5 w-2.5" />
+                          {c.nama_perusahaan}
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground">{c.customer_phone}</p>
                     {c.customer_email && (
-                      <p className="text-xs text-muted-foreground">{c.customer_email}</p>
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Mail className="h-3 w-3" /> {c.customer_email}
+                      </p>
                     )}
                     <p className="text-[10px] text-muted-foreground mt-1">
                       Ditambahkan: {new Date(c.created_at).toLocaleDateString("id-ID")}
@@ -443,6 +545,58 @@ export default function CustomerManagementPage() {
         )}
       </div>
 
+      {/* Create Customer Dialog */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tambah Pelanggan / Instansi Baru</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label>Nama Pelanggan / PIC *</Label>
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Contoh: Bpk. Budi Santoso"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Nama Perusahaan / Instansi (Opsional)</Label>
+              <Input
+                value={newCompany}
+                onChange={(e) => setNewCompany(e.target.value)}
+                placeholder="Contoh: PT Kaltim Jaya / Dinas Pendidikan"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>No HP / WhatsApp *</Label>
+              <Input
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="08..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Email Kontak (Opsional)</Label>
+              <Input
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="email@perusahaan.com"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
+              Batal
+            </Button>
+            <Button onClick={handleCreateCustomer} className="gradient-primary" disabled={creating}>
+              {creating ? "Menyimpan..." : "Simpan Pelanggan"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
@@ -453,6 +607,14 @@ export default function CustomerManagementPage() {
             <div className="space-y-2">
               <Label>Nama *</Label>
               <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Nama Perusahaan / Instansi (Opsional)</Label>
+              <Input
+                value={editCompany}
+                onChange={(e) => setEditCompany(e.target.value)}
+                placeholder="Contoh: PT Kaltim Jaya / Kantor Instansi"
+              />
             </div>
             <div className="space-y-2">
               <Label>No HP *</Label>

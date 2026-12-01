@@ -98,9 +98,12 @@ export interface FinanceExpense {
 export interface FinanceQuotationItem {
   id: string;
   quotation_id?: string;
+  product_id?: string | null;
   description: string;
   quantity: number;
+  unit?: string;
   unit_price: number;
+  item_discount?: number;
   subtotal: number;
   is_sparepart?: boolean;
   created_at?: string;
@@ -109,19 +112,22 @@ export interface FinanceQuotationItem {
 export interface FinanceQuotation {
   id: string;
   quotation_number: string;
-  ticket_id: string;
-  ticket_number: string;
+  quotation_type?: "service" | "goods";
+  ticket_id?: string | null;
+  ticket_number?: string | null;
   date: string;
   valid_until: string;
   customer_name: string;
   customer_company?: string | null;
   customer_phone: string;
   customer_email?: string | null;
-  device_info: string;
+  device_info?: string | null;
   serial_number?: string | null;
   accessories?: string | null;
   damage_description?: string | null;
   technician_diagnosis?: string | null;
+  digital_signature_url?: string | null;
+  signer_name?: string | null;
   items: FinanceQuotationItem[];
   subtotal: number;
   discount_type: "fixed" | "percent";
@@ -136,6 +142,26 @@ export interface FinanceQuotation {
   updated_at: string;
 }
 
+export interface FinanceSavedCustomer {
+  id: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email?: string | null;
+  nama_perusahaan?: string | null;
+  created_at?: string;
+}
+
+export interface FinanceSettings {
+  id: string;
+  digital_signature_url?: string | null;
+  signer_name: string;
+  signer_title: string;
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_holder: string;
+  updated_at?: string;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Fallback Local Storage Keys & Default Seed Data
 // ─────────────────────────────────────────────────────────────
@@ -147,6 +173,17 @@ const STORAGE_KEYS = {
   STOCK_LOGS: `${STORAGE_PREFIX}stock_logs`,
   EXPENSES: `${STORAGE_PREFIX}expenses`,
   QUOTATIONS: `${STORAGE_PREFIX}quotations`,
+  SETTINGS: `${STORAGE_PREFIX}settings`,
+};
+
+const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
+  id: "default",
+  digital_signature_url: null,
+  signer_name: "Bambang Harmoko",
+  signer_title: "Finance",
+  bank_name: "BCA",
+  bank_account_number: "781-562-6567",
+  bank_account_holder: "Bambang Harmoko",
 };
 
 const DEFAULT_PRODUCTS: FinanceProduct[] = [
@@ -1068,6 +1105,118 @@ export const financeService = {
     setLocal(STORAGE_KEYS.EXPENSES, local.filter((e) => e.id !== id));
   },
 
+  // ─── Customers & Finance Settings (Digital Signature + Bank) ───
+  async getSavedCustomers(): Promise<FinanceSavedCustomer[]> {
+    try {
+      const { data, error } = await supabase
+        .from("saved_customers")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data || []) as unknown as FinanceSavedCustomer[];
+    } catch (err) {
+      console.warn("Failed to fetch saved_customers:", err);
+      return [];
+    }
+  },
+
+  async createSavedCustomer(payload: {
+    customer_name: string;
+    customer_phone: string;
+    customer_email?: string | null;
+    nama_perusahaan?: string | null;
+    created_by: string;
+  }): Promise<FinanceSavedCustomer | null> {
+    try {
+      const insertObj: any = {
+        customer_name: payload.customer_name.trim(),
+        customer_phone: payload.customer_phone.trim(),
+        customer_email: payload.customer_email?.trim() || null,
+        nama_perusahaan: payload.nama_perusahaan?.trim() || null,
+        created_by: payload.created_by,
+      };
+      let { data, error } = await supabase
+        .from("saved_customers")
+        .insert(insertObj)
+        .select()
+        .single();
+
+      if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
+        delete insertObj.nama_perusahaan;
+        const retry = await supabase
+          .from("saved_customers")
+          .insert(insertObj)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) throw error;
+      return data as unknown as FinanceSavedCustomer;
+    } catch (err) {
+      console.warn("Failed to create saved customer:", err);
+      return null;
+    }
+  },
+
+  async getFinanceSettings(): Promise<FinanceSettings> {
+    const local = getLocal<FinanceSettings>(
+      STORAGE_KEYS.SETTINGS,
+      DEFAULT_FINANCE_SETTINGS
+    );
+    try {
+      const { data, error } = await supabase
+        .from("finance_settings" as any)
+        .select("*")
+        .eq("id", "default")
+        .maybeSingle();
+
+      if (!error && data) {
+        const merged: FinanceSettings = {
+          ...DEFAULT_FINANCE_SETTINGS,
+          ...(data as any),
+        };
+        setLocal(STORAGE_KEYS.SETTINGS, merged);
+        return merged;
+      }
+      return local;
+    } catch {
+      return local;
+    }
+  },
+
+  async saveFinanceSettings(
+    payload: Partial<FinanceSettings> & { updated_by?: string | null }
+  ): Promise<FinanceSettings> {
+    const current = await this.getFinanceSettings();
+    const updated: FinanceSettings = {
+      ...current,
+      ...payload,
+      id: "default",
+      updated_at: new Date().toISOString(),
+    };
+    setLocal(STORAGE_KEYS.SETTINGS, updated);
+
+    try {
+      await supabase.from("finance_settings" as any).upsert({
+        id: "default",
+        digital_signature_url: updated.digital_signature_url || null,
+        signer_name: updated.signer_name || "Bambang Harmoko",
+        signer_title: updated.signer_title || "Finance",
+        bank_name: updated.bank_name || "BCA",
+        bank_account_number: updated.bank_account_number || "781-562-6567",
+        bank_account_holder: updated.bank_account_holder || "Bambang Harmoko",
+        updated_at: updated.updated_at,
+        updated_by: payload.updated_by || null,
+      });
+    } catch (err) {
+      console.warn("Supabase finance_settings upsert failed, saved locally:", err);
+    }
+
+    return updated;
+  },
+
   // ─── Quotations (Penawaran Resmi Corporate / Instansi) ───
   async getQuotations(): Promise<FinanceQuotation[]> {
     try {
@@ -1088,10 +1237,13 @@ export const financeService = {
           return acc;
         }, {});
 
-        return (quotes as unknown as FinanceQuotation[]).map((q) => ({
+        const dbList = (quotes as unknown as FinanceQuotation[]).map((q) => ({
           ...q,
+          quotation_type: q.quotation_type || (q.ticket_id || q.ticket_number ? "service" : "goods"),
           items: itemsMap[q.id] || q.items || [],
         }));
+        setLocal(STORAGE_KEYS.QUOTATIONS, dbList);
+        return dbList;
       }
 
       return getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
@@ -1143,21 +1295,27 @@ export const financeService = {
   },
 
   async createQuotation(payload: {
-    ticket_id: string;
-    ticket_number: string;
+    quotation_type?: "service" | "goods";
+    ticket_id?: string | null;
+    ticket_number?: string | null;
     customer_name: string;
     customer_company?: string | null;
     customer_phone: string;
     customer_email?: string | null;
-    device_info: string;
+    device_info?: string | null;
     serial_number?: string | null;
     accessories?: string | null;
     damage_description?: string | null;
     technician_diagnosis?: string | null;
+    digital_signature_url?: string | null;
+    signer_name?: string | null;
     items: {
+      product_id?: string | null;
       description: string;
       quantity: number;
+      unit?: string;
       unit_price: number;
+      item_discount?: number;
       is_sparepart?: boolean;
     }[];
     discount_type: "fixed" | "percent";
@@ -1167,13 +1325,36 @@ export const financeService = {
     author_name?: string | null;
   }): Promise<FinanceQuotation> {
     const now = new Date();
+    const quotation_type: "service" | "goods" = payload.quotation_type || "service";
     const quotation_number = await this.generateQuotationNumber();
     const validUntilDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
     const valid_until = validUntilDate.toISOString().split("T")[0];
     const dateStr = now.toISOString().split("T")[0];
     const isoNow = now.toISOString();
+    const settings = await this.getFinanceSettings();
 
-    const subtotal = payload.items.reduce((sum, item) => sum + (item.unit_price * item.quantity), 0);
+    const newQuotationId = `quot-${Date.now()}`;
+    const quotationItems: FinanceQuotationItem[] = payload.items.map((it, idx) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const price = Math.max(0, Number(it.unit_price) || 0);
+      const lineGross = qty * price;
+      const itemDiscount = Math.min(lineGross, Math.max(0, Number(it.item_discount) || 0));
+      return {
+        id: `qitem-${Date.now()}-${idx}`,
+        quotation_id: newQuotationId,
+        product_id: it.product_id || null,
+        description: it.description,
+        quantity: qty,
+        unit: it.unit || (quotation_type === "service" && !it.is_sparepart ? "Jasa" : "Pcs"),
+        unit_price: price,
+        item_discount: itemDiscount,
+        subtotal: Math.max(0, lineGross - itemDiscount),
+        is_sparepart: Boolean(it.is_sparepart),
+        created_at: isoNow,
+      };
+    });
+
+    const subtotal = quotationItems.reduce((sum, item) => sum + item.subtotal, 0);
     let total_discount = 0;
     if (payload.discount_type === "percent") {
       total_discount = Math.round((subtotal * (payload.discount_value || 0)) / 100);
@@ -1182,34 +1363,25 @@ export const financeService = {
     }
     const grand_total = Math.max(0, subtotal - total_discount);
 
-    const newQuotationId = `quot-${Date.now()}`;
-    const quotationItems: FinanceQuotationItem[] = payload.items.map((it, idx) => ({
-      id: `qitem-${Date.now()}-${idx}`,
-      quotation_id: newQuotationId,
-      description: it.description,
-      quantity: it.quantity,
-      unit_price: it.unit_price,
-      subtotal: it.unit_price * it.quantity,
-      is_sparepart: Boolean(it.is_sparepart),
-      created_at: isoNow,
-    }));
-
     const quotationRecord: FinanceQuotation = {
       id: newQuotationId,
       quotation_number,
-      ticket_id: payload.ticket_id,
-      ticket_number: payload.ticket_number,
+      quotation_type,
+      ticket_id: payload.ticket_id || null,
+      ticket_number: payload.ticket_number || null,
       date: dateStr,
       valid_until,
       customer_name: payload.customer_name,
       customer_company: payload.customer_company || null,
       customer_phone: payload.customer_phone,
       customer_email: payload.customer_email || null,
-      device_info: payload.device_info,
+      device_info: payload.device_info || (quotation_type === "goods" ? "Pengadaan Barang & Komponen" : null),
       serial_number: payload.serial_number || null,
       accessories: payload.accessories || null,
       damage_description: payload.damage_description || null,
       technician_diagnosis: payload.technician_diagnosis || null,
+      digital_signature_url: payload.digital_signature_url ?? settings.digital_signature_url ?? null,
+      signer_name: payload.signer_name || settings.signer_name || "Bambang Harmoko",
       items: quotationItems,
       subtotal,
       discount_type: payload.discount_type,
@@ -1225,50 +1397,86 @@ export const financeService = {
 
     // Attempt Supabase insert
     try {
-      const { data, error } = await supabase
+      const insertHeader: any = {
+        quotation_number,
+        quotation_type,
+        ticket_id: payload.ticket_id || null,
+        ticket_number: payload.ticket_number || null,
+        date: dateStr,
+        valid_until,
+        customer_name: payload.customer_name,
+        customer_company: payload.customer_company || null,
+        customer_phone: payload.customer_phone,
+        customer_email: payload.customer_email || null,
+        device_info: quotationRecord.device_info,
+        serial_number: payload.serial_number || null,
+        accessories: payload.accessories || null,
+        damage_description: payload.damage_description || null,
+        technician_diagnosis: payload.technician_diagnosis || null,
+        digital_signature_url: quotationRecord.digital_signature_url,
+        signer_name: quotationRecord.signer_name,
+        subtotal,
+        discount_type: payload.discount_type,
+        discount_value: payload.discount_value,
+        total_discount,
+        grand_total,
+        status: "sent",
+        notes: payload.notes || null,
+        created_by: payload.created_by || null,
+      };
+
+      let { data, error } = await supabase
         .from("finance_quotations" as any)
-        .insert([{
-          quotation_number,
-          ticket_id: payload.ticket_id,
-          ticket_number: payload.ticket_number,
-          date: dateStr,
-          valid_until,
-          customer_name: payload.customer_name,
-          customer_company: payload.customer_company || null,
-          customer_phone: payload.customer_phone,
-          customer_email: payload.customer_email || null,
-          device_info: payload.device_info,
-          serial_number: payload.serial_number || null,
-          accessories: payload.accessories || null,
-          damage_description: payload.damage_description || null,
-          technician_diagnosis: payload.technician_diagnosis || null,
-          subtotal,
-          discount_type: payload.discount_type,
-          discount_value: payload.discount_value,
-          total_discount,
-          grand_total,
-          status: "sent",
-          notes: payload.notes || null,
-          created_by: payload.created_by || null,
-        }])
+        .insert([insertHeader])
         .select()
         .single();
+
+      // Fallback if newer columns haven't been migrated in DB yet
+      if (error && /quotation_type|digital_signature_url|signer_name/i.test(error.message || "")) {
+        delete insertHeader.quotation_type;
+        delete insertHeader.digital_signature_url;
+        delete insertHeader.signer_name;
+        const retry = await supabase
+          .from("finance_quotations" as any)
+          .insert([insertHeader])
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (!error && data) {
         const createdQuote = data as unknown as FinanceQuotation;
         quotationRecord.id = createdQuote.id;
 
-        // Insert items
         const dbItems = quotationItems.map((it) => ({
           quotation_id: createdQuote.id,
+          product_id: it.product_id || null,
           description: it.description,
           quantity: it.quantity,
+          unit: it.unit || "Pcs",
           unit_price: it.unit_price,
+          item_discount: it.item_discount || 0,
           subtotal: it.subtotal,
           is_sparepart: it.is_sparepart,
         }));
 
-        await supabase.from("finance_quotation_items" as any).insert(dbItems);
+        const { error: itemErr } = await supabase
+          .from("finance_quotation_items" as any)
+          .insert(dbItems);
+
+        if (itemErr && /unit|item_discount|product_id/i.test(itemErr.message || "")) {
+          await supabase.from("finance_quotation_items" as any).insert(
+            quotationItems.map((it) => ({
+              quotation_id: createdQuote.id,
+              description: it.description,
+              quantity: it.quantity,
+              unit_price: it.unit_price,
+              subtotal: it.subtotal,
+              is_sparepart: it.is_sparepart,
+            }))
+          );
+        }
       }
     } catch (dbErr) {
       console.warn("Supabase quotation insert failed, using local storage:", dbErr);
@@ -1278,8 +1486,8 @@ export const financeService = {
     const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
     setLocal(STORAGE_KEYS.QUOTATIONS, [quotationRecord, ...localQuotes]);
 
-    // Insert service update & internal note to ticket
-    if (payload.ticket_id) {
+    // Insert service update & internal note to ticket ONLY for service quotations
+    if (quotation_type === "service" && payload.ticket_id) {
       try {
         const author = payload.author_name || "Finance";
         await supabase.from("service_updates").insert({

@@ -197,6 +197,7 @@ export type Database = {
           customer_name: string
           customer_phone: string
           id: string
+          nama_perusahaan: string | null
         }
         Insert: {
           created_at?: string
@@ -205,6 +206,7 @@ export type Database = {
           customer_name: string
           customer_phone: string
           id?: string
+          nama_perusahaan?: string | null
         }
         Update: {
           created_at?: string
@@ -213,6 +215,7 @@ export type Database = {
           customer_name?: string
           customer_phone?: string
           id?: string
+          nama_perusahaan?: string | null
         }
         Relationships: []
       }
