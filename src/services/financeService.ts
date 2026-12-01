@@ -1431,11 +1431,18 @@ export const financeService = {
         .select()
         .single();
 
-      // Fallback if newer columns haven't been migrated in DB yet
-      if (error && /quotation_type|digital_signature_url|signer_name/i.test(error.message || "")) {
+      // Fallback if newer columns haven't been migrated in DB yet or ticket_number is still NOT NULL
+      if (
+        error &&
+        /quotation_type|digital_signature_url|signer_name|not-null|null value/i.test(
+          error.message || ""
+        )
+      ) {
         delete insertHeader.quotation_type;
         delete insertHeader.digital_signature_url;
         delete insertHeader.signer_name;
+        if (insertHeader.ticket_number == null) insertHeader.ticket_number = "";
+        if (insertHeader.device_info == null) insertHeader.device_info = "Pengadaan Barang & Komponen";
         const retry = await supabase
           .from("finance_quotations" as any)
           .insert([insertHeader])

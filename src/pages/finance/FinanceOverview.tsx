@@ -466,7 +466,7 @@ export default function FinanceOverview() {
                     Penawaran (Quotation)
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Surat penawaran resmi A4 instansi/corporate
+                    Surat penawaran resmi A4 servis & pengadaan barang
                   </p>
                 </div>
               </CardContent>

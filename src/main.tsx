@@ -24,16 +24,29 @@ if ("serviceWorker" in navigator) {
       if (import.meta.env.PROD) {
         // Daftarkan Workbox SW sebagai SW utama (scope "/")
         const { registerSW } = await import("virtual:pwa-register");
-        registerSW({
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (refreshing) return;
+          refreshing = true;
+          window.location.reload();
+        });
+
+        const updateSW = registerSW({
           immediate: true,
           onRegisteredSW(swUrl, registration) {
-            // Cek update setiap 60 menit
             if (registration) {
+              // Cek update segera saat tab/PWA dibuka kembali
+              document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "visible") {
+                  registration.update().catch(() => {});
+                }
+              });
+              // Cek update setiap 15 menit
               setInterval(() => {
                 registration.update().catch((err) =>
                   console.warn("[PWA] SW update check failed:", err)
                 );
-              }, 60 * 60 * 1000);
+              }, 15 * 60 * 1000);
             }
             console.info("[PWA] Service Worker terdaftar:", swUrl);
           },
@@ -42,6 +55,7 @@ if ("serviceWorker" in navigator) {
           },
           onNeedRefresh() {
             console.info("[PWA] Versi baru tersedia. Memperbarui...");
+            updateSW(true);
           },
           onRegisterError(error) {
             console.error("[PWA] Service Worker gagal terdaftar:", error);
