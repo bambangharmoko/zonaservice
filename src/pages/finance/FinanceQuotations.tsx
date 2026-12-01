@@ -2883,7 +2883,7 @@ export default function FinanceQuotations() {
                   : "Konfirmasi Tolak Penawaran"}
               </AlertDialogAction>
             </AlertDialogFooter>
-          </DialogContent>
+          </AlertDialogContent>
         </AlertDialog>
       </div>
     </DashboardLayout>
