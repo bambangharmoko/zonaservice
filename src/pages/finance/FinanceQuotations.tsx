@@ -138,8 +138,15 @@ function safeFormatDateId(dateStr?: string | null, pattern = "dd MMMM yyyy"): st
     if (!Number.isNaN(d.getTime())) {
       return format(d, pattern, { locale: idLocale });
     }
-  } catch {}
+  } catch { }
   return dateStr;
+}
+
+function getQuotationPdfFilename(quote: FinanceQuotation): string {
+  const rawCompany = (quote.customer_company || quote.customer_name || "Penawaran").trim();
+  const safeCompany = rawCompany.replace(/[\\/:*?"<>|]/g, "-");
+  const safeNumber = (quote.quotation_number || "").trim().replace(/[\\/:*?"<>|]/g, "-");
+  return safeNumber ? `${safeCompany} - ${safeNumber}` : safeCompany;
 }
 
 interface QuotationItemDraft {
@@ -169,7 +176,6 @@ function QuotationDocumentView({
   const primaryRecipient = quote.customer_company?.trim()
     ? quote.customer_company.trim()
     : quote.customer_name;
-  const picName = quote.customer_company?.trim() ? quote.customer_name : null;
 
   const signatureUrl =
     quote.digital_signature_url ?? settings.digital_signature_url ?? null;
@@ -181,8 +187,8 @@ function QuotationDocumentView({
     !isGoods && quote.ticket_number
       ? `${window.location.origin}/track/${quote.ticket_number}`
       : `https://wa.me/6285183267911?text=${encodeURIComponent(
-          `Konfirmasi Penawaran ${quote.quotation_number}`
-        )}`;
+        `Konfirmasi Penawaran ${quote.quotation_number}`
+      )}`;
 
   return (
     <div className="font-sans text-xs leading-relaxed text-black">
@@ -244,22 +250,6 @@ function QuotationDocumentView({
                   : {primaryRecipient}
                 </td>
               </tr>
-              {picName && (
-                <tr>
-                  <td className="font-semibold text-neutral-700">UP / Kontak</td>
-                  <td className="font-semibold text-neutral-900">: {picName}</td>
-                </tr>
-              )}
-              <tr>
-                <td className="font-semibold text-neutral-700">Telepon / WA</td>
-                <td>: {quote.customer_phone || "-"}</td>
-              </tr>
-              {quote.customer_email && (
-                <tr>
-                  <td className="font-semibold text-neutral-700">Email / Kontak</td>
-                  <td>: {quote.customer_email}</td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
@@ -556,11 +546,9 @@ function QuotationDocumentView({
             <tr>
               <td>
                 <p className="font-bold underline">
-                  ( {quote.customer_name || "................................................."} )
+                  ( {primaryRecipient || "................................................."} )
                 </p>
-                {quote.customer_company && (
-                  <p className="text-[9px] text-neutral-600">{quote.customer_company}</p>
-                )}
+                <p className="text-[9px] text-neutral-600">Perusahaan / Instansi</p>
               </td>
               <td>
                 <p className="font-bold underline">
@@ -1159,29 +1147,29 @@ export default function FinanceQuotations() {
 
     const bodyMessage = isGoods
       ? `Yth. *${recipientLabel}*,\n\n` +
-        `Bersama ini kami dari *Zona Service Balikpapan* mengirimkan *Surat Penawaran Harga Barang & Komponen*:\n\n` +
-        `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
-        `📅 *Tanggal:* ${quote.date}\n` +
-        `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n\n` +
-        `*Rincian Penawaran:*\n${itemsPreview}\n\n` +
-        `💰 *Total Penawaran:* ${formatRupiah(quote.grand_total)}\n` +
-        bankInfo +
-        `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
-        `*Zona Service Balikpapan*\n` +
-        `Jalan Karya Mukti II No 28 RT 26\n` +
-        `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`
+      `Bersama ini kami dari *Zona Service Balikpapan* mengirimkan *Surat Penawaran Harga Barang & Komponen*:\n\n` +
+      `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
+      `📅 *Tanggal:* ${quote.date}\n` +
+      `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n\n` +
+      `*Rincian Penawaran:*\n${itemsPreview}\n\n` +
+      `💰 *Total Penawaran:* ${formatRupiah(quote.grand_total)}\n` +
+      bankInfo +
+      `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
+      `*Zona Service Balikpapan*\n` +
+      `Jalan Karya Mukti II No 28 RT 26\n` +
+      `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`
       : `Yth. Bapak/Ibu/Instansi *${recipientLabel}*,\n\n` +
-        `Sehubungan dengan pengecekan unit *${quote.device_info}* dengan No. Tiket *#${quote.ticket_number}*, kami dari *Zona Service Balikpapan* telah menerbitkan *Surat Penawaran Resmi*:\n\n` +
-        `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
-        `📅 *Tanggal:* ${quote.date}\n` +
-        `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n` +
-        `💰 *Total Estimasi Biaya:* ${formatRupiah(quote.grand_total)}\n` +
-        bankInfo +
-        `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${window.location.origin}/track/${quote.ticket_number}\n\n` +
-        `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
-        `*Zona Service Balikpapan*\n` +
-        `Jalan Karya Mukti II No 28 RT 26\n` +
-        `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`;
+      `Sehubungan dengan pengecekan unit *${quote.device_info}* dengan No. Tiket *#${quote.ticket_number}*, kami dari *Zona Service Balikpapan* telah menerbitkan *Surat Penawaran Resmi*:\n\n` +
+      `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
+      `📅 *Tanggal:* ${quote.date}\n` +
+      `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n` +
+      `💰 *Total Estimasi Biaya:* ${formatRupiah(quote.grand_total)}\n` +
+      bankInfo +
+      `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${window.location.origin}/track/${quote.ticket_number}\n\n` +
+      `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
+      `*Zona Service Balikpapan*\n` +
+      `Jalan Karya Mukti II No 28 RT 26\n` +
+      `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`;
 
     window.open(
       `https://wa.me/${formattedPhone}?text=${encodeURIComponent(bodyMessage)}`,
@@ -1189,14 +1177,33 @@ export default function FinanceQuotations() {
     );
   };
 
+  // Keep document.title synced with PDF filename when previewing (ensures Save as PDF uses "<Company> - <QuotationNumber>")
+  useEffect(() => {
+    if (!previewQuotation) return;
+    const prevTitle = document.title;
+    document.title = getQuotationPdfFilename(previewQuotation);
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [previewQuotation]);
+
   // Print PDF via clean isolated iframe (waits for signature image & styles)
   const handlePrintQuotation = (targetQuote?: FinanceQuotation) => {
     const quote = targetQuote || previewQuotation;
     if (!quote) return;
 
+    const pdfTitle = getQuotationPdfFilename(quote);
+    const safeHtmlTitle = pdfTitle
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const prevDocTitle = document.title;
+    document.title = pdfTitle;
+
     const printNode = document.getElementById("printable-quotation");
     if (!printNode) {
       window.print();
+      document.title = prevDocTitle;
       return;
     }
 
@@ -1214,6 +1221,7 @@ export default function FinanceQuotations() {
     const doc = iframe.contentWindow?.document;
     if (!doc) {
       window.print();
+      document.title = prevDocTitle;
       return;
     }
 
@@ -1229,7 +1237,7 @@ export default function FinanceQuotations() {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>Surat Penawaran - ${quote.quotation_number}</title>
+          <title>${safeHtmlTitle}</title>
           ${styles}
           <style>
             @page {
@@ -1286,9 +1294,10 @@ export default function FinanceQuotations() {
         window.print();
       } finally {
         setTimeout(() => {
+          document.title = prevDocTitle;
           try {
             document.body.removeChild(iframe);
-          } catch {}
+          } catch { }
         }, 1500);
       }
     };
@@ -1788,11 +1797,10 @@ export default function FinanceQuotations() {
                   <button
                     type="button"
                     onClick={() => handleSwitchQuotationType("service")}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
-                      quotationType === "service"
+                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "service"
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
-                    }`}
+                      }`}
                   >
                     <Wrench className="h-4 w-4 shrink-0" />
                     <span>Penawaran Servis</span>
@@ -1800,11 +1808,10 @@ export default function FinanceQuotations() {
                   <button
                     type="button"
                     onClick={() => handleSwitchQuotationType("goods")}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
-                      quotationType === "goods"
+                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "goods"
                         ? "bg-emerald-600 text-white shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
-                    }`}
+                      }`}
                   >
                     <Package className="h-4 w-4 shrink-0" />
                     <span>Penawaran Barang</span>
@@ -2019,7 +2026,6 @@ export default function FinanceQuotations() {
                     <div className="space-y-1">
                       <label className="text-[11px] text-muted-foreground">
                         Nama Pelanggan / UP (PIC){" "}
-                        <span className="text-destructive">*</span>
                       </label>
                       <Input
                         value={customerName}
@@ -2553,11 +2559,10 @@ export default function FinanceQuotations() {
                       return (
                         <div
                           key={order.id}
-                          className={`p-3 rounded-lg border transition-all flex items-center justify-between gap-3 ${
-                            isSelectable
+                          className={`p-3 rounded-lg border transition-all flex items-center justify-between gap-3 ${isSelectable
                               ? "border-primary/40 bg-card hover:bg-primary/5 cursor-pointer shadow-sm"
                               : "border-border/40 bg-muted/30 opacity-60 cursor-not-allowed"
-                          }`}
+                            }`}
                           onClick={() => {
                             if (isSelectable) {
                               handleSelectTicket(order);
@@ -2571,19 +2576,17 @@ export default function FinanceQuotations() {
                           <div className="space-y-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span
-                                className={`font-mono font-bold text-sm ${
-                                  isSelectable ? "text-primary" : "text-muted-foreground"
-                                }`}
+                                className={`font-mono font-bold text-sm ${isSelectable ? "text-primary" : "text-muted-foreground"
+                                  }`}
                               >
                                 #{order.ticket_number}
                               </span>
                               <Badge
                                 variant={isSelectable ? "default" : "secondary"}
-                                className={`text-[10px] ${
-                                  isSelectable
+                                className={`text-[10px] ${isSelectable
                                     ? "bg-amber-500 hover:bg-amber-600 text-white"
                                     : "bg-muted text-muted-foreground"
-                                }`}
+                                  }`}
                               >
                                 {order.status}
                               </Badge>
@@ -2769,10 +2772,10 @@ export default function FinanceQuotations() {
               setPreviewQuotation((prev) =>
                 prev
                   ? {
-                      ...prev,
-                      digital_signature_url: updated.digital_signature_url,
-                      signer_name: updated.signer_name,
-                    }
+                    ...prev,
+                    digital_signature_url: updated.digital_signature_url,
+                    signer_name: updated.signer_name,
+                  }
                   : null
               );
             }
@@ -2879,8 +2882,8 @@ export default function FinanceQuotations() {
                 {rejecting
                   ? "Menyimpan..."
                   : rejectConfirmTarget?.ticket_id
-                  ? "Konfirmasi Tolak (Cancel by Customer)"
-                  : "Konfirmasi Tolak Penawaran"}
+                    ? "Konfirmasi Tolak (Cancel by Customer)"
+                    : "Konfirmasi Tolak Penawaran"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
