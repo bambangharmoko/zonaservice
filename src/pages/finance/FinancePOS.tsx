@@ -55,11 +55,20 @@ import {
   Tag,
   Info,
   MessageCircle,
+  FileDown,
+  Image as ImageIcon,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { QRCodeSVG } from "qrcode.react";
+import {
+  generateReceiptPngBlob,
+  generateReceiptA6PdfBlob,
+  downloadBlob,
+  formatWhatsAppReceiptText,
+} from "@/utils/receiptGenerator";
 
 interface CartItem {
   id: string;
@@ -310,6 +319,7 @@ export default function FinancePOS() {
 
   // Dialog states
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
+  const [exportingType, setExportingType] = useState<"pdf" | "photo" | "whatsapp" | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<FinanceInvoice | null>(null);
   const [voidTarget, setVoidTarget] = useState<FinanceInvoice | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -664,7 +674,7 @@ export default function FinancePOS() {
           ${styles}
           <style>
             @page {
-              size: A6 portrait;
+              size: 105mm 148mm;
               margin: 4mm 5mm 4mm 5mm;
             }
             html, body {
@@ -727,46 +737,113 @@ export default function FinancePOS() {
     }, 250);
   };
 
-  // WhatsApp receipt share
-  const sendInvoiceWhatsApp = (inv: FinanceInvoice) => {
-    if (!inv.customer_phone) {
-      toast.error("Nomor WhatsApp pelanggan tidak tercantum pada nota ini");
-      return;
+  // Direct download A6 PDF (105mm x 148mm)
+  const handleDownloadA6Pdf = async (targetInvoice?: FinanceInvoice) => {
+    const inv = targetInvoice || printedInvoice;
+    if (!inv) return;
+    setExportingType("pdf");
+    try {
+      const pdfBlob = await generateReceiptA6PdfBlob(inv, printAreaRef.current);
+      downloadBlob(pdfBlob, `Nota-${inv.invoice_number}-A6.pdf`);
+      toast.success("PDF Nota ukuran A6 (105×148mm) berhasil diunduh!");
+    } catch (err) {
+      console.error("Failed to generate A6 PDF:", err);
+      toast.error("Gagal membuat PDF ukuran A6. Silakan coba lagi.");
+    } finally {
+      setExportingType(null);
     }
-    const cleanPhone = inv.customer_phone.replace(/\D/g, "");
-    const formattedPhone = cleanPhone.startsWith("0") ? `62${cleanPhone.slice(1)}` : cleanPhone;
-    const origin = window.location.origin;
-    const trackUrl = inv.ticket_number ? `${origin}/track/${inv.ticket_number}` : "";
+  };
 
-    const itemsText = (inv.items || [])
-      .map((it) => `• ${it.product_name} (${it.quantity}x @ ${formatRupiah(it.selling_price)}) = ${formatRupiah(it.subtotal)}`)
-      .join("\n");
+  // Direct download PNG Receipt Photo
+  const handleDownloadReceiptPhoto = async (targetInvoice?: FinanceInvoice) => {
+    const inv = targetInvoice || printedInvoice;
+    if (!inv) return;
+    setExportingType("photo");
+    try {
+      const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
+      downloadBlob(pngBlob, `Struk-${inv.invoice_number}.png`);
+      toast.success("Foto struk berhasil diunduh!");
+    } catch (err) {
+      console.error("Failed to generate receipt photo:", err);
+      toast.error("Gagal membuat gambar struk.");
+    } finally {
+      setExportingType(null);
+    }
+  };
 
-    const warrantyText = inv.warranty_duration && inv.warranty_duration > 0
-      ? `\n🛡️ *Garansi Servis:* ${inv.warranty_duration} Hari (s/d ${format(parseISO(inv.warranty_end_date!), "dd MMMM yyyy", { locale: idLocale })})`
-      : "";
+  // WhatsApp receipt share WITH receipt photo attachment (Web Share API on mobile + download/clipboard fallback on desktop)
+  const sendInvoiceWhatsApp = async (inv: FinanceInvoice) => {
+    setExportingType("whatsapp");
+    try {
+      const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
+      const waText = formatWhatsAppReceiptText(inv);
+      const fileName = `Struk-${inv.invoice_number}.png`;
+      const receiptFile = new File([pngBlob], fileName, { type: "image/png" });
 
-    const trackText = trackUrl ? `\n🔍 *Lacak Status Tiket:* ${trackUrl}` : "";
+      const cleanPhone = (inv.customer_phone || "").replace(/\D/g, "");
+      const formattedPhone = cleanPhone.startsWith("0")
+        ? `62${cleanPhone.slice(1)}`
+        : cleanPhone;
 
-    const msg = encodeURIComponent(
-      `Halo Bapak/Ibu *${inv.customer_name}*,\n\n` +
-      `Terima kasih telah bertransaksi di *Zona Service Balikpapan*! 🙏\n\n` +
-      `📄 *No. Nota:* ${inv.invoice_number}\n` +
-      `📅 *Tanggal:* ${format(parseISO(inv.date || inv.created_at), "dd/MM/yyyy HH:mm")}\n` +
-      (inv.device_info ? `💻 *Perangkat:* ${inv.device_info}\n` : "") +
-      `\n*Rincian Pembelian:*\n${itemsText}\n\n` +
-      `💰 *Total:* ${formatRupiah(inv.grand_total)}\n` +
-      `💳 *Pembayaran (${inv.payment_method}):* ${formatRupiah(inv.amount_paid)}\n` +
-      (inv.change_amount > 0 ? `💵 *Kembalian:* ${formatRupiah(inv.change_amount)}\n` : "") +
-      warrantyText +
-      trackText +
-      `\n\nSimpan pesan ini sebagai bukti sah transaksi & klaim garansi Anda.\n\n` +
-      `*Zona Service Balikpapan*\n` +
-      `Jl. Karya Mukti II No 28 RT 26, Balikpapan\n` +
-      `WhatsApp: 0851-8326-7911`
-    );
+      // Mobile / Supported Web Share API with file attachment
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [receiptFile] })
+      ) {
+        // Copy text to clipboard as backup in case target app drops text when receiving image
+        try {
+          await navigator.clipboard?.writeText(waText);
+        } catch {}
 
-    window.open(`https://wa.me/${formattedPhone}?text=${msg}`, "_blank");
+        try {
+          await navigator.share({
+            files: [receiptFile],
+            title: `Struk Nota ${inv.invoice_number}`,
+            text: waText,
+          });
+          toast.success("Foto struk & detail transaksi siap dikirim via WhatsApp!");
+          return;
+        } catch (shareErr: any) {
+          if (shareErr?.name === "AbortError") {
+            return; // User cancelled share sheet
+          }
+          console.warn("Web Share failed, falling back to download + wa.me:", shareErr);
+        }
+      }
+
+      // Desktop / Fallback flow: download image, copy image to clipboard (for Ctrl+V), and open wa.me
+      downloadBlob(pngBlob, fileName);
+
+      let copiedImage = false;
+      try {
+        if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+          await navigator.clipboard.write([
+            new ClipboardItem({ "image/png": pngBlob }),
+          ]);
+          copiedImage = true;
+        }
+      } catch {}
+
+      const encodedMsg = encodeURIComponent(waText);
+      const waUrl = formattedPhone
+        ? `https://wa.me/${formattedPhone}?text=${encodedMsg}`
+        : `https://wa.me/?text=${encodedMsg}`;
+
+      window.open(waUrl, "_blank");
+
+      toast.success(
+        copiedImage
+          ? "Foto struk diunduh & disalin ke clipboard! Tekan Ctrl+V (atau lampirkan file) di chat WhatsApp."
+          : "Foto struk otomatis diunduh! Silakan lampirkan foto struk tersebut ke chat WhatsApp pelanggan."
+      );
+    } catch (err) {
+      console.error("Failed to share receipt via WhatsApp:", err);
+      toast.error("Gagal menyiapkan foto struk untuk WhatsApp.");
+    } finally {
+      setExportingType(null);
+    }
   };
 
   const formatRupiah = (val: number) => {
@@ -805,9 +882,14 @@ export default function FinancePOS() {
       <div className="space-y-4 max-w-7xl mx-auto">
         {/* Printable Receipt (Only visible when printing with browser Ctrl+P) */}
         {printedInvoice && (
-          <div className="hidden print:block text-black bg-white w-full p-0 m-0">
-            <ReceiptDocumentViewA6 invoice={printedInvoice} />
-          </div>
+          <>
+            <style type="text/css" media="print">
+              {`@page { size: 105mm 148mm; margin: 4mm 5mm; }`}
+            </style>
+            <div className="hidden print:block text-black bg-white w-full p-0 m-0">
+              <ReceiptDocumentViewA6 invoice={printedInvoice} />
+            </div>
+          </>
         )}
         {/* Top Header & Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1416,10 +1498,10 @@ export default function FinancePOS() {
                                   variant="outline"
                                   onClick={() => setPrintedInvoice(inv)}
                                   className="h-7 px-2 text-xs gap-1"
-                                  title="Cetak Struk"
+                                  title="Lihat Struk, Simpan PDF A6 & Kirim WhatsApp"
                                 >
                                   <Printer className="h-3.5 w-3.5" />
-                                  <span>Cetak</span>
+                                  <span>Struk / PDF</span>
                                 </Button>
                                 {inv.status === "paid" && (
                                   <Button
@@ -1571,85 +1653,113 @@ export default function FinancePOS() {
 
         {/* DIALOG: CETAK STRUK / NOTA FORMAT A6 */}
         <Dialog open={!!printedInvoice} onOpenChange={(open) => !open && setPrintedInvoice(null)}>
-          <DialogContent className="max-w-lg max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background">
-            <DialogHeader className="p-4 border-b bg-muted/20 flex flex-row items-center justify-between">
-              <div>
-                <DialogTitle className="flex items-center gap-2 text-base font-bold">
-                  <Printer className="h-5 w-5 text-emerald-500" />
-                  Struk Nota Transaksi
-                </DialogTitle>
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
-                    Format Kertas: A6 (105 x 148 mm)
-                  </Badge>
-                  <span className="text-xs font-mono text-muted-foreground font-semibold">
-                    {printedInvoice?.invoice_number}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {printedInvoice?.customer_phone && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 text-xs gap-1 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10"
-                    onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
-                    title="Kirim Struk ke WhatsApp Pelanggan"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">WhatsApp</span>
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={() => handlePrint()}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 h-8 text-xs shadow-sm"
-                  title="Cetak Nota Ukuran A6"
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  <span>Cetak (A6)</span>
-                </Button>
+          <DialogContent className="w-[96vw] max-w-lg max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background">
+            <DialogHeader className="p-3.5 sm:p-4 pr-10 border-b bg-muted/20">
+              <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                <Printer className="h-5 w-5 text-emerald-500 shrink-0" />
+                <span>Struk Nota Transaksi</span>
+              </DialogTitle>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
+                  Kertas A6 (105 × 148 mm)
+                </Badge>
+                <span className="text-xs font-mono text-muted-foreground font-semibold">
+                  {printedInvoice?.invoice_number}
+                </span>
               </div>
             </DialogHeader>
 
+            {/* Quick Info Banner */}
+            <div className="px-3.5 py-2 bg-blue-500/10 border-b border-blue-500/20 text-[11px] text-blue-600 dark:text-blue-300 flex items-start gap-2">
+              <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>
+                Gunakan <strong>Simpan PDF (A6)</strong> untuk langsung unduh file PDF ukuran A6 tanpa setting kertas browser, atau <strong>WA + Foto</strong> untuk kirim struk gambar ke pelanggan.
+              </span>
+            </div>
+
             {/* A6 Paper Canvas Preview Container */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
+            <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/30 flex justify-center">
               {printedInvoice && (
                 <div
                   id="printable-receipt-a6"
                   ref={printAreaRef}
-                  className="bg-white text-black w-full max-w-[360px] shadow-md rounded border border-neutral-300 p-4 font-mono text-xs"
+                  className="bg-white text-black w-full max-w-[360px] shadow-md rounded border border-neutral-300 p-3.5 sm:p-4 font-mono text-xs h-fit"
                 >
                   <ReceiptDocumentViewA6 invoice={printedInvoice} />
                 </div>
               )}
             </div>
 
-            <DialogFooter className="p-3 border-t bg-muted/20 flex flex-row items-center justify-between">
-              <Button variant="outline" size="sm" onClick={() => setPrintedInvoice(null)}>
-                Tutup
-              </Button>
-              <div className="flex items-center gap-2">
-                {printedInvoice?.customer_phone && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10 gap-1 sm:hidden"
-                    onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
-                  </Button>
-                )}
+            <DialogFooter className="p-3 border-t bg-muted/20 flex-col gap-2 sm:gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
                 <Button
                   size="sm"
-                  onClick={() => handlePrint()}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm"
+                  variant="outline"
+                  disabled={exportingType !== null}
+                  onClick={() => handleDownloadA6Pdf()}
+                  className="h-9 text-xs gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                  title="Langsung unduh file PDF ukuran A6 (105 x 148 mm)"
                 >
-                  <Printer className="h-4 w-4" />
-                  Cetak Nota A6
+                  {exportingType === "pdf" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">Simpan PDF A6</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={exportingType !== null}
+                  onClick={() => handleDownloadReceiptPhoto()}
+                  className="h-9 text-xs gap-1.5 border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
+                  title="Unduh Foto / Gambar Struk (PNG)"
+                >
+                  {exportingType === "photo" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">Foto Struk</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  disabled={exportingType !== null}
+                  onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
+                  className="h-9 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                  title="Bagikan Foto Struk + Rincian via WhatsApp"
+                >
+                  {exportingType === "whatsapp" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">WA + Foto</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={exportingType !== null}
+                  onClick={() => handlePrint()}
+                  className="h-9 text-xs gap-1.5 font-semibold"
+                  title="Cetak lewat printer / dialog browser (Ukuran A6)"
+                >
+                  <Printer className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Cetak A6</span>
                 </Button>
               </div>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full h-8 text-xs text-muted-foreground"
+                onClick={() => setPrintedInvoice(null)}
+              >
+                Tutup
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
