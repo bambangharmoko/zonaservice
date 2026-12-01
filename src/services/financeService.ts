@@ -700,7 +700,7 @@ export const financeService = {
       try {
         const { data: orderData } = await supabase
           .from("service_orders")
-          .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes")
+          .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
           .eq("id", payload.ticket_id)
           .single();
 
@@ -754,16 +754,21 @@ export const financeService = {
           .eq("id", payload.ticket_id);
 
         // Catat riwayat status di service_updates
+        const { data: authData } = await supabase.auth.getUser();
+        const actorId = authData?.user?.id || orderData?.created_by;
         const expiryFormatted = warrantyExpiry ? new Date(warrantyExpiry).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "";
-        await supabase.from("service_updates").insert({
-          order_id: payload.ticket_id,
-          status: "Close" as any,
-          description: `Nota lunas diterbitkan oleh Finance (No. Nota: ${invoiceRecord.invoice_number}). Unit telah diambil & status ditutup. ${
-            warrantyDuration > 0
-              ? `Masa garansi ${warrantyDuration} hari aktif mulai sekarang s/d ${expiryFormatted}.`
-              : "Layanan ini Tanpa Garansi."
-          }`,
-        });
+        if (actorId) {
+          await supabase.from("service_updates").insert({
+            order_id: payload.ticket_id,
+            status: "Close" as any,
+            description: `Nota lunas diterbitkan oleh Finance (No. Nota: ${invoiceRecord.invoice_number}). Unit telah diambil & status ditutup. ${
+              warrantyDuration > 0
+                ? `Masa garansi ${warrantyDuration} hari aktif mulai sekarang s/d ${expiryFormatted}.`
+                : "Layanan ini Tanpa Garansi."
+            }`,
+            updated_by: actorId,
+          });
+        }
       } catch (err) {
         console.warn("Failed to mark service order as invoiced & Close in Supabase:", err);
       }
@@ -821,7 +826,7 @@ export const financeService = {
       try {
         const { data: orderData } = await supabase
           .from("service_orders")
-          .select("id, unit_checks")
+          .select("id, unit_checks, created_by")
           .eq("id", invoice.ticket_id)
           .single();
 
@@ -845,11 +850,16 @@ export const financeService = {
           })
           .eq("id", invoice.ticket_id);
 
-        await supabase.from("service_updates").insert({
-          order_id: invoice.ticket_id,
-          status: "Siap diAmbil" as any,
-          description: `Nota pembayaran ${invoice.invoice_number} dibatalkan (Void) oleh Finance. Status tiket dikembalikan ke Siap diAmbil dan hitung mundur garansi di-reset.`,
-        });
+        const { data: authData } = await supabase.auth.getUser();
+        const actorId = authData?.user?.id || orderData?.created_by;
+        if (actorId) {
+          await supabase.from("service_updates").insert({
+            order_id: invoice.ticket_id,
+            status: "Siap diAmbil" as any,
+            description: `Nota pembayaran ${invoice.invoice_number} dibatalkan (Void) oleh Finance. Status tiket dikembalikan ke Siap diAmbil dan hitung mundur garansi di-reset.`,
+            updated_by: actorId,
+          });
+        }
       } catch (err) {
         console.warn("Failed to unmark ticket invoice status in Supabase:", err);
       }
