@@ -18,6 +18,7 @@ import {
   PlusCircle,
   ShoppingBag,
   FileText,
+  Users,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -436,7 +437,7 @@ export default function FinanceOverview() {
         </Card>
 
         {/* Quick Navigation Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           <Link to="/dashboard/finance/pos" className="group">
             <Card className="h-full border-border/60 hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-all cursor-pointer">
               <CardContent className="p-4 flex items-center gap-3.5">
@@ -467,6 +468,24 @@ export default function FinanceOverview() {
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Surat penawaran resmi A4 servis & pengadaan barang
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link to="/dashboard/finance/customers" className="group">
+            <Card className="h-full border-border/60 hover:border-cyan-500/50 hover:bg-cyan-500/5 transition-all cursor-pointer">
+              <CardContent className="p-4 flex items-center gap-3.5">
+                <div className="h-10 w-10 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <Users className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-sm group-hover:text-cyan-400 transition-colors">
+                    Kelola Pelanggan
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Data pelanggan, instansi/perusahaan & email kontak
                   </p>
                 </div>
               </CardContent>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
@@ -618,6 +618,7 @@ export default function FinanceQuotations() {
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
 
   // Goods Mode: Customer Autocomplete & Inventory Picker
+  const customerSearchRef = useRef<HTMLDivElement>(null);
   const [customerSearch, setCustomerSearch] = useState("");
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
   const [saveNewCustomer, setSaveNewCustomer] = useState(false);
@@ -675,6 +676,19 @@ export default function FinanceQuotations() {
 
   useEffect(() => {
     loadAllData();
+  }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        customerSearchRef.current &&
+        !customerSearchRef.current.contains(e.target as Node)
+      ) {
+        setShowCustomerSuggestions(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
   // Auto-open for ticketId param if present
@@ -752,9 +766,12 @@ export default function FinanceQuotations() {
     setSelectedTicket(order);
     setTicketSelectorOpen(false);
 
-    // Try matching saved_customers for company name
+    // Try matching saved_customers for company name (prioritize saved_customer_id)
     const cleanTicketPhone = (order.customer_phone || "").replace(/\D/g, "");
     const matchedCust = customersPool.find((c) => {
+      if (order.saved_customer_id && c.id === order.saved_customer_id) {
+        return true;
+      }
       const cleanDbPhone = (c.customer_phone || "").replace(/\D/g, "");
       return (
         (cleanTicketPhone && cleanDbPhone === cleanTicketPhone) ||
@@ -1900,7 +1917,7 @@ export default function FinanceQuotations() {
                     </Link>
                   </div>
 
-                  <div className="relative">
+                  <div className="relative" ref={customerSearchRef}>
                     <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                     <Input
                       placeholder="Ketik nama perusahaan/instansi, nama pelanggan, atau no HP..."
