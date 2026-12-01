@@ -186,6 +186,38 @@ const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   bank_account_holder: "Bambang Harmoko",
 };
 
+function formatDateDDMMYYYY(date = new Date()): string {
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = date.getFullYear();
+  return `${day}${month}${year}`;
+}
+
+function getNextSequenceForPrefix(codes: Array<string | null | undefined>, prefix: string): string {
+  let maxSeq = 0;
+  for (const code of codes) {
+    if (!code || !code.startsWith(prefix)) continue;
+    const tail = code.slice(prefix.length);
+    const num = parseInt(tail, 10);
+    if (!Number.isNaN(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  return String(maxSeq + 1).padStart(4, "0");
+}
+
+export function isQuotationExpired(q: Pick<FinanceQuotation, "status" | "valid_until">): boolean {
+  if (q.status === "rejected" || q.status === "approved") return false;
+  if (!q.valid_until) return false;
+  const todayStr = new Date().toISOString().split("T")[0];
+  return q.valid_until < todayStr;
+}
+
+export function isQuotationActive(q: Pick<FinanceQuotation, "status" | "valid_until">): boolean {
+  if (q.status !== "sent" && q.status !== "draft") return false;
+  return !isQuotationExpired(q);
+}
+
 const DEFAULT_PRODUCTS: FinanceProduct[] = [
   {
     id: "prod-1",
@@ -493,6 +525,30 @@ export const financeService = {
     }
   },
 
+  async generateInvoiceNumber(): Promise<string> {
+    const ddmmyyyy = formatDateDDMMYYYY(new Date());
+    const prefix = `ZS/INV/${ddmmyyyy}/`;
+    const codes: Array<string | null | undefined> = [];
+
+    try {
+      const { data } = await supabase
+        .from("finance_invoices" as any)
+        .select("invoice_number")
+        .ilike("invoice_number", `${prefix}%`);
+      if (Array.isArray(data)) {
+        data.forEach((row: any) => codes.push(row?.invoice_number));
+      }
+    } catch {
+      // ignore and rely on local fallback
+    }
+
+    const local = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
+    local.forEach((inv) => codes.push(inv.invoice_number));
+
+    const seq = getNextSequenceForPrefix(codes, prefix);
+    return `${prefix}${seq}`;
+  },
+
   async createInvoice(payload: {
     customer_name: string;
     customer_phone?: string;
@@ -530,11 +586,9 @@ export const financeService = {
     const amount_paid = payload.payment_method === "Tunai" ? payload.amount_paid : grand_total;
     const change_amount = Math.max(0, amount_paid - grand_total);
 
-    // 2. Generate invoice number: INV-YYYYMMDD-XXXX
+    // 2. Generate unique invoice number: ZS/INV/DDMMYYYY/XXXX
     const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
-    const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    const invoice_number = `INV-${dateStr}-${randomSeq}`;
+    const invoice_number = await this.generateInvoiceNumber();
 
     const invoiceId = `inv-${Date.now()}`;
     const invoiceRecord: FinanceInvoice = {
@@ -1262,32 +1316,65 @@ export const financeService = {
     return list.filter((q) => q.ticket_id === ticketId || q.ticket_number === ticketId);
   },
 
-  async generateQuotationNumber(): Promise<string> {
-    const now = new Date();
-    const day = String(now.getDate()).padStart(2, "0");
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    const year = now.getFullYear();
-    const datePrefix = `ZS${day}${month}${year}`; // Contoh: ZS26112026
+  async generateQuotationNumber(type: "service" | "goods" = "service"): Promise<string> {
+    const ddmmyyyy = formatDateDDMMYYYY(new Date());
+    const typeCode = type === "goods" ? "OFF-BRG" : "OFF-SVC";
+    const prefix = `ZS/${typeCode}/${ddmmyyyy}/`;
+    const codes: Array<string | null | undefined> = [];
 
+    try {
+      const { data } = await supabase
+        .from("finance_quotations" as any)
+        .select("quotation_number")
+        .ilike("quotation_number", `${prefix}%`);
+      if (Array.isArray(data)) {
+        data.forEach((row: any) => codes.push(row?.quotation_number));
+      }
+    } catch {
+      // ignore and rely on local fallback
+    }
+
+    const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+    localQuotes.forEach((q) => codes.push(q.quotation_number));
+
+    const seq = getNextSequenceForPrefix(codes, prefix);
+    return `${prefix}${seq}`; // Contoh: ZS/OFF-SVC/01122026/0001 atau ZS/OFF-BRG/01122026/0001
+  },
+
+  async getActiveQuotationMap(): Promise<Record<string, FinanceQuotation>> {
+    const map: Record<string, FinanceQuotation> = {};
     const quotes = await this.getQuotations();
-    const todayQuotes = quotes.filter((q) =>
-      q.quotation_number && q.quotation_number.replace(/-/g, "").startsWith(datePrefix)
-    );
-
-    const seq = String(todayQuotes.length + 1).padStart(3, "0");
-    return `${datePrefix}${seq}`; // Contoh: ZS26112026001
+    for (const q of quotes) {
+      if (!isQuotationActive(q)) continue;
+      if (q.ticket_id && !map[q.ticket_id]) map[q.ticket_id] = q;
+      if (q.ticket_number && !map[q.ticket_number]) map[q.ticket_number] = q;
+    }
+    return map;
   },
 
   async getServiceOrdersForQuotation(): Promise<any[]> {
     try {
-      const { data, error } = await supabase
-        .from("service_orders")
-        .select("*")
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
+      const [{ data, error }, activeMap] = await Promise.all([
+        supabase
+          .from("service_orders")
+          .select("*")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false }),
+        this.getActiveQuotationMap(),
+      ]);
 
       if (error) throw error;
-      return data || [];
+      return (data || []).map((order: any) => {
+        const activeQuote =
+          activeMap[order.id] ||
+          (order.ticket_number ? activeMap[order.ticket_number] : undefined) ||
+          null;
+        return {
+          ...order,
+          active_quotation: activeQuote,
+          has_active_quotation: Boolean(activeQuote),
+        };
+      });
     } catch (err) {
       console.warn("Failed to fetch service orders for quotation:", err);
       return [];
@@ -1326,7 +1413,21 @@ export const financeService = {
   }): Promise<FinanceQuotation> {
     const now = new Date();
     const quotation_type: "service" | "goods" = payload.quotation_type || "service";
-    const quotation_number = await this.generateQuotationNumber();
+
+    // Backend validation: Single Active Quotation per Service Ticket
+    if (quotation_type === "service" && (payload.ticket_id || payload.ticket_number)) {
+      const activeMap = await this.getActiveQuotationMap();
+      const existingActive =
+        (payload.ticket_id ? activeMap[payload.ticket_id] : undefined) ||
+        (payload.ticket_number ? activeMap[payload.ticket_number] : undefined);
+      if (existingActive) {
+        throw new Error(
+          `Tiket servis #${payload.ticket_number || ""} masih dalam proses penawaran aktif (${existingActive.quotation_number}). Batalkan/tolak penawaran aktif terlebih dahulu sebelum membuat penawaran baru.`
+        );
+      }
+    }
+
+    const quotation_number = await this.generateQuotationNumber(quotation_type);
     const validUntilDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
     const valid_until = validUntilDate.toISOString().split("T")[0];
     const dateStr = now.toISOString().split("T")[0];

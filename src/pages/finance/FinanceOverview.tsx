@@ -1,7 +1,14 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { financeService, FinanceInvoice, FinanceExpense, FinanceProduct } from "@/services/financeService";
+import {
+  financeService,
+  FinanceInvoice,
+  FinanceExpense,
+  FinanceProduct,
+  FinanceQuotation,
+} from "@/services/financeService";
+import { FinanceUnifiedSearch } from "@/components/finance/FinanceUnifiedSearch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +44,7 @@ type PeriodFilter = "today" | "7days" | "this_month" | "all";
 
 export default function FinanceOverview() {
   const [invoices, setInvoices] = useState<FinanceInvoice[]>([]);
+  const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
   const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [period, setPeriod] = useState<PeriodFilter>("this_month");
@@ -45,14 +53,16 @@ export default function FinanceOverview() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [invData, expData, prodData] = await Promise.all([
+      const [invData, expData, prodData, quotData] = await Promise.all([
         financeService.getInvoices(),
         financeService.getExpenses(),
         financeService.getProducts(),
+        financeService.getQuotations(),
       ]);
       setInvoices(invData);
       setExpenses(expData);
       setProducts(prodData);
+      setQuotations(quotData);
     } catch (err) {
       console.error("Failed to load finance data:", err);
     } finally {
@@ -224,6 +234,9 @@ export default function FinanceOverview() {
             </Link>
           </div>
         </div>
+
+        {/* Pencarian Terpadu (Unified Search Bar: Nota, Penawaran Servis, Penawaran Barang) */}
+        <FinanceUnifiedSearch invoices={invoices} quotations={quotations} />
 
         {/* 5 Kartu Metrik Utama Sesuai PRD */}
         <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">

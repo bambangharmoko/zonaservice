@@ -8,6 +8,8 @@ import {
   FinanceSavedCustomer,
   FinanceSettings,
   TicketSparepart,
+  isQuotationActive,
+  isQuotationExpired,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -568,8 +570,9 @@ function QuotationDocumentView({
 
 export default function FinanceQuotations() {
   const { user, profile } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryTicketId = searchParams.get("ticketId");
+  const queryPreviewId = searchParams.get("previewId");
 
   const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
   const [products, setProducts] = useState<FinanceProduct[]>([]);
@@ -686,6 +689,20 @@ export default function FinanceQuotations() {
     }
   }, [queryTicketId]);
 
+  // Auto-open preview modal when navigated from Unified Search (?previewId=...)
+  useEffect(() => {
+    if (!queryPreviewId || quotations.length === 0) return;
+    const match = quotations.find(
+      (q) => q.id === queryPreviewId || q.quotation_number === queryPreviewId
+    );
+    if (match) {
+      setPreviewQuotation(match);
+      const next = new URLSearchParams(searchParams);
+      next.delete("previewId");
+      setSearchParams(next, { replace: true });
+    }
+  }, [queryPreviewId, quotations]);
+
   const resetCreateForm = (targetType: "service" | "goods" = "service") => {
     setQuotationType(targetType);
     setSelectedTicket(null);
@@ -722,6 +739,21 @@ export default function FinanceQuotations() {
       if (custs.length > 0) setSavedCustomers(custs);
       const match = orders.find((o) => o.id === tId || o.ticket_number === tId);
       if (match) {
+        if (match.has_active_quotation) {
+          toast.warning(
+            `Tiket #${match.ticket_number} sedang dalam proses penawaran aktif (${match.active_quotation?.quotation_number}).`
+          );
+          if (match.active_quotation) {
+            setPreviewQuotation(match.active_quotation);
+          }
+          return;
+        }
+        if (match.status !== "Menunggu Persetujuan Pelanggan") {
+          toast.warning(
+            `Tiket #${match.ticket_number} berstatus "${match.status}". Hanya tiket "Menunggu Persetujuan Pelanggan" yang dapat dibuatkan penawaran.`
+          );
+          return;
+        }
         setQuotationType("service");
         handleSelectTicket(match, custs);
         setCreateModalOpen(true);
@@ -1638,12 +1670,21 @@ export default function FinanceQuotations() {
                           )}
 
                           {quote.status === "sent" && (
-                            <Badge
-                              variant="secondary"
-                              className="bg-amber-500/10 text-amber-500 text-[10px] border-amber-500/20"
-                            >
-                              Terkirim (Menunggu Respon)
-                            </Badge>
+                            isQuotationExpired(quote) ? (
+                              <Badge
+                                variant="secondary"
+                                className="bg-muted text-muted-foreground text-[10px]"
+                              >
+                                Expired (Kadaluarsa)
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="secondary"
+                                className="bg-amber-500/10 text-amber-500 text-[10px] border-amber-500/20"
+                              >
+                                Terkirim (Menunggu Respon)
+                              </Badge>
+                            )
                           )}
                           {quote.status === "approved" && (
                             <Badge
@@ -1798,8 +1839,8 @@ export default function FinanceQuotations() {
                     type="button"
                     onClick={() => handleSwitchQuotationType("service")}
                     className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "service"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
                       }`}
                   >
                     <Wrench className="h-4 w-4 shrink-0" />
@@ -1809,8 +1850,8 @@ export default function FinanceQuotations() {
                     type="button"
                     onClick={() => handleSwitchQuotationType("goods")}
                     className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "goods"
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
                       }`}
                   >
                     <Package className="h-4 w-4 shrink-0" />
@@ -1835,6 +1876,15 @@ export default function FinanceQuotations() {
                 </div>
                 <p className="text-muted-foreground text-[11px]">
                   Jalan Karya Mukti II No 28 RT 26 • WA: 0851-8326-7911 • Email: zonaservicebalikpapan@gmail.com
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Kode Otomatis:{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {quotationType === "goods"
+                      ? "ZS/OFF-BRG/DDMMYYYY/XXXX"
+                      : "ZS/OFF-SVC/DDMMYYYY/XXXX"}
+                  </span>{" "}
+                  • Masa Berlaku: 14 Hari Kalender
                 </p>
               </div>
 
@@ -2553,19 +2603,34 @@ export default function FinanceQuotations() {
                       );
                     })
                     .map((order) => {
+                      const activeQuote =
+                        order.active_quotation ||
+                        quotations.find(
+                          (q) =>
+                            isQuotationActive(q) &&
+                            (q.ticket_id === order.id ||
+                              (order.ticket_number && q.ticket_number === order.ticket_number))
+                        ) ||
+                        null;
+                      const hasActiveQuotation = Boolean(activeQuote);
                       const isSelectable =
-                        order.status === "Menunggu Persetujuan Pelanggan";
+                        order.status === "Menunggu Persetujuan Pelanggan" &&
+                        !hasActiveQuotation;
 
                       return (
                         <div
                           key={order.id}
                           className={`p-3 rounded-lg border transition-all flex items-center justify-between gap-3 ${isSelectable
-                              ? "border-primary/40 bg-card hover:bg-primary/5 cursor-pointer shadow-sm"
-                              : "border-border/40 bg-muted/30 opacity-60 cursor-not-allowed"
+                            ? "border-primary/40 bg-card hover:bg-primary/5 cursor-pointer shadow-sm"
+                            : "border-border/40 bg-muted/30 opacity-60 cursor-not-allowed"
                             }`}
                           onClick={() => {
                             if (isSelectable) {
                               handleSelectTicket(order);
+                            } else if (hasActiveQuotation) {
+                              toast.warning(
+                                `Tiket #${order.ticket_number} sedang dalam proses penawaran aktif (${activeQuote.quotation_number}). Penawaran baru hanya diizinkan bila penawaran sebelumnya ditolak/dibatalkan/expired.`
+                              );
                             } else {
                               toast.warning(
                                 `Tiket #${order.ticket_number} berstatus "${order.status}". Hanya tiket "Menunggu Persetujuan Pelanggan" yang dapat dibuatkan penawaran.`
@@ -2584,12 +2649,20 @@ export default function FinanceQuotations() {
                               <Badge
                                 variant={isSelectable ? "default" : "secondary"}
                                 className={`text-[10px] ${isSelectable
-                                    ? "bg-amber-500 hover:bg-amber-600 text-white"
-                                    : "bg-muted text-muted-foreground"
+                                  ? "bg-amber-500 hover:bg-amber-600 text-white"
+                                  : "bg-muted text-muted-foreground"
                                   }`}
                               >
                                 {order.status}
                               </Badge>
+                              {hasActiveQuotation && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] text-amber-600 border-amber-500/40 bg-amber-500/10 font-semibold"
+                                >
+                                  Dalam Proses Penawaran Aktif ({activeQuote.quotation_number})
+                                </Badge>
+                              )}
                               {isSelectable && (
                                 <Badge
                                   variant="outline"
@@ -2624,7 +2697,7 @@ export default function FinanceQuotations() {
                                 disabled
                                 className="h-8 text-xs opacity-50"
                               >
-                                Tidak Tersedia
+                                {hasActiveQuotation ? "Penawaran Aktif" : "Tidak Tersedia"}
                               </Button>
                             )}
                           </div>

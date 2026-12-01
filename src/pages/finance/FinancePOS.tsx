@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   financeService,
@@ -292,6 +293,8 @@ function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) {
 }
 
 export default function FinancePOS() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryInvoiceId = searchParams.get("invoiceId");
   const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [invoices, setInvoices] = useState<FinanceInvoice[]>([]);
@@ -344,6 +347,21 @@ export default function FinancePOS() {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Auto-open receipt preview when navigated from Unified Search (?invoiceId=...)
+  useEffect(() => {
+    if (!queryInvoiceId || invoices.length === 0) return;
+    const match = invoices.find(
+      (inv) => inv.id === queryInvoiceId || inv.invoice_number === queryInvoiceId
+    );
+    if (match) {
+      setActiveTab("history");
+      setPrintedInvoice(match);
+      const next = new URLSearchParams(searchParams);
+      next.delete("invoiceId");
+      setSearchParams(next, { replace: true });
+    }
+  }, [queryInvoiceId, invoices]);
 
   // Filter products
   const categories = useMemo(() => {
@@ -635,9 +653,14 @@ export default function FinancePOS() {
     const inv = targetInvoice || printedInvoice;
     if (!inv) return;
 
+    const safeTitle = `Nota-${sanitizeFilename(inv.invoice_number)}`;
+    const prevTitle = document.title;
+    document.title = safeTitle;
+
     const printNode = document.getElementById("printable-receipt-a6");
     if (!printNode) {
       window.print();
+      document.title = prevTitle;
       return;
     }
 
@@ -655,6 +678,7 @@ export default function FinancePOS() {
     const doc = iframe.contentWindow?.document;
     if (!doc) {
       window.print();
+      document.title = prevTitle;
       return;
     }
 
@@ -670,7 +694,7 @@ export default function FinancePOS() {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>Nota Struk - ${inv.invoice_number}</title>
+          <title>${safeTitle}</title>
           ${styles}
           <style>
             @page {
@@ -729,6 +753,7 @@ export default function FinancePOS() {
         window.print();
       } finally {
         setTimeout(() => {
+          document.title = prevTitle;
           try {
             document.body.removeChild(iframe);
           } catch {}
@@ -737,6 +762,9 @@ export default function FinancePOS() {
     }, 250);
   };
 
+  const sanitizeFilename = (val: string) =>
+    (val || "").replace(/[\\/:*?"<>|]/g, "-");
+
   // Direct download A6 PDF (105mm x 148mm)
   const handleDownloadA6Pdf = async (targetInvoice?: FinanceInvoice) => {
     const inv = targetInvoice || printedInvoice;
@@ -744,7 +772,7 @@ export default function FinancePOS() {
     setExportingType("pdf");
     try {
       const pdfBlob = await generateReceiptA6PdfBlob(inv, printAreaRef.current);
-      downloadBlob(pdfBlob, `Nota-${inv.invoice_number}-A6.pdf`);
+      downloadBlob(pdfBlob, `Nota-${sanitizeFilename(inv.invoice_number)}-A6.pdf`);
       toast.success("PDF Nota ukuran A6 (105×148mm) berhasil diunduh!");
     } catch (err) {
       console.error("Failed to generate A6 PDF:", err);
@@ -761,7 +789,7 @@ export default function FinancePOS() {
     setExportingType("photo");
     try {
       const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
-      downloadBlob(pngBlob, `Struk-${inv.invoice_number}.png`);
+      downloadBlob(pngBlob, `Struk-${sanitizeFilename(inv.invoice_number)}.png`);
       toast.success("Foto struk berhasil diunduh!");
     } catch (err) {
       console.error("Failed to generate receipt photo:", err);
@@ -777,7 +805,7 @@ export default function FinancePOS() {
     try {
       const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
       const waText = formatWhatsAppReceiptText(inv);
-      const fileName = `Struk-${inv.invoice_number}.png`;
+      const fileName = `Struk-${sanitizeFilename(inv.invoice_number)}.png`;
       const receiptFile = new File([pngBlob], fileName, { type: "image/png" });
 
       const cleanPhone = (inv.customer_phone || "").replace(/\D/g, "");
