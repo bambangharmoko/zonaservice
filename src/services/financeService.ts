@@ -133,6 +133,10 @@ export interface FinanceQuotation {
   discount_type: "fixed" | "percent";
   discount_value: number;
   total_discount: number;
+  is_tax_active?: boolean;
+  tax_type?: string | null;
+  tax_rate?: number | null;
+  tax_amount?: number | null;
   grand_total: number;
   status: "draft" | "sent" | "approved" | "rejected";
   approved_at?: string | null;
@@ -1407,6 +1411,11 @@ export const financeService = {
     }[];
     discount_type: "fixed" | "percent";
     discount_value: number;
+    is_tax_active?: boolean;
+    tax_type?: string | null;
+    tax_rate?: number | null;
+    tax_amount?: number | null;
+    tax_operation?: "add" | "deduct";
     notes?: string | null;
     created_by?: string | null;
     author_name?: string | null;
@@ -1462,7 +1471,24 @@ export const financeService = {
     } else {
       total_discount = Math.min(subtotal, payload.discount_value || 0);
     }
-    const grand_total = Math.max(0, subtotal - total_discount);
+    const netAfterDiscount = Math.max(0, subtotal - total_discount);
+
+    const is_tax_active = Boolean(payload.is_tax_active);
+    const tax_type = is_tax_active ? (payload.tax_type?.trim() || "PPN") : null;
+    const tax_rate = is_tax_active ? Math.max(0, Number(payload.tax_rate) || 0) : 0;
+    const rawTaxAmount = is_tax_active
+      ? Math.max(0, Math.round(Number(payload.tax_amount) ?? (netAfterDiscount * tax_rate) / 100))
+      : 0;
+    const isDeductTax =
+      is_tax_active &&
+      (payload.tax_operation === "deduct" ||
+        (!payload.tax_operation && /pph/i.test(tax_type || "")));
+    const tax_amount = rawTaxAmount;
+    const grand_total = is_tax_active
+      ? isDeductTax
+        ? Math.max(0, netAfterDiscount - tax_amount)
+        : netAfterDiscount + tax_amount
+      : netAfterDiscount;
 
     const quotationRecord: FinanceQuotation = {
       id: newQuotationId,
@@ -1488,6 +1514,10 @@ export const financeService = {
       discount_type: payload.discount_type,
       discount_value: payload.discount_value,
       total_discount,
+      is_tax_active,
+      tax_type,
+      tax_rate,
+      tax_amount,
       grand_total,
       status: "sent",
       notes: payload.notes || null,
@@ -1520,6 +1550,10 @@ export const financeService = {
         discount_type: payload.discount_type,
         discount_value: payload.discount_value,
         total_discount,
+        is_tax_active,
+        tax_type,
+        tax_rate,
+        tax_amount,
         grand_total,
         status: "sent",
         notes: payload.notes || null,
@@ -1535,13 +1569,17 @@ export const financeService = {
       // Fallback if newer columns haven't been migrated in DB yet or ticket_number is still NOT NULL
       if (
         error &&
-        /quotation_type|digital_signature_url|signer_name|not-null|null value/i.test(
+        /quotation_type|digital_signature_url|signer_name|is_tax_active|tax_type|tax_rate|tax_amount|not-null|null value/i.test(
           error.message || ""
         )
       ) {
         delete insertHeader.quotation_type;
         delete insertHeader.digital_signature_url;
         delete insertHeader.signer_name;
+        delete insertHeader.is_tax_active;
+        delete insertHeader.tax_type;
+        delete insertHeader.tax_rate;
+        delete insertHeader.tax_amount;
         if (insertHeader.ticket_number == null) insertHeader.ticket_number = "";
         if (insertHeader.device_info == null) insertHeader.device_info = "Pengadaan Barang & Komponen";
         const retry = await supabase
@@ -1778,5 +1816,197 @@ export const financeService = {
     }
 
     return updatedQuote;
+  },
+
+  async updateQuotation(
+    id: string,
+    payload: {
+      customer_name: string;
+      customer_company?: string | null;
+      customer_phone: string;
+      customer_email?: string | null;
+      device_info?: string | null;
+      serial_number?: string | null;
+      accessories?: string | null;
+      damage_description?: string | null;
+      technician_diagnosis?: string | null;
+      items: {
+        product_id?: string | null;
+        description: string;
+        quantity: number;
+        unit?: string;
+        unit_price: number;
+        item_discount?: number;
+        is_sparepart?: boolean;
+      }[];
+      discount_type: "fixed" | "percent";
+      discount_value: number;
+      is_tax_active?: boolean;
+      tax_type?: string | null;
+      tax_rate?: number | null;
+      tax_amount?: number | null;
+      tax_operation?: "add" | "deduct";
+      notes?: string | null;
+    }
+  ): Promise<FinanceQuotation> {
+    const existing = await this.getQuotationById(id);
+    if (!existing) throw new Error("Penawaran tidak ditemukan");
+
+    const isoNow = new Date().toISOString();
+    const quotation_type = existing.quotation_type || (existing.ticket_id ? "service" : "goods");
+
+    const updatedItems: FinanceQuotationItem[] = payload.items.map((it, idx) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const price = Math.max(0, Number(it.unit_price) || 0);
+      const lineGross = qty * price;
+      const itemDiscount = Math.min(lineGross, Math.max(0, Number(it.item_discount) || 0));
+      return {
+        id: `qitem-${Date.now()}-${idx}`,
+        quotation_id: id,
+        product_id: it.product_id || null,
+        description: it.description,
+        quantity: qty,
+        unit: it.unit || (quotation_type === "service" && !it.is_sparepart ? "Jasa" : "Pcs"),
+        unit_price: price,
+        item_discount: itemDiscount,
+        subtotal: Math.max(0, lineGross - itemDiscount),
+        is_sparepart: Boolean(it.is_sparepart),
+        created_at: isoNow,
+      };
+    });
+
+    const subtotal = updatedItems.reduce((sum, item) => sum + item.subtotal, 0);
+    let total_discount = 0;
+    if (payload.discount_type === "percent") {
+      total_discount = Math.round((subtotal * (payload.discount_value || 0)) / 100);
+    } else {
+      total_discount = Math.min(subtotal, payload.discount_value || 0);
+    }
+    const netAfterDiscount = Math.max(0, subtotal - total_discount);
+
+    const is_tax_active = Boolean(payload.is_tax_active);
+    const tax_type = is_tax_active ? (payload.tax_type?.trim() || "PPN") : null;
+    const tax_rate = is_tax_active ? Math.max(0, Number(payload.tax_rate) || 0) : 0;
+    const tax_amount = is_tax_active
+      ? Math.max(0, Math.round(Number(payload.tax_amount) ?? (netAfterDiscount * tax_rate) / 100))
+      : 0;
+    const isDeductTax =
+      is_tax_active &&
+      (payload.tax_operation === "deduct" ||
+        (!payload.tax_operation && /pph/i.test(tax_type || "")));
+    const grand_total = is_tax_active
+      ? isDeductTax
+        ? Math.max(0, netAfterDiscount - tax_amount)
+        : netAfterDiscount + tax_amount
+      : netAfterDiscount;
+
+    const updatedRecord: FinanceQuotation = {
+      ...existing,
+      customer_name: payload.customer_name,
+      customer_company: payload.customer_company || null,
+      customer_phone: payload.customer_phone,
+      customer_email: payload.customer_email || null,
+      device_info: payload.device_info ?? existing.device_info,
+      serial_number: payload.serial_number ?? existing.serial_number,
+      accessories: payload.accessories ?? existing.accessories,
+      damage_description: payload.damage_description ?? existing.damage_description,
+      technician_diagnosis: payload.technician_diagnosis ?? existing.technician_diagnosis,
+      items: updatedItems,
+      subtotal,
+      discount_type: payload.discount_type,
+      discount_value: payload.discount_value,
+      total_discount,
+      is_tax_active,
+      tax_type,
+      tax_rate,
+      tax_amount,
+      grand_total,
+      notes: payload.notes || null,
+      updated_at: isoNow,
+    };
+
+    try {
+      const updateHeader: any = {
+        customer_name: updatedRecord.customer_name,
+        customer_company: updatedRecord.customer_company,
+        customer_phone: updatedRecord.customer_phone,
+        customer_email: updatedRecord.customer_email,
+        device_info: updatedRecord.device_info,
+        serial_number: updatedRecord.serial_number,
+        accessories: updatedRecord.accessories,
+        damage_description: updatedRecord.damage_description,
+        technician_diagnosis: updatedRecord.technician_diagnosis,
+        subtotal,
+        discount_type: payload.discount_type,
+        discount_value: payload.discount_value,
+        total_discount,
+        is_tax_active,
+        tax_type,
+        tax_rate,
+        tax_amount,
+        grand_total,
+        notes: updatedRecord.notes,
+        updated_at: isoNow,
+      };
+
+      let { error } = await supabase
+        .from("finance_quotations" as any)
+        .update(updateHeader)
+        .eq("id", id);
+
+      if (error && /is_tax_active|tax_type|tax_rate|tax_amount/i.test(error.message || "")) {
+        delete updateHeader.is_tax_active;
+        delete updateHeader.tax_type;
+        delete updateHeader.tax_rate;
+        delete updateHeader.tax_amount;
+        await supabase
+          .from("finance_quotations" as any)
+          .update(updateHeader)
+          .eq("id", id);
+      }
+
+      // Replace items in DB
+      await supabase
+        .from("finance_quotation_items" as any)
+        .delete()
+        .eq("quotation_id", id);
+
+      const dbItems = updatedItems.map((it) => ({
+        quotation_id: id,
+        product_id: it.product_id || null,
+        description: it.description,
+        quantity: it.quantity,
+        unit: it.unit || "Pcs",
+        unit_price: it.unit_price,
+        item_discount: it.item_discount || 0,
+        subtotal: it.subtotal,
+        is_sparepart: it.is_sparepart,
+      }));
+      const { error: itemErr } = await supabase
+        .from("finance_quotation_items" as any)
+        .insert(dbItems);
+      if (itemErr && /unit|item_discount|product_id/i.test(itemErr.message || "")) {
+        await supabase.from("finance_quotation_items" as any).insert(
+          updatedItems.map((it) => ({
+            quotation_id: id,
+            description: it.description,
+            quantity: it.quantity,
+            unit_price: it.unit_price,
+            subtotal: it.subtotal,
+            is_sparepart: it.is_sparepart,
+          }))
+        );
+      }
+    } catch (err) {
+      console.warn("Supabase updateQuotation failed, updating localStorage:", err);
+    }
+
+    const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+    setLocal(
+      STORAGE_KEYS.QUOTATIONS,
+      localQuotes.map((q) => (q.id === id ? updatedRecord : q))
+    );
+
+    return updatedRecord;
   },
 };

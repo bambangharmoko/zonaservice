@@ -18,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -56,6 +58,8 @@ import {
   Users,
   Check,
   ShoppingCart,
+  Edit,
+  Percent,
 } from "lucide-react";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
@@ -431,6 +435,27 @@ function QuotationDocumentView({
                 </td>
               </tr>
             )}
+            {quote.is_tax_active && (() => {
+              const netBeforeTax = Math.max(0, quote.subtotal - (quote.total_discount || 0));
+              const isDeduct =
+                (quote.tax_amount || 0) > 0 && quote.grand_total < netBeforeTax;
+              const rateNum = Number(quote.tax_rate || 0);
+              const taxLabel = `${quote.tax_type || "PPN"}${rateNum > 0 ? ` (${rateNum}%)` : ""}:`;
+              return (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="border border-black p-1 text-right font-semibold bg-neutral-50"
+                  >
+                    {taxLabel}
+                  </td>
+                  <td className="border border-black p-1 text-right font-mono font-semibold text-neutral-900 bg-neutral-50">
+                    {isDeduct ? "-" : "+"}
+                    {formatRupiah(quote.tax_amount || 0)}
+                  </td>
+                </tr>
+              );
+            })()}
             <tr className="bg-neutral-100 font-bold text-[10.5px]">
               <td colSpan={5} className="border border-black p-1.5 text-right uppercase">
                 GRAND TOTAL PENAWARAN:
@@ -597,9 +622,19 @@ export default function FinanceQuotations() {
   // Settings Modal (Digital Signature + Bank)
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
-  // Create form modal state
+  // Create / Edit form modal state
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingQuotation, setEditingQuotation] = useState<FinanceQuotation | null>(null);
   const [quotationType, setQuotationType] = useState<"service" | "goods">("service");
+
+  // Tax Settings State (Default OFF)
+  const [isTaxActive, setIsTaxActive] = useState(false);
+  const [taxPreset, setTaxPreset] = useState<"PPN" | "PPh 23" | "PPh 21" | "Kustom">("PPN");
+  const [customTaxName, setCustomTaxName] = useState("");
+  const [taxRate, setTaxRate] = useState<number>(11);
+  const [taxOperation, setTaxOperation] = useState<"add" | "deduct">("add");
+  const [taxAmountManual, setTaxAmountManual] = useState<number>(0);
+  const [isTaxManualOverride, setIsTaxManualOverride] = useState(false);
 
   // Service Ticket Selector
   const [ticketSelectorOpen, setTicketSelectorOpen] = useState(false);
@@ -704,6 +739,7 @@ export default function FinanceQuotations() {
   }, [queryPreviewId, quotations]);
 
   const resetCreateForm = (targetType: "service" | "goods" = "service") => {
+    setEditingQuotation(null);
     setQuotationType(targetType);
     setSelectedTicket(null);
     setCustomerSearch("");
@@ -721,8 +757,89 @@ export default function FinanceQuotations() {
     setQuotationItems([]);
     setDiscountType("fixed");
     setDiscountValue(0);
+    setIsTaxActive(false);
+    setTaxPreset("PPN");
+    setCustomTaxName("");
+    setTaxRate(11);
+    setTaxOperation("add");
+    setTaxAmountManual(0);
+    setIsTaxManualOverride(false);
     setNotes("");
     setProductSearch("");
+  };
+
+  const openEditQuotation = (quote: FinanceQuotation) => {
+    const qType: "service" | "goods" =
+      quote.quotation_type === "goods" ||
+      (!quote.ticket_id && !quote.ticket_number)
+        ? "goods"
+        : "service";
+    setEditingQuotation(quote);
+    setQuotationType(qType);
+    setSelectedTicket(
+      qType === "service"
+        ? {
+            id: quote.ticket_id,
+            ticket_number: quote.ticket_number,
+            customer_name: quote.customer_name,
+            customer_phone: quote.customer_phone,
+            device_type: quote.device_info,
+            status: "Menunggu Persetujuan Pelanggan",
+            created_at: quote.created_at,
+          }
+        : null
+    );
+    setCustomerName(quote.customer_name || "");
+    setCustomerCompany(quote.customer_company || "");
+    setCustomerPhone(quote.customer_phone || "");
+    setCustomerEmail(quote.customer_email || "");
+    setDeviceInfo(quote.device_info || "");
+    setSerialNumber(quote.serial_number || "");
+    setAccessories(quote.accessories || "");
+    setDamageDesc(quote.damage_description || "");
+    setTechDiagnosis(quote.technician_diagnosis || "");
+    setQuotationItems(
+      (quote.items || []).map((it) => ({
+        product_id: it.product_id || null,
+        description: it.description,
+        quantity: it.quantity,
+        unit: it.unit || (qType === "goods" ? "Pcs" : "Jasa"),
+        unit_price: it.unit_price,
+        item_discount: it.item_discount || 0,
+        is_sparepart: it.is_sparepart,
+      }))
+    );
+    setDiscountType(quote.discount_type || "fixed");
+    setDiscountValue(quote.discount_value || 0);
+
+    // Populate tax fields
+    const taxActive = Boolean(quote.is_tax_active);
+    setIsTaxActive(taxActive);
+    const tType = quote.tax_type || "PPN";
+    if (tType === "PPN" || tType === "PPh 23" || tType === "PPh 21") {
+      setTaxPreset(tType);
+      setCustomTaxName("");
+    } else {
+      setTaxPreset("Kustom");
+      setCustomTaxName(tType);
+    }
+    const tRate = Number(quote.tax_rate ?? (tType === "PPN" ? 11 : 2));
+    setTaxRate(tRate);
+    const netBeforeTax = Math.max(0, (quote.subtotal || 0) - (quote.total_discount || 0));
+    const isDeduct =
+      (quote.tax_amount || 0) > 0 && quote.grand_total < netBeforeTax;
+    setTaxOperation(
+      isDeduct || (/pph/i.test(tType) && quote.grand_total <= netBeforeTax)
+        ? "deduct"
+        : "add"
+    );
+    const savedTaxAmt = Number(quote.tax_amount || 0);
+    setTaxAmountManual(savedTaxAmt);
+    const autoExpected = Math.round((netBeforeTax * tRate) / 100);
+    setIsTaxManualOverride(taxActive && savedTaxAmt !== autoExpected);
+
+    setNotes(quote.notes || "");
+    setCreateModalOpen(true);
   };
 
   const handleSwitchQuotationType = (nextType: "service" | "goods") => {
@@ -967,10 +1084,68 @@ export default function FinanceQuotations() {
     return Math.min(formSubtotal, Number(discountValue) || 0);
   }, [formSubtotal, discountType, discountValue]);
 
-  const formGrandTotal = Math.max(0, formSubtotal - formDiscount);
+  const formNetAfterDiscount = Math.max(0, formSubtotal - formDiscount);
+
+  const effectiveTaxType =
+    taxPreset === "Kustom" ? customTaxName.trim() || "Pajak Lainnya" : taxPreset;
+
+  const autoCalculatedTax = useMemo(() => {
+    return Math.round((formNetAfterDiscount * (Number(taxRate) || 0)) / 100);
+  }, [formNetAfterDiscount, taxRate]);
+
+  const formTaxAmount = useMemo(() => {
+    if (!isTaxActive) return 0;
+    return isTaxManualOverride
+      ? Math.max(0, Math.round(Number(taxAmountManual) || 0))
+      : autoCalculatedTax;
+  }, [isTaxActive, isTaxManualOverride, taxAmountManual, autoCalculatedTax]);
+
+  const formGrandTotal = useMemo(() => {
+    if (!isTaxActive) return formNetAfterDiscount;
+    return taxOperation === "deduct"
+      ? Math.max(0, formNetAfterDiscount - formTaxAmount)
+      : formNetAfterDiscount + formTaxAmount;
+  }, [isTaxActive, formNetAfterDiscount, taxOperation, formTaxAmount]);
+
+  const handleToggleTax = (checked: boolean) => {
+    setIsTaxActive(checked);
+    if (checked && !isTaxManualOverride) {
+      setTaxAmountManual(Math.round((formNetAfterDiscount * (Number(taxRate) || 0)) / 100));
+    }
+  };
+
+  const handleSelectTaxPreset = (
+    preset: "PPN" | "PPh 23" | "PPh 21" | "Kustom"
+  ) => {
+    setTaxPreset(preset);
+    setIsTaxManualOverride(false);
+    if (preset === "PPN") {
+      setTaxRate(11);
+      setTaxOperation("add");
+    } else if (preset === "PPh 23") {
+      setTaxRate(2);
+      setTaxOperation("deduct");
+    } else if (preset === "PPh 21") {
+      setTaxRate(2.5);
+      setTaxOperation("deduct");
+    }
+  };
+
+  const handleTaxRateChange = (val: string) => {
+    const parsed = Math.max(0, Number(val) || 0);
+    setTaxRate(parsed);
+    setIsTaxManualOverride(false);
+    setTaxAmountManual(Math.round((formNetAfterDiscount * parsed) / 100));
+  };
+
+  const handleTaxManualAmountChange = (val: string) => {
+    const parsed = Math.max(0, Number(val) || 0);
+    setIsTaxManualOverride(true);
+    setTaxAmountManual(parsed);
+  };
 
   const handleSaveQuotation = async () => {
-    if (quotationType === "service" && !selectedTicket) {
+    if (!editingQuotation && quotationType === "service" && !selectedTicket) {
       toast.error("Pilih tiket servis terlebih dahulu!");
       return;
     }
@@ -1000,6 +1175,7 @@ export default function FinanceQuotations() {
 
       // Optionally save new customer to saved_customers
       if (
+        !editingQuotation &&
         quotationType === "goods" &&
         saveNewCustomer &&
         user?.id &&
@@ -1017,55 +1193,96 @@ export default function FinanceQuotations() {
         }
       }
 
-      const created = await financeService.createQuotation({
-        quotation_type: quotationType,
-        ticket_id: quotationType === "service" ? selectedTicket?.id : null,
-        ticket_number:
-          quotationType === "service" ? selectedTicket?.ticket_number : null,
-        customer_name: resolvedCustomerName,
-        customer_company: customerCompany.trim() || null,
-        customer_phone: customerPhone.trim(),
-        customer_email: customerEmail.trim() || null,
-        device_info:
-          quotationType === "service"
-            ? deviceInfo.trim()
-            : "Pengadaan Barang & Komponen",
-        serial_number:
-          quotationType === "service" ? serialNumber.trim() || null : null,
-        accessories:
-          quotationType === "service" ? accessories.trim() || null : null,
-        damage_description:
-          quotationType === "service" ? damageDesc.trim() || null : null,
-        technician_diagnosis:
-          quotationType === "service" ? techDiagnosis.trim() || null : null,
-        digital_signature_url: financeSettings.digital_signature_url || null,
-        signer_name: financeSettings.signer_name || "Bambang Harmoko",
-        items: quotationItems.map((it) => ({
-          product_id: it.product_id || null,
-          description: it.description.trim(),
-          quantity: Number(it.quantity) || 1,
-          unit: it.unit.trim() || "Pcs",
-          unit_price: Number(it.unit_price) || 0,
-          item_discount: Number(it.item_discount) || 0,
-          is_sparepart: Boolean(it.is_sparepart),
-        })),
-        discount_type: discountType,
-        discount_value: Number(discountValue) || 0,
-        notes: notes.trim() || null,
-        created_by: user?.id,
-        author_name: profile?.full_name || "Finance",
-      });
+      const mappedItems = quotationItems.map((it) => ({
+        product_id: it.product_id || null,
+        description: it.description.trim(),
+        quantity: Number(it.quantity) || 1,
+        unit: it.unit.trim() || "Pcs",
+        unit_price: Number(it.unit_price) || 0,
+        item_discount: Number(it.item_discount) || 0,
+        is_sparepart: Boolean(it.is_sparepart),
+      }));
 
-      toast.success(
-        `Surat Penawaran ${created.quotation_number} berhasil diterbitkan!`
-      );
+      let savedQuote: FinanceQuotation;
+      if (editingQuotation) {
+        savedQuote = await financeService.updateQuotation(editingQuotation.id, {
+          customer_name: resolvedCustomerName,
+          customer_company: customerCompany.trim() || null,
+          customer_phone: customerPhone.trim(),
+          customer_email: customerEmail.trim() || null,
+          device_info:
+            quotationType === "service"
+              ? deviceInfo.trim()
+              : "Pengadaan Barang & Komponen",
+          serial_number:
+            quotationType === "service" ? serialNumber.trim() || null : null,
+          accessories:
+            quotationType === "service" ? accessories.trim() || null : null,
+          damage_description:
+            quotationType === "service" ? damageDesc.trim() || null : null,
+          technician_diagnosis:
+            quotationType === "service" ? techDiagnosis.trim() || null : null,
+          items: mappedItems,
+          discount_type: discountType,
+          discount_value: Number(discountValue) || 0,
+          is_tax_active: isTaxActive,
+          tax_type: isTaxActive ? effectiveTaxType : null,
+          tax_rate: isTaxActive ? Number(taxRate) || 0 : 0,
+          tax_amount: isTaxActive ? formTaxAmount : 0,
+          tax_operation: taxOperation,
+          notes: notes.trim() || null,
+        });
+        toast.success(
+          `Surat Penawaran ${savedQuote.quotation_number} berhasil diperbarui!`
+        );
+      } else {
+        savedQuote = await financeService.createQuotation({
+          quotation_type: quotationType,
+          ticket_id: quotationType === "service" ? selectedTicket?.id : null,
+          ticket_number:
+            quotationType === "service" ? selectedTicket?.ticket_number : null,
+          customer_name: resolvedCustomerName,
+          customer_company: customerCompany.trim() || null,
+          customer_phone: customerPhone.trim(),
+          customer_email: customerEmail.trim() || null,
+          device_info:
+            quotationType === "service"
+              ? deviceInfo.trim()
+              : "Pengadaan Barang & Komponen",
+          serial_number:
+            quotationType === "service" ? serialNumber.trim() || null : null,
+          accessories:
+            quotationType === "service" ? accessories.trim() || null : null,
+          damage_description:
+            quotationType === "service" ? damageDesc.trim() || null : null,
+          technician_diagnosis:
+            quotationType === "service" ? techDiagnosis.trim() || null : null,
+          digital_signature_url: financeSettings.digital_signature_url || null,
+          signer_name: financeSettings.signer_name || "Bambang Harmoko",
+          items: mappedItems,
+          discount_type: discountType,
+          discount_value: Number(discountValue) || 0,
+          is_tax_active: isTaxActive,
+          tax_type: isTaxActive ? effectiveTaxType : null,
+          tax_rate: isTaxActive ? Number(taxRate) || 0 : 0,
+          tax_amount: isTaxActive ? formTaxAmount : 0,
+          tax_operation: taxOperation,
+          notes: notes.trim() || null,
+          created_by: user?.id,
+          author_name: profile?.full_name || "Finance",
+        });
+        toast.success(
+          `Surat Penawaran ${savedQuote.quotation_number} berhasil diterbitkan!`
+        );
+      }
+
       setCreateModalOpen(false);
       resetCreateForm("service");
       loadAllData();
-      setPreviewQuotation(created);
+      setPreviewQuotation(savedQuote);
     } catch (err: any) {
-      console.error("Failed to create quotation:", err);
-      toast.error(err?.message || "Gagal menerbitkan surat penawaran");
+      console.error("Failed to save quotation:", err);
+      toast.error(err?.message || "Gagal menyimpan surat penawaran");
     } finally {
       setSavingQuotation(false);
     }
@@ -1177,6 +1394,15 @@ export default function FinanceQuotations() {
 
     const bankInfo = `\n🏦 *Informasi Pembayaran:*\nBank ${financeSettings.bank_name} • No. Rek: *${financeSettings.bank_account_number}*\na.n. *${financeSettings.bank_account_holder}*\n`;
 
+    const taxSummary = quote.is_tax_active
+      ? `🧾 *${quote.tax_type || "PPN"}${quote.tax_rate ? ` (${quote.tax_rate}%)` : ""}:* ${
+          (quote.tax_amount || 0) > 0 &&
+          quote.grand_total < Math.max(0, quote.subtotal - (quote.total_discount || 0))
+            ? "-"
+            : "+"
+        }${formatRupiah(quote.tax_amount || 0)}\n`
+      : "";
+
     const bodyMessage = isGoods
       ? `Yth. *${recipientLabel}*,\n\n` +
       `Bersama ini kami dari *Zona Service Balikpapan* mengirimkan *Surat Penawaran Harga Barang & Komponen*:\n\n` +
@@ -1184,6 +1410,7 @@ export default function FinanceQuotations() {
       `📅 *Tanggal:* ${quote.date}\n` +
       `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n\n` +
       `*Rincian Penawaran:*\n${itemsPreview}\n\n` +
+      taxSummary +
       `💰 *Total Penawaran:* ${formatRupiah(quote.grand_total)}\n` +
       bankInfo +
       `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
@@ -1195,6 +1422,7 @@ export default function FinanceQuotations() {
       `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
       `📅 *Tanggal:* ${quote.date}\n` +
       `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n` +
+      taxSummary +
       `💰 *Total Estimasi Biaya:* ${formatRupiah(quote.grand_total)}\n` +
       bankInfo +
       `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${window.location.origin}/track/${quote.ticket_number}\n\n` +
@@ -1788,6 +2016,16 @@ export default function FinanceQuotations() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                className="h-8 text-xs gap-1 px-2.5 shrink-0"
+                                onClick={() => openEditQuotation(quote)}
+                                title="Edit Rincian / Pajak Penawaran"
+                              >
+                                <Edit className="h-3.5 w-3.5" />
+                                <span>Edit</span>
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 className="h-8 text-xs text-success border-success/30 hover:bg-success/10 gap-1 px-2.5 shrink-0"
                                 onClick={() => setApproveConfirmTarget(quote)}
                                 title="Tandai Disetujui"
@@ -1817,48 +2055,58 @@ export default function FinanceQuotations() {
         </Card>
 
         {/* ─────────────────────────────────────────────────────────────
-            MODAL 1: FORM BUAT PENAWARAN BARU (DUAL MODE: SERVIS & BARANG)
+            MODAL 1: FORM BUAT / EDIT PENAWARAN (DUAL MODE: SERVIS & BARANG)
            ───────────────────────────────────────────────────────────── */}
-        <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
+        <Dialog
+          open={createModalOpen}
+          onOpenChange={(open) => {
+            setCreateModalOpen(open);
+            if (!open) setEditingQuotation(null);
+          }}
+        >
           <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-base font-bold">
                 <FileText className="h-5 w-5 text-primary" />
-                Terbitkan Surat Penawaran Resmi (Quotation)
+                {editingQuotation
+                  ? `Edit Surat Penawaran (${editingQuotation.quotation_number})`
+                  : "Terbitkan Surat Penawaran Resmi (Quotation)"}
               </DialogTitle>
             </DialogHeader>
 
             <div className="space-y-4 py-1 text-xs">
               {/* Toggle Switch: Penawaran Servis vs Penawaran Barang */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-foreground block">
-                  Pilih Tipe Penawaran:
-                </label>
-                <div className="grid grid-cols-2 p-1 bg-muted rounded-lg border gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchQuotationType("service")}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "service"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                      }`}
-                  >
-                    <Wrench className="h-4 w-4 shrink-0" />
-                    <span>Penawaran Servis</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchQuotationType("goods")}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "goods"
-                      ? "bg-emerald-600 text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                      }`}
-                  >
-                    <Package className="h-4 w-4 shrink-0" />
-                    <span>Penawaran Barang</span>
-                  </button>
+              {!editingQuotation && (
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground block">
+                    Pilih Tipe Penawaran:
+                  </label>
+                  <div className="grid grid-cols-2 p-1 bg-muted rounded-lg border gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchQuotationType("service")}
+                      className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "service"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                        }`}
+                    >
+                      <Wrench className="h-4 w-4 shrink-0" />
+                      <span>Penawaran Servis</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchQuotationType("goods")}
+                      className={`py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 transition-all ${quotationType === "goods"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                        }`}
+                    >
+                      <Package className="h-4 w-4 shrink-0" />
+                      <span>Penawaran Barang</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Kop Surat Toko & Info Pembayaran Ringkas */}
               <div className="p-3 rounded-lg bg-muted/40 border space-y-1">
@@ -2347,7 +2595,158 @@ export default function FinanceQuotations() {
                     </div>
                   )}
 
-                  {/* Totals & Diskon Total */}
+                  {/* Pengaturan Pajak Opsional (PPN / PPh) */}
+                  <div className="p-3 rounded-lg border border-border/80 bg-background space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Percent className="h-4 w-4 text-primary shrink-0" />
+                        <div>
+                          <Label
+                            htmlFor="quotation-tax-toggle"
+                            className="text-xs font-semibold text-foreground cursor-pointer"
+                          >
+                            Aktifkan Pajak (PPN / PPh)
+                          </Label>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            Opsional — nonaktif secara default jika penawaran tanpa pajak
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge
+                          variant={isTaxActive ? "default" : "secondary"}
+                          className={`text-[10px] ${
+                            isTaxActive
+                              ? "bg-emerald-600 text-white"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {isTaxActive ? "ON" : "OFF"}
+                        </Badge>
+                        <Switch
+                          id="quotation-tax-toggle"
+                          checked={isTaxActive}
+                          onCheckedChange={handleToggleTax}
+                        />
+                      </div>
+                    </div>
+
+                    {isTaxActive && (
+                      <div className="pt-2.5 border-t border-border/60 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-medium text-muted-foreground block">
+                              Jenis Pajak
+                            </label>
+                            <select
+                              className="w-full h-8 text-xs border rounded px-2 bg-background"
+                              value={taxPreset}
+                              onChange={(e) =>
+                                handleSelectTaxPreset(e.target.value as any)
+                              }
+                            >
+                              <option value="PPN">PPN (Pertambahan Nilai)</option>
+                              <option value="PPh 23">PPh 23 (Jasa / Pemotongan)</option>
+                              <option value="PPh 21">PPh 21 (Perorangan / Jasa)</option>
+                              <option value="Kustom">Kustom / Lainnya</option>
+                            </select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-medium text-muted-foreground block">
+                              Pengaruh ke Grand Total
+                            </label>
+                            <select
+                              className="w-full h-8 text-xs border rounded px-2 bg-background"
+                              value={taxOperation}
+                              onChange={(e) =>
+                                setTaxOperation(e.target.value as "add" | "deduct")
+                              }
+                            >
+                              <option value="add">Penambah Total (+)</option>
+                              <option value="deduct">Pemotong / Deduction (-)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        {taxPreset === "Kustom" && (
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-medium text-muted-foreground block">
+                              Nama Pajak Kustom
+                            </label>
+                            <Input
+                              value={customTaxName}
+                              onChange={(e) => setCustomTaxName(e.target.value)}
+                              placeholder="Contoh: Pajak Daerah / PPN 12% / PPh Final"
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-medium text-muted-foreground block">
+                              Persentase Pajak (%)
+                            </label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.1"
+                              value={taxRate}
+                              onChange={(e) => handleTaxRateChange(e.target.value)}
+                              placeholder="11"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[10.5px] font-medium text-muted-foreground">
+                                Nominal Pajak (Rp) — Manual Overwrite
+                              </label>
+                              {isTaxManualOverride && (
+                                <button
+                                  type="button"
+                                  className="text-[10px] text-primary hover:underline"
+                                  onClick={() => {
+                                    setIsTaxManualOverride(false);
+                                    setTaxAmountManual(autoCalculatedTax);
+                                  }}
+                                >
+                                  Hitung Ulang (%)
+                                </button>
+                              )}
+                            </div>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={formTaxAmount}
+                              onChange={(e) =>
+                                handleTaxManualAmountChange(e.target.value)
+                              }
+                              className="h-8 text-xs font-mono text-right"
+                            />
+                          </div>
+                        </div>
+
+                        <p className="text-[10.5px] text-muted-foreground bg-muted/40 px-2.5 py-1.5 rounded">
+                          {isTaxManualOverride ? (
+                            <span>
+                              Mode <strong>Manual Overwrite</strong> aktif: nominal pajak disesuaikan manual sebesar{" "}
+                              <strong>{formatRupiah(formTaxAmount)}</strong>.
+                            </span>
+                          ) : (
+                            <span>
+                              Kalkulasi otomatis: {taxRate}% × {formatRupiah(formNetAfterDiscount)} ={" "}
+                              <strong>{formatRupiah(formTaxAmount)}</strong>
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Totals, Diskon Total & Pajak */}
                   <div className="p-3 rounded-lg bg-muted/40 space-y-2">
                     <div className="flex justify-between items-center text-xs">
                       <span className="text-muted-foreground">Subtotal:</span>
@@ -2384,6 +2783,25 @@ export default function FinanceQuotations() {
                         </span>
                       )}
                     </div>
+
+                    {isTaxActive && (
+                      <div className="flex justify-between items-center text-xs pt-1 border-t border-border/50">
+                        <span className="text-foreground font-medium">
+                          {effectiveTaxType}
+                          {Number(taxRate) > 0 ? ` (${taxRate}%)` : ""}:
+                        </span>
+                        <span
+                          className={`font-mono font-semibold ${
+                            taxOperation === "deduct"
+                              ? "text-amber-500"
+                              : "text-emerald-500"
+                          }`}
+                        >
+                          {taxOperation === "deduct" ? "-" : "+"}
+                          {formatRupiah(formTaxAmount)}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex justify-between items-center pt-2 border-t border-border font-bold text-sm">
                       <span>Grand Total Penawaran:</span>
@@ -2428,13 +2846,15 @@ export default function FinanceQuotations() {
                 className="gradient-primary"
                 onClick={handleSaveQuotation}
                 disabled={
-                  (quotationType === "service" && !selectedTicket) ||
+                  (!editingQuotation && quotationType === "service" && !selectedTicket) ||
                   quotationItems.length === 0 ||
                   savingQuotation
                 }
               >
                 {savingQuotation
-                  ? "Menerbitkan..."
+                  ? "Menyimpan..."
+                  : editingQuotation
+                  ? "Simpan Perubahan & Preview A4"
                   : "Terbitkan & Buka Preview A4"}
               </Button>
             </DialogFooter>
@@ -2789,6 +3209,19 @@ export default function FinanceQuotations() {
               <div className="flex items-center gap-2 flex-wrap">
                 {previewQuotation?.status === "sent" && (
                   <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs gap-1"
+                      onClick={() => {
+                        if (!previewQuotation) return;
+                        const target = previewQuotation;
+                        setPreviewQuotation(null);
+                        openEditQuotation(target);
+                      }}
+                    >
+                      <Edit className="h-3.5 w-3.5" /> Edit / Pajak
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
