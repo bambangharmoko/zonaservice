@@ -18,7 +18,6 @@ import {
   Receipt,
   Search,
   RefreshCw,
-  Plus,
   PenTool,
   Users,
   X,
@@ -42,7 +41,7 @@ interface FinanceDocumentsProps {
 }
 
 export default function FinanceDocuments({
-  defaultTab = "quotations",
+  defaultTab = "invoices",
 }: FinanceDocumentsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryTab = searchParams.get("tab");
@@ -51,10 +50,10 @@ export default function FinanceDocuments({
   const queryPreviewId = searchParams.get("previewId");
 
   const resolvedInitialTab: DocTab =
-    queryTab === "invoices" || queryInvoiceId
-      ? "invoices"
-      : queryTab === "quotations" || queryTicketId || queryPreviewId
-        ? "quotations"
+    queryTab === "quotations" || queryTicketId || queryPreviewId
+      ? "quotations"
+      : queryTab === "invoices" || queryInvoiceId
+        ? "invoices"
         : defaultTab;
 
   const [activeTab, setActiveTab] = useState<DocTab>(resolvedInitialTab);
@@ -72,8 +71,7 @@ export default function FinanceDocuments({
   const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(true);
 
-  // Trigger signals for Quotations tab actions
-  const [createSignal, setCreateSignal] = useState(0);
+  // Trigger signals for Quotations management tab
   const [signatureSignal, setSignatureSignal] = useState(0);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
@@ -322,17 +320,6 @@ export default function FinanceDocuments({
                 className={`h-4 w-4 ${loadingInvoices ? "animate-spin" : ""}`}
               />
             </Button>
-
-            <Button
-              size="sm"
-              className="gradient-primary gap-1.5 shadow-sm"
-              onClick={() => {
-                setActiveTab("quotations");
-                setCreateSignal((s) => s + 1);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Buat Penawaran Baru
-            </Button>
           </div>
         </div>
 
@@ -432,8 +419,31 @@ export default function FinanceDocuments({
           </CardContent>
         </Card>
 
-        {/* Main Tab Switcher */}
+        {/* Main Tab Switcher (Tab 1: Kelola Struk / Nota, Tab 2: Kelola Penawaran) */}
         <div className="flex flex-wrap items-center gap-2 p-1 bg-muted rounded-xl border border-border w-fit print:hidden">
+          <button
+            type="button"
+            onClick={() => setActiveTab("invoices")}
+            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              activeTab === "invoices"
+                ? "bg-emerald-600 text-white shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Receipt className="h-4 w-4" />
+            <span>Kelola Struk / Nota</span>
+            <Badge
+              variant="secondary"
+              className={`text-[10px] px-1.5 py-0 ${
+                activeTab === "invoices"
+                  ? "bg-white/20 text-white border-0"
+                  : ""
+              }`}
+            >
+              {matchingCounts.matchedInvoices}
+            </Badge>
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab("quotations")}
@@ -456,46 +466,10 @@ export default function FinanceDocuments({
               {matchingCounts.matchedQuotes}
             </Badge>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("invoices")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              activeTab === "invoices"
-                ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Receipt className="h-4 w-4" />
-            <span>Kelola Struk / Invoice</span>
-            <Badge
-              variant="secondary"
-              className={`text-[10px] px-1.5 py-0 ${
-                activeTab === "invoices"
-                  ? "bg-white/20 text-white border-0"
-                  : ""
-              }`}
-            >
-              {matchingCounts.matchedInvoices}
-            </Badge>
-          </button>
         </div>
 
         {/* Active Tab Workspace */}
-        {activeTab === "quotations" ? (
-          <QuotationsManagementTab
-            embedded
-            externalSearch={searchQuery}
-            externalTypeFilter={quotationTypeProp}
-            externalStatusFilter={quotationStatusProp}
-            externalStartDate={startDate}
-            externalEndDate={endDate}
-            createSignal={createSignal}
-            signatureSignal={signatureSignal}
-            refreshSignal={refreshSignal}
-            onQuotationsUpdated={loadDocumentsSummary}
-          />
-        ) : (
+        {activeTab === "invoices" ? (
           <InvoicesManagementTab
             invoices={invoices}
             loading={loadingInvoices}
@@ -506,6 +480,18 @@ export default function FinanceDocuments({
             endDate={endDate}
             initialInvoiceId={queryInvoiceId}
             onClearInitialInvoiceId={clearInvoiceParam}
+          />
+        ) : (
+          <QuotationsManagementTab
+            embedded
+            externalSearch={searchQuery}
+            externalTypeFilter={quotationTypeProp}
+            externalStatusFilter={quotationStatusProp}
+            externalStartDate={startDate}
+            externalEndDate={endDate}
+            signatureSignal={signatureSignal}
+            refreshSignal={refreshSignal}
+            onQuotationsUpdated={loadDocumentsSummary}
           />
         )}
       </div>

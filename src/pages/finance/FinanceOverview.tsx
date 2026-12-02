@@ -229,7 +229,7 @@ export default function FinanceOverview() {
             <Link to="/dashboard/finance/pos">
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm">
                 <Receipt className="h-4 w-4" />
-                <span>Buka Kasir</span>
+                <span>Transaksi & Penawaran Baru</span>
               </Button>
             </Link>
           </div>
@@ -459,10 +459,10 @@ export default function FinanceOverview() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-sm group-hover:text-emerald-400 transition-colors">
-                    Kasir & Buat Nota
+                    Transaksi & Penawaran Baru
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Transaksi penjualan cepat & cetak struk kasir
+                    Buat nota kasir POS & terbitkan penawaran baru
                   </p>
                 </div>
               </CardContent>

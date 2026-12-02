@@ -37,7 +37,7 @@ const adminNavItems = [
 
 const financeNavItems = [
   { label: "Ringkasan Keuangan", path: "/dashboard/finance", icon: LayoutDashboard, roles: ["owner", "finance"] as const },
-  { label: "Kasir & Buat Nota", path: "/dashboard/finance/pos", icon: Receipt, roles: ["owner", "finance"] as const },
+  { label: "Transaksi & Penawaran Baru", path: "/dashboard/finance/pos", icon: Receipt, roles: ["owner", "finance"] as const },
   { label: "Kelola Penawaran & Struk", path: "/dashboard/finance/documents", icon: FileText, roles: ["owner", "finance"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/finance/customers", icon: Users, roles: ["owner", "finance"] as const },
   { label: "Stok Barang", path: "/dashboard/finance/inventory", icon: Package, roles: ["owner", "finance"] as const },

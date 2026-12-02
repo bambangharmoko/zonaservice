@@ -1,13 +1,20 @@
 import { useState, useEffect, useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   financeService,
   FinanceProduct,
   FinanceInvoice,
+  FinanceQuotation,
+  FinanceSavedCustomer,
+  FinanceSettings,
   TicketSparepart,
 } from "@/services/financeService";
 import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
+import { QuotationFormWorkspace } from "@/components/finance/QuotationFormWorkspace";
+import { QuotationPreviewDialog } from "@/components/finance/QuotationPreviewDialog";
+import { SignaturePadDialog } from "@/components/finance/SignaturePadDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +47,8 @@ import {
   Check,
   Tag,
   FileText,
+  PenTool,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -60,9 +69,28 @@ interface CartItem {
 
 export default function FinancePOS() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryInvoiceId = searchParams.get("invoiceId");
+  const queryTab = searchParams.get("tab");
+  const queryTicketId = searchParams.get("ticketId");
+
+  const [entryTab, setEntryTab] = useState<"pos" | "quotation">(
+    queryTab === "quotation" || queryTicketId ? "quotation" : "pos"
+  );
+
   const [products, setProducts] = useState<FinanceProduct[]>([]);
+  const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
+  const [savedCustomers, setSavedCustomers] = useState<FinanceSavedCustomer[]>([]);
+  const [financeSettings, setFinanceSettings] = useState<FinanceSettings>({
+    id: "default",
+    digital_signature_url: null,
+    signer_name: "Bambang Harmoko",
+    signer_title: "Finance",
+    bank_name: "BCA",
+    bank_account_number: "781-562-6567",
+    bank_account_holder: "Bambang Harmoko",
+  });
   const [searchProduct, setSearchProduct] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -85,21 +113,40 @@ export default function FinancePOS() {
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Post-checkout receipt preview
+  // Post-creation previews & signature settings
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
+  const [previewQuotation, setPreviewQuotation] = useState<FinanceQuotation | null>(null);
+  const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
   const loadData = async () => {
     try {
-      const prodData = await financeService.getProducts();
+      const [prodData, quoteData, custData, settingsData] = await Promise.all([
+        financeService.getProducts(),
+        financeService.getQuotations(),
+        financeService.getSavedCustomers(),
+        financeService.getFinanceSettings(),
+      ]);
       setProducts(prodData);
+      setQuotations(quoteData);
+      setSavedCustomers(custData);
+      setFinanceSettings(settingsData);
     } catch (err) {
-      console.error("Failed to load POS data:", err);
+      console.error("Failed to load transaction entry data:", err);
     }
   };
 
   useEffect(() => {
     loadData();
   }, []);
+
+  // React to URL query tab/ticketId switches
+  useEffect(() => {
+    if (queryTab === "quotation" || queryTicketId) {
+      setEntryTab("quotation");
+    } else if (queryTab === "pos") {
+      setEntryTab("pos");
+    }
+  }, [queryTab, queryTicketId]);
 
   // Redirect stale ?invoiceId=... links to Kelola Penawaran & Struk Management Center
   useEffect(() => {
@@ -403,34 +450,84 @@ export default function FinancePOS() {
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Kasir & Buat Nota</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Transaksi & Penawaran Baru</h1>
             <p className="text-sm text-muted-foreground">
-              Antarmuka transaksi kasir cepat (Point of Sale) & penarikan nota tiket servis
+              Pintu masuk pembuatan Struk Nota Kasir (ZS/INV) & Penerbitan Surat Penawaran Baru (ZS/OFF-SVC / ZS/OFF-BRG)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Action: Ambil dari Tiket Servis */}
-            <Button
-              onClick={handleOpenTicketModal}
-              className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
-            >
-              <Wrench className="h-4 w-4" />
-              <span>Pilih dari Tiket Servis</span>
-            </Button>
+            {entryTab === "pos" ? (
+              <Button
+                onClick={handleOpenTicketModal}
+                className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
+              >
+                <Wrench className="h-4 w-4" />
+                <span>Pilih dari Tiket Servis</span>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs h-9 gap-1.5"
+                onClick={() => setSignatureModalOpen(true)}
+                title="Atur Tanda Tangan Digital & Rekening BCA"
+              >
+                <PenTool className="h-4 w-4 text-primary" />
+                <span>TTD Digital & Rekening</span>
+              </Button>
+            )}
 
             <Button
               variant="outline"
-              onClick={() => navigate("/dashboard/finance/documents?tab=invoices")}
+              asChild
               className="text-xs h-9 gap-1.5"
             >
-              <FileText className="h-4 w-4" />
-              <span>Kelola Penawaran & Struk</span>
+              <Link
+                to={
+                  entryTab === "quotation"
+                    ? "/dashboard/finance/documents?tab=quotations"
+                    : "/dashboard/finance/documents?tab=invoices"
+                }
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>Kelola Penawaran & Struk</span>
+              </Link>
             </Button>
           </div>
         </div>
 
-        {/* KASIR / POS */}
+        {/* Top Tab Switcher: Tab 1 (Kasir / Buat Struk Nota) vs Tab 2 (Buat Penawaran Baru) */}
+        <div className="flex flex-wrap items-center gap-2 p-1 bg-muted rounded-xl border border-border w-fit">
+          <button
+            type="button"
+            onClick={() => setEntryTab("pos")}
+            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              entryTab === "pos"
+                ? "bg-emerald-600 text-white shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Receipt className="h-4 w-4" />
+            <span>Kasir / Buat Struk Nota (ZS/INV)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setEntryTab("quotation")}
+            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              entryTab === "quotation"
+                ? "bg-primary text-primary-foreground shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            <span>Buat Penawaran Baru (ZS/OFF)</span>
+          </button>
+        </div>
+
+        {/* TAB 1: KASIR / BUAT STRUK NOTA */}
+        {entryTab === "pos" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
             <div className="lg:col-span-7 space-y-3.5">
@@ -885,7 +982,6 @@ export default function FinancePOS() {
                     </div>
                   </div>
 
-                  {/* Submit Button */}
                   <Button
                     onClick={handleCheckout}
                     disabled={cart.length === 0 || submitting || (paymentMethod === "Tunai" && amountPaid < grandTotal)}
@@ -898,6 +994,30 @@ export default function FinancePOS() {
               </Card>
             </div>
           </div>
+        ) : (
+          <QuotationFormWorkspace
+            mode="create"
+            initialTicketId={queryTicketId}
+            onClearInitialTicketId={() => {
+              if (!queryTicketId) return;
+              const next = new URLSearchParams(searchParams);
+              next.delete("ticketId");
+              setSearchParams(next, { replace: true });
+            }}
+            products={products}
+            savedCustomers={savedCustomers}
+            quotations={quotations}
+            financeSettings={financeSettings}
+            onCustomerSaved={loadData}
+            onExistingActiveQuotation={(activeQuote) =>
+              setPreviewQuotation(activeQuote)
+            }
+            onSaved={(savedQuote) => {
+              setPreviewQuotation(savedQuote);
+              loadData();
+            }}
+          />
+        )}
 
         {/* DIALOG: PILIH DARI TIKET SERVIS */}
         <Dialog open={ticketModalOpen} onOpenChange={setTicketModalOpen}>
@@ -1026,6 +1146,38 @@ export default function FinancePOS() {
         <ReceiptPreviewDialog
           invoice={printedInvoice}
           onClose={() => setPrintedInvoice(null)}
+          showManagementLink
+        />
+
+        {/* DIALOG: PREVIEW & CETAK SURAT PENAWARAN A4 */}
+        <QuotationPreviewDialog
+          quotation={previewQuotation}
+          settings={financeSettings}
+          onClose={() => setPreviewQuotation(null)}
+          onOpenSignatureSettings={() => setSignatureModalOpen(true)}
+          showManagementLink
+        />
+
+        {/* DIALOG: TTD DIGITAL & REKENING */}
+        <SignaturePadDialog
+          open={signatureModalOpen}
+          onOpenChange={setSignatureModalOpen}
+          settings={financeSettings}
+          userId={user?.id}
+          onSaved={(updated) => {
+            setFinanceSettings(updated);
+            if (previewQuotation) {
+              setPreviewQuotation((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      digital_signature_url: updated.digital_signature_url,
+                      signer_name: updated.signer_name,
+                    }
+                  : null
+              );
+            }
+          }}
         />
       </div>
     </DashboardLayout>

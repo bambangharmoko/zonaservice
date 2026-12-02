@@ -2639,7 +2639,14 @@ export default function OrderDetailPage() {
                   size="sm"
                   variant="outline"
                   className="h-8 text-xs gap-1 shrink-0"
-                  onClick={() => navigate(`/dashboard/finance/quotations?ticketId=${order.id}`)}
+                  onClick={() =>
+                    navigate(
+                      `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                        (order.unit_checks as any)._latest_quotation.id ||
+                          (order.unit_checks as any)._latest_quotation.quotation_number
+                      )}`
+                    )
+                  }
                 >
                   <ExternalLink className="h-3 w-3" /> Buka Penawaran
                 </Button>
@@ -2666,7 +2673,18 @@ export default function OrderDetailPage() {
               {order.status === "Menunggu Persetujuan Pelanggan" && (isAdminOrOwner || hasRole("finance")) && (
                 <Button
                   variant="outline"
-                  onClick={() => navigate(`/dashboard/finance/quotations?ticketId=${order.id}`)}
+                  onClick={() => {
+                    const latestQuote = (order.unit_checks as any)?._latest_quotation;
+                    if (latestQuote?.id || latestQuote?.quotation_number) {
+                      navigate(
+                        `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                          latestQuote.id || latestQuote.quotation_number
+                        )}`
+                      );
+                    } else {
+                      navigate(`/dashboard/finance/pos?tab=quotation&ticketId=${order.id}`);
+                    }
+                  }}
                   className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
                 >
                   <FileText className="h-4 w-4" />

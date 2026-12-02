@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { FinanceInvoice } from "@/services/financeService";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import {
   FileDown,
   Image as ImageIcon,
   Loader2,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
@@ -242,9 +244,14 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
 interface ReceiptPreviewDialogProps {
   invoice: FinanceInvoice | null;
   onClose: () => void;
+  showManagementLink?: boolean;
 }
 
-export function ReceiptPreviewDialog({ invoice, onClose }: ReceiptPreviewDialogProps) {
+export function ReceiptPreviewDialog({
+  invoice,
+  onClose,
+  showManagementLink = false,
+}: ReceiptPreviewDialogProps) {
   const printAreaRef = useRef<HTMLDivElement>(null);
   const [exportingType, setExportingType] = useState<"pdf" | "photo" | "whatsapp" | null>(null);
 
@@ -577,14 +584,29 @@ export function ReceiptPreviewDialog({ invoice, onClose }: ReceiptPreviewDialogP
               </Button>
             </div>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full h-8 text-xs text-muted-foreground"
-              onClick={onClose}
-            >
-              Tutup
-            </Button>
+            <div className="flex items-center gap-2 w-full">
+              {showManagementLink && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                  className="flex-1 h-8 text-xs gap-1.5"
+                >
+                  <Link to="/dashboard/finance/documents?tab=invoices">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Lihat di Kelola Penawaran & Struk</span>
+                  </Link>
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`${showManagementLink ? "flex-1" : "w-full"} h-8 text-xs text-muted-foreground`}
+                onClick={onClose}
+              >
+                Tutup
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
