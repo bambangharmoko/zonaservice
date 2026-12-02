@@ -593,7 +593,31 @@ function QuotationDocumentView({
   );
 }
 
-export default function FinanceQuotations() {
+export interface QuotationsManagementTabProps {
+  embedded?: boolean;
+  externalSearch?: string;
+  externalTypeFilter?: "all" | "service" | "goods";
+  externalStatusFilter?: "all" | "sent" | "approved" | "rejected" | "expired";
+  externalStartDate?: string;
+  externalEndDate?: string;
+  createSignal?: number;
+  signatureSignal?: number;
+  refreshSignal?: number;
+  onQuotationsUpdated?: () => void;
+}
+
+export function QuotationsManagementTab({
+  embedded = false,
+  externalSearch,
+  externalTypeFilter,
+  externalStatusFilter,
+  externalStartDate = "",
+  externalEndDate = "",
+  createSignal = 0,
+  signatureSignal = 0,
+  refreshSignal = 0,
+  onQuotationsUpdated,
+}: QuotationsManagementTabProps) {
   const { user, profile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryTicketId = searchParams.get("ticketId");
@@ -615,7 +639,7 @@ export default function FinanceQuotations() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "sent" | "approved" | "rejected"
+    "all" | "sent" | "approved" | "rejected" | "expired"
   >("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "service" | "goods">("all");
 
@@ -670,13 +694,16 @@ export default function FinanceQuotations() {
   // Preview / Print Modal State
   const [previewQuotation, setPreviewQuotation] = useState<FinanceQuotation | null>(null);
 
-  // Approval / Rejection confirmation
+  // Approval / Rejection / Delete confirmation
   const [approveConfirmTarget, setApproveConfirmTarget] =
     useState<FinanceQuotation | null>(null);
   const [approving, setApproving] = useState(false);
   const [rejectConfirmTarget, setRejectConfirmTarget] =
     useState<FinanceQuotation | null>(null);
   const [rejecting, setRejecting] = useState(false);
+  const [deleteConfirmTarget, setDeleteConfirmTarget] =
+    useState<FinanceQuotation | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadAllData = async () => {
     setLoading(true);
@@ -692,6 +719,7 @@ export default function FinanceQuotations() {
       setProducts(productsData);
       setSavedCustomers(customersData);
       setFinanceSettings(settingsData);
+      onQuotationsUpdated?.();
     } catch (err) {
       console.error("Failed to load quotations module data:", err);
       toast.error("Gagal memuat data modul penawaran");
@@ -703,6 +731,25 @@ export default function FinanceQuotations() {
   useEffect(() => {
     loadAllData();
   }, []);
+
+  useEffect(() => {
+    if (createSignal > 0) {
+      resetCreateForm("service");
+      setCreateModalOpen(true);
+    }
+  }, [createSignal]);
+
+  useEffect(() => {
+    if (signatureSignal > 0) {
+      setSignatureModalOpen(true);
+    }
+  }, [signatureSignal]);
+
+  useEffect(() => {
+    if (refreshSignal > 0) {
+      loadAllData();
+    }
+  }, [refreshSignal]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -1364,6 +1411,58 @@ export default function FinanceQuotations() {
     }
   };
 
+  // Manual status switch (Pending / Disetujui / Ditolak / Expired)
+  const handleManualStatusSelect = async (
+    quote: FinanceQuotation,
+    nextStatus: "sent" | "approved" | "rejected" | "expired"
+  ) => {
+    if (nextStatus === quote.status) return;
+    if (nextStatus === "approved") {
+      setApproveConfirmTarget(quote);
+      return;
+    }
+    if (nextStatus === "rejected") {
+      setRejectConfirmTarget(quote);
+      return;
+    }
+
+    try {
+      await financeService.updateQuotationStatus(quote.id, nextStatus, {
+        authorName: profile?.full_name || "Finance",
+        userId: user?.id,
+      });
+      toast.success(
+        `Status penawaran ${quote.quotation_number} diubah menjadi ${
+          nextStatus === "expired" ? "Expired" : "Pending / Terkirim"
+        }.`
+      );
+      loadAllData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal memperbarui status penawaran");
+    }
+  };
+
+  // Delete quotation
+  const handleDeleteQuotation = async () => {
+    if (!deleteConfirmTarget) return;
+    setDeleting(true);
+    try {
+      await financeService.deleteQuotation(deleteConfirmTarget.id);
+      toast.success(
+        `Surat Penawaran ${deleteConfirmTarget.quotation_number} berhasil dihapus.`
+      );
+      setDeleteConfirmTarget(null);
+      if (previewQuotation?.id === deleteConfirmTarget.id) {
+        setPreviewQuotation(null);
+      }
+      loadAllData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menghapus surat penawaran");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // WhatsApp share
   const sendQuotationWhatsApp = (quote: FinanceQuotation) => {
     if (!quote.customer_phone) {
@@ -1578,12 +1677,19 @@ export default function FinanceQuotations() {
     }, 250);
   };
 
+  const effectiveSearch = externalSearch !== undefined ? externalSearch : searchQuery;
+  const effectiveTypeFilter =
+    externalTypeFilter !== undefined ? externalTypeFilter : typeFilter;
+  const effectiveStatusFilter =
+    externalStatusFilter !== undefined ? externalStatusFilter : statusFilter;
+
   const filteredQuotations = useMemo(() => {
     return quotations.filter((q) => {
       const qType =
         q.quotation_type || (!q.ticket_id && !q.ticket_number ? "goods" : "service");
-      const query = searchQuery.toLowerCase();
+      const query = effectiveSearch.trim().toLowerCase();
       const matchSearch =
+        !query ||
         q.quotation_number.toLowerCase().includes(query) ||
         (q.ticket_number || "").toLowerCase().includes(query) ||
         q.customer_name.toLowerCase().includes(query) ||
@@ -1591,34 +1697,54 @@ export default function FinanceQuotations() {
         (q.device_info || "").toLowerCase().includes(query) ||
         q.items.some((it) => it.description.toLowerCase().includes(query));
 
-      const matchStatus = statusFilter === "all" || q.status === statusFilter;
-      const matchType = typeFilter === "all" || qType === typeFilter;
-      return matchSearch && matchStatus && matchType;
+      const isExp = isQuotationExpired(q);
+      const matchStatus =
+        effectiveStatusFilter === "all" ||
+        (effectiveStatusFilter === "expired"
+          ? isExp
+          : effectiveStatusFilter === "sent"
+            ? q.status === "sent" && !isExp
+            : q.status === effectiveStatusFilter);
+      const matchType = effectiveTypeFilter === "all" || qType === effectiveTypeFilter;
+
+      const dateStr = (q.date || q.created_at || "").slice(0, 10);
+      const matchStart = !externalStartDate || (dateStr && dateStr >= externalStartDate);
+      const matchEnd = !externalEndDate || (dateStr && dateStr <= externalEndDate);
+
+      return matchSearch && matchStatus && matchType && matchStart && matchEnd;
     });
-  }, [quotations, searchQuery, statusFilter, typeFilter]);
+  }, [
+    quotations,
+    effectiveSearch,
+    effectiveStatusFilter,
+    effectiveTypeFilter,
+    externalStartDate,
+    externalEndDate,
+  ]);
 
   const stats = useMemo(() => {
     const total = quotations.length;
-    const sent = quotations.filter((q) => q.status === "sent").length;
+    const sent = quotations.filter((q) => q.status === "sent" && !isQuotationExpired(q)).length;
     const approved = quotations.filter((q) => q.status === "approved").length;
     const rejected = quotations.filter((q) => q.status === "rejected").length;
+    const expired = quotations.filter((q) => isQuotationExpired(q)).length;
     const totalNominal = quotations
       .filter((q) => q.status !== "rejected")
       .reduce((sum, q) => sum + (q.grand_total || 0), 0);
-    return { total, sent, approved, rejected, totalNominal };
+    return { total, sent, approved, rejected, expired, totalNominal };
   }, [quotations]);
 
-  return (
-    <DashboardLayout>
-      <div className="space-y-6 max-w-7xl mx-auto print:p-0 print:m-0">
-        {/* Printable Document (Only visible when printing via browser Ctrl+P) */}
-        {previewQuotation && (
-          <div className="hidden print:block text-black bg-white w-full p-0 m-0">
-            <QuotationDocumentView quote={previewQuotation} settings={financeSettings} />
-          </div>
-        )}
+  const content = (
+    <div className="space-y-6 max-w-7xl mx-auto print:p-0 print:m-0">
+      {/* Printable Document (Only visible when printing via browser Ctrl+P) */}
+      {previewQuotation && (
+        <div className="hidden print:block text-black bg-white w-full p-0 m-0">
+          <QuotationDocumentView quote={previewQuotation} settings={financeSettings} />
+        </div>
+      )}
 
-        {/* Header */}
+      {/* Header (only when standalone, omitted when embedded in Kelola Penawaran & Struk) */}
+      {!embedded && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-primary/10 text-primary rounded-lg shrink-0">
@@ -1666,6 +1792,7 @@ export default function FinanceQuotations() {
             </Button>
           </div>
         </div>
+      )}
 
         {/* Stats Summary Row */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 print:hidden">
@@ -1749,7 +1876,8 @@ export default function FinanceQuotations() {
           </Card>
         </div>
 
-        {/* Filter & Search Bar */}
+        {/* Filter & Search Bar (hidden when embedded because unified bar handles it) */}
+        {!embedded && (
         <Card className="print:hidden">
           <CardContent className="p-4 space-y-3">
             <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
@@ -1806,7 +1934,7 @@ export default function FinanceQuotations() {
                 className="h-7 text-xs shrink-0"
                 onClick={() => setStatusFilter("sent")}
               >
-                Terkirim ({stats.sent})
+                Pending ({stats.sent})
               </Button>
               <Button
                 size="sm"
@@ -1824,9 +1952,18 @@ export default function FinanceQuotations() {
               >
                 Ditolak ({stats.rejected})
               </Button>
+              <Button
+                size="sm"
+                variant={statusFilter === "expired" ? "default" : "outline"}
+                className="h-7 text-xs shrink-0"
+                onClick={() => setStatusFilter("expired")}
+              >
+                Expired ({stats.expired})
+              </Button>
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Quotations List */}
         <Card className="print:hidden">
@@ -1898,6 +2035,14 @@ export default function FinanceQuotations() {
                             </Badge>
                           )}
 
+                          {quote.status === "expired" && (
+                            <Badge
+                              variant="secondary"
+                              className="bg-muted text-muted-foreground text-[10px]"
+                            >
+                              Expired (Kadaluarsa)
+                            </Badge>
+                          )}
                           {quote.status === "sent" && (
                             isQuotationExpired(quote) ? (
                               <Badge
@@ -1911,7 +2056,7 @@ export default function FinanceQuotations() {
                                 variant="secondary"
                                 className="bg-amber-500/10 text-amber-500 text-[10px] border-amber-500/20"
                               >
-                                Terkirim (Menunggu Respon)
+                                Pending (Menunggu Respon)
                               </Badge>
                             )
                           )}
@@ -2012,18 +2157,40 @@ export default function FinanceQuotations() {
                             <MessageCircle className="h-4 w-4" />
                           </Button>
 
+                          {quote.status !== "approved" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 text-xs gap-1 px-2.5 shrink-0"
+                              onClick={() => openEditQuotation(quote)}
+                              title="Edit Rincian / Pajak Penawaran"
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                              <span>Edit</span>
+                            </Button>
+                          )}
+
+                          {/* Manual Status Selector */}
+                          <select
+                            value={quote.status === "sent" && isQuotationExpired(quote) ? "expired" : quote.status}
+                            onChange={(e) =>
+                              handleManualStatusSelect(
+                                quote,
+                                e.target.value as "sent" | "approved" | "rejected" | "expired"
+                              )
+                            }
+                            aria-label="Ubah status penawaran"
+                            title="Ubah Status Penawaran Secara Manual"
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs font-medium cursor-pointer"
+                          >
+                            <option value="sent">Status: Pending</option>
+                            <option value="approved">Status: Disetujui</option>
+                            <option value="rejected">Status: Ditolak</option>
+                            <option value="expired">Status: Expired</option>
+                          </select>
+
                           {quote.status === "sent" && (
                             <>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 text-xs gap-1 px-2.5 shrink-0"
-                                onClick={() => openEditQuotation(quote)}
-                                title="Edit Rincian / Pajak Penawaran"
-                              >
-                                <Edit className="h-3.5 w-3.5" />
-                                <span>Edit</span>
-                              </Button>
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -2045,6 +2212,16 @@ export default function FinanceQuotations() {
                               </Button>
                             </>
                           )}
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-rose-500 hover:bg-rose-500/10 shrink-0"
+                            onClick={() => setDeleteConfirmTarget(quote)}
+                            title="Hapus Dokumen Penawaran"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </div>
                       </div>
                     </div>
@@ -3395,7 +3572,56 @@ export default function FinanceQuotations() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* ALERT DIALOG: KONFIRMASI HAPUS PENAWARAN */}
+        <AlertDialog
+          open={!!deleteConfirmTarget}
+          onOpenChange={(open) => {
+            if (!open && !deleting) setDeleteConfirmTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-rose-500">
+                <Trash2 className="h-5 w-5" />
+                Hapus Dokumen Penawaran
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-xs space-y-2 pt-1">
+                <p>
+                  Apakah Anda yakin ingin menghapus surat penawaran{" "}
+                  <strong>#{deleteConfirmTarget?.quotation_number}</strong> atas nama{" "}
+                  <strong>
+                    {deleteConfirmTarget?.customer_company ||
+                      deleteConfirmTarget?.customer_name}
+                  </strong>
+                  ?
+                </p>
+                <p className="text-muted-foreground">
+                  Tindakan ini akan menghapus dokumen penawaran dari daftar. Jika penawaran ini terkait tiket servis, kunci penawaran aktif pada tiket tersebut akan dilepas.
+                </p>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Batal</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleDeleteQuotation();
+                }}
+                disabled={deleting}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleting ? "Menghapus..." : "Ya, Hapus Penawaran"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
-    </DashboardLayout>
   );
+
+  return embedded ? content : <DashboardLayout>{content}</DashboardLayout>;
+}
+
+export default function FinanceQuotations() {
+  return <QuotationsManagementTab />;
 }

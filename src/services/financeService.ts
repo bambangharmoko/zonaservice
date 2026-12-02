@@ -78,6 +78,8 @@ export interface FinanceInvoice {
   void_reason?: string | null;
   void_at?: string | null;
   void_by?: string | null;
+  edited_at?: string | null;
+  edited_by?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
@@ -138,7 +140,7 @@ export interface FinanceQuotation {
   tax_rate?: number | null;
   tax_amount?: number | null;
   grand_total: number;
-  status: "draft" | "sent" | "approved" | "rejected";
+  status: "draft" | "sent" | "approved" | "rejected" | "expired";
   approved_at?: string | null;
   notes?: string | null;
   created_by?: string | null;
@@ -211,6 +213,7 @@ function getNextSequenceForPrefix(codes: Array<string | null | undefined>, prefi
 }
 
 export function isQuotationExpired(q: Pick<FinanceQuotation, "status" | "valid_until">): boolean {
+  if (q.status === "expired") return true;
   if (q.status === "rejected" || q.status === "approved") return false;
   if (!q.valid_until) return false;
   const todayStr = new Date().toISOString().split("T")[0];
@@ -795,13 +798,27 @@ export const financeService = {
     return invoiceRecord;
   },
 
-  async voidInvoice(id: string, reason?: string): Promise<void> {
+  async voidInvoice(id: string, reason: string, userId?: string): Promise<void> {
+    const cleanReason = (reason || "").trim();
+    if (!cleanReason) {
+      throw new Error("Alasan pembatalan (Void) wajib diisi.");
+    }
+
     const invoices = await this.getInvoices();
     const invoice = invoices.find((inv) => inv.id === id);
     if (!invoice) throw new Error("Nota tidak ditemukan");
     if (invoice.status === "void") throw new Error("Nota ini sudah dibatalkan sebelumnya");
 
     const now = new Date().toISOString();
+    let actorId: string | null = userId || null;
+    if (!actorId) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        actorId = authData?.user?.id || null;
+      } catch {
+        actorId = null;
+      }
+    }
 
     // 1. Restore Stock ONLY for items that were retail (not from ticket, since ticket parts are managed on the ticket)
     if (invoice.items && invoice.items.length > 0) {
@@ -881,8 +898,9 @@ export const financeService = {
         .from("finance_invoices" as any)
         .update({
           status: "void",
-          void_reason: reason || "Dibatalkan oleh staf",
+          void_reason: cleanReason,
           void_at: now,
+          void_by: actorId,
           updated_at: now,
         })
         .eq("id", id);
@@ -896,13 +914,159 @@ export const financeService = {
         ? {
             ...inv,
             status: "void" as const,
-            void_reason: reason || "Dibatalkan oleh staf",
+            void_reason: cleanReason,
             void_at: now,
+            void_by: actorId,
             updated_at: now,
           }
         : inv
     );
     setLocal(STORAGE_KEYS.INVOICES, updatedInvoices);
+  },
+
+  async updateInvoice(
+    id: string,
+    payload: {
+      customer_name: string;
+      customer_phone?: string;
+      payment_method: "Tunai" | "Transfer" | "QRIS";
+      discount_type: "fixed" | "percent";
+      discount_value: number;
+      amount_paid: number;
+      notes?: string | null;
+      items: {
+        id?: string;
+        product_id?: string | null;
+        product_name: string;
+        purchase_price: number;
+        selling_price: number;
+        quantity: number;
+        is_from_ticket?: boolean;
+      }[];
+    },
+    userId?: string
+  ): Promise<FinanceInvoice> {
+    const invoices = await this.getInvoices();
+    const existing = invoices.find((inv) => inv.id === id);
+    if (!existing) throw new Error("Struk / Nota tidak ditemukan");
+
+    const now = new Date().toISOString();
+    let actorId: string | null = userId || null;
+    if (!actorId) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        actorId = authData?.user?.id || null;
+      } catch {
+        actorId = null;
+      }
+    }
+
+    const updatedItems: FinanceInvoiceItem[] = payload.items.map((it, idx) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const sell = Math.max(0, Number(it.selling_price) || 0);
+      const buy = Math.max(0, Number(it.purchase_price) || 0);
+      return {
+        id: it.id || `item-${Date.now()}-${idx}`,
+        invoice_id: id,
+        product_id: it.product_id || null,
+        product_name: it.product_name.trim() || "Item",
+        purchase_price: buy,
+        selling_price: sell,
+        quantity: qty,
+        subtotal: qty * sell,
+        is_from_ticket: Boolean(it.is_from_ticket),
+        created_at: now,
+      };
+    });
+
+    const subtotal = updatedItems.reduce((sum, item) => sum + item.subtotal, 0);
+    const total_hpp = updatedItems.reduce(
+      (sum, item) => sum + item.purchase_price * item.quantity,
+      0
+    );
+
+    let total_discount = 0;
+    if (payload.discount_type === "percent") {
+      total_discount = Math.round((subtotal * (payload.discount_value || 0)) / 100);
+    } else {
+      total_discount = Math.min(subtotal, Math.max(0, payload.discount_value || 0));
+    }
+
+    const grand_total = Math.max(0, subtotal - total_discount);
+    const amount_paid = Math.max(0, Number(payload.amount_paid) || 0);
+    const change_amount = Math.max(0, amount_paid - grand_total);
+
+    const updatedRecord: FinanceInvoice = {
+      ...existing,
+      customer_name: payload.customer_name.trim() || "Pelanggan Umum",
+      customer_phone: payload.customer_phone?.trim() || null,
+      payment_method: payload.payment_method,
+      discount_type: payload.discount_type,
+      discount_value: Math.max(0, payload.discount_value || 0),
+      total_discount,
+      subtotal,
+      total_hpp,
+      grand_total,
+      amount_paid,
+      change_amount,
+      notes: payload.notes ?? existing.notes ?? null,
+      edited_at: now,
+      edited_by: actorId,
+      updated_at: now,
+      items: updatedItems,
+    };
+
+    try {
+      await supabase
+        .from("finance_invoices" as any)
+        .update({
+          customer_name: updatedRecord.customer_name,
+          customer_phone: updatedRecord.customer_phone,
+          subtotal,
+          discount_type: updatedRecord.discount_type,
+          discount_value: updatedRecord.discount_value,
+          total_discount,
+          total_hpp,
+          grand_total,
+          payment_method: updatedRecord.payment_method,
+          amount_paid,
+          change_amount,
+          notes: updatedRecord.notes,
+          updated_at: now,
+        })
+        .eq("id", id);
+
+      await supabase.from("finance_invoice_items" as any).delete().eq("invoice_id", id);
+      if (updatedItems.length > 0) {
+        await supabase.from("finance_invoice_items" as any).insert(
+          updatedItems.map((it) => ({
+            invoice_id: id,
+            product_id: it.product_id,
+            product_name: it.product_name,
+            purchase_price: it.purchase_price,
+            selling_price: it.selling_price,
+            quantity: it.quantity,
+            subtotal: it.subtotal,
+          }))
+        );
+      }
+
+      if (existing.ticket_id && existing.status === "paid") {
+        await supabase
+          .from("service_orders")
+          .update({ final_cost: grand_total })
+          .eq("id", existing.ticket_id);
+      }
+    } catch (err) {
+      console.warn("Supabase updateInvoice failed, saving to localStorage:", err);
+    }
+
+    setLocal(
+      STORAGE_KEYS.INVOICES,
+      invoices.map((inv) => (inv.id === id ? updatedRecord : inv))
+    );
+
+    return updatedRecord;
   },
 
   // ─── Ticket Sparepart Management (Dashboard Teknisi & Service Billing) ───
@@ -1687,7 +1851,7 @@ export const financeService = {
 
   async updateQuotationStatus(
     id: string,
-    newStatus: "draft" | "sent" | "approved" | "rejected",
+    newStatus: "draft" | "sent" | "approved" | "rejected" | "expired",
     options?: {
       authorName?: string;
       userId?: string;
@@ -1704,6 +1868,11 @@ export const financeService = {
       };
       if (newStatus === "approved") {
         updatePayload.approved_at = now;
+      }
+      if (newStatus === "sent") {
+        const nextValid = new Date();
+        nextValid.setDate(nextValid.getDate() + 14);
+        updatePayload.valid_until = nextValid.toISOString().split("T")[0];
       }
 
       const { data, error } = await supabase
@@ -1727,6 +1896,10 @@ export const financeService = {
         ...existing,
         status: newStatus,
         approved_at: newStatus === "approved" ? now : existing.approved_at,
+        valid_until:
+          newStatus === "sent"
+            ? new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0]
+            : existing.valid_until,
         updated_at: now,
       };
       setLocal(
@@ -2018,5 +2191,42 @@ export const financeService = {
     );
 
     return updatedRecord;
+  },
+
+  async deleteQuotation(id: string): Promise<void> {
+    const existing = await this.getQuotationById(id);
+
+    try {
+      await supabase.from("finance_quotation_items" as any).delete().eq("quotation_id", id);
+      await supabase.from("finance_quotations" as any).delete().eq("id", id);
+
+      if (existing?.ticket_id) {
+        const { data: ticketData } = await supabase
+          .from("service_orders")
+          .select("id, unit_checks")
+          .eq("id", existing.ticket_id)
+          .single();
+
+        if (ticketData) {
+          const currentChecks = ((ticketData as any).unit_checks || {}) as Record<string, any>;
+          if (currentChecks._latest_quotation?.id === id) {
+            const nextChecks = { ...currentChecks };
+            delete nextChecks._latest_quotation;
+            await supabase
+              .from("service_orders")
+              .update({ unit_checks: nextChecks as any })
+              .eq("id", existing.ticket_id);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("Supabase deleteQuotation failed, deleting local cache:", err);
+    }
+
+    const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+    setLocal(
+      STORAGE_KEYS.QUOTATIONS,
+      localQuotes.filter((q) => q.id !== id)
+    );
   },
 };

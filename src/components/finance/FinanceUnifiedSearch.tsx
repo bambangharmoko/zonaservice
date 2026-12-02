@@ -88,7 +88,7 @@ export function FinanceUnifiedSearch({
         grandTotal: inv.grand_total || 0,
         statusLabel: inv.status === "paid" ? "Lunas" : "Dibatalkan (Void)",
         statusTone: inv.status === "paid" ? "success" : "danger",
-        targetUrl: `/dashboard/finance/pos?invoiceId=${encodeURIComponent(inv.id)}`,
+        targetUrl: `/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(inv.id)}`,
       });
     });
 
@@ -128,7 +128,7 @@ export function FinanceUnifiedSearch({
         grandTotal: q.grand_total || 0,
         statusLabel,
         statusTone,
-        targetUrl: `/dashboard/finance/quotations?previewId=${encodeURIComponent(q.id)}`,
+        targetUrl: `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(q.id)}`,
       });
     });
 

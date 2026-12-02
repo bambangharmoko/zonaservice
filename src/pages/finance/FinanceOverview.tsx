@@ -469,7 +469,7 @@ export default function FinanceOverview() {
             </Card>
           </Link>
 
-          <Link to="/dashboard/finance/quotations" className="group">
+          <Link to="/dashboard/finance/documents" className="group">
             <Card className="h-full border-border/60 hover:border-primary/50 hover:bg-primary/5 transition-all cursor-pointer">
               <CardContent className="p-4 flex items-center gap-3.5">
                 <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center group-hover:scale-105 transition-transform">
@@ -477,10 +477,10 @@ export default function FinanceOverview() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-sm group-hover:text-primary transition-colors">
-                    Penawaran (Quotation)
+                    Kelola Penawaran & Struk
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Surat penawaran resmi A4 servis & pengadaan barang
+                    Manajemen penawaran A4, riwayat struk, void & edit
                   </p>
                 </div>
               </CardContent>

@@ -1,13 +1,13 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useState, useEffect, useMemo } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   financeService,
   FinanceProduct,
   FinanceInvoice,
-  FinanceInvoiceItem,
   TicketSparepart,
 } from "@/services/financeService";
+import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,25 +20,12 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Search,
   Plus,
   Minus,
   Trash2,
-  Printer,
   Receipt,
-  RotateCcw,
   CheckCircle,
-  XCircle,
   DollarSign,
   User,
   Phone,
@@ -47,29 +34,14 @@ import {
   Banknote,
   Package,
   Layers,
-  History,
-  AlertCircle,
   Wrench,
   X,
   Laptop,
   Check,
   Tag,
-  Info,
-  MessageCircle,
-  FileDown,
-  Image as ImageIcon,
-  Loader2,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
-import { format, parseISO } from "date-fns";
-import { id as idLocale } from "date-fns/locale";
-import { QRCodeSVG } from "qrcode.react";
-import {
-  generateReceiptPngBlob,
-  generateReceiptA6PdfBlob,
-  downloadBlob,
-  formatWhatsAppReceiptText,
-} from "@/utils/receiptGenerator";
 
 interface CartItem {
   id: string;
@@ -86,218 +58,11 @@ interface CartItem {
   product?: FinanceProduct;
 }
 
-function formatRupiahHelper(val: number) {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(val || 0);
-}
-
-// ─────────────────────────────────────────────────────────────
-// OFFICIAL A6 RECEIPT DOCUMENT VIEW (105 mm x 148 mm)
-// ─────────────────────────────────────────────────────────────
-function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const trackingUrl = invoice.ticket_number
-    ? `${origin}/track/${invoice.ticket_number}`
-    : "https://wa.me/6285183267911";
-
-  return (
-    <div className="font-mono text-black text-[9px] leading-snug w-full max-w-[360px] mx-auto p-1 bg-white select-text">
-      {/* Kop Toko Resmi */}
-      <div className="flex items-center justify-between pb-1.5 border-b border-dashed border-black gap-2">
-        <div className="w-11 h-11 flex items-center justify-center shrink-0">
-          <QRCodeSVG
-            value="https://wa.me/6285183267911"
-            size={42}
-            bgColor="#ffffff"
-            fgColor="#000000"
-            level="M"
-          />
-        </div>
-        <div className="text-center flex-1">
-          <h1 className="font-extrabold text-[12px] tracking-wider uppercase leading-tight text-black">
-            ZONA SERVICE
-          </h1>
-          <p className="text-[8px] font-semibold text-neutral-800">
-            Spesialis Laptop, Komputer & Suku Cadang
-          </p>
-          <p className="text-[7.5px] text-neutral-600 mt-0.5 leading-tight">
-            Jl. Karya Mukti II No 28 RT 26, Balikpapan
-          </p>
-          <p className="text-[7.5px] font-bold text-neutral-800">
-            Telp / WA: 0851-8326-7911
-          </p>
-        </div>
-        <div className="w-11 h-11 flex items-center justify-center shrink-0">
-          <QRCodeSVG
-            value={trackingUrl}
-            size={42}
-            bgColor="#ffffff"
-            fgColor="#000000"
-            level="M"
-          />
-        </div>
-      </div>
-
-      {/* Judul & Nomor Nota */}
-      <div className="text-center py-1 border-b border-dashed border-black">
-        <p className="font-bold uppercase text-[9.5px] tracking-wide">
-          NOTA TRANSAKSI / STRUK PEMBAYARAN
-        </p>
-        <p className="font-bold text-[9.5px] mt-0.5">
-          NO: {invoice.invoice_number}
-        </p>
-      </div>
-
-      {/* Metadata Transaksi */}
-      <div className="py-1 border-b border-dashed border-black text-[8.5px] space-y-0.5">
-        <div className="flex justify-between">
-          <span className="text-neutral-600">Tanggal:</span>
-          <span className="font-semibold">
-            {format(parseISO(invoice.date || invoice.created_at), "dd/MM/yyyy HH:mm")}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-neutral-600">Pelanggan:</span>
-          <span className="font-bold text-black">{invoice.customer_name}</span>
-        </div>
-        {invoice.ticket_number && (
-          <div className="flex justify-between font-bold">
-            <span className="text-neutral-600">Ref. Tiket Servis:</span>
-            <span>#{invoice.ticket_number}</span>
-          </div>
-        )}
-        {invoice.device_info && (
-          <div className="flex justify-between">
-            <span className="text-neutral-600">Perangkat:</span>
-            <span className="font-medium text-right max-w-[200px] truncate">{invoice.device_info}</span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-neutral-600">Kasir / Admin:</span>
-          <span>{invoice.author_name || "Finance"}</span>
-        </div>
-        {invoice.status === "void" && (
-          <div className="p-0.5 text-center font-bold text-red-600 border border-red-600 mt-1">
-            *** NOTA TELAH DIBATALKAN (VOID) ***
-          </div>
-        )}
-      </div>
-
-      {/* Rincian Item (Itemized List) */}
-      <div className="py-1 border-b border-dashed border-black space-y-1">
-        <div className="flex justify-between font-bold text-[8px] uppercase border-b border-neutral-300 pb-0.5">
-          <span>Deskripsi Item</span>
-          <span>Jumlah (Rp)</span>
-        </div>
-        {(invoice.items || []).map((item, idx) => (
-          <div key={idx} className="space-y-0.5 text-[8.5px]">
-            <div className="font-semibold flex justify-between">
-              <span>{item.product_name}</span>
-              {item.is_from_ticket && (
-                <span className="text-[7.5px] font-normal italic">[Sparepart Servis]</span>
-              )}
-            </div>
-            <div className="flex justify-between text-neutral-600 text-[8px]">
-              <span>
-                {item.quantity} x {formatRupiahHelper(item.selling_price)}
-              </span>
-              <span className="font-semibold text-black">{formatRupiahHelper(item.subtotal)}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Perhitungan Pembayaran */}
-      <div className="py-1 border-b border-dashed border-black text-[8.5px] space-y-0.5">
-        <div className="flex justify-between text-neutral-600">
-          <span>Subtotal:</span>
-          <span>{formatRupiahHelper(invoice.subtotal)}</span>
-        </div>
-        {invoice.total_discount > 0 && (
-          <div className="flex justify-between text-neutral-800">
-            <span>Diskon:</span>
-            <span>-{formatRupiahHelper(invoice.total_discount)}</span>
-          </div>
-        )}
-        <div className="flex justify-between font-extrabold text-[10px] pt-0.5 border-t border-neutral-300 text-black">
-          <span>TOTAL AKHIR:</span>
-          <span>{formatRupiahHelper(invoice.grand_total)}</span>
-        </div>
-        <div className="flex justify-between text-neutral-600 pt-0.5">
-          <span>Bayar ({invoice.payment_method}):</span>
-          <span>{formatRupiahHelper(invoice.amount_paid)}</span>
-        </div>
-        {invoice.change_amount > 0 && (
-          <div className="flex justify-between text-neutral-600">
-            <span>Kembalian:</span>
-            <span className="font-semibold">{formatRupiahHelper(invoice.change_amount)}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Masa Garansi Servis */}
-      <div className="py-1 border-b border-dashed border-black text-[8px] space-y-0.5 bg-neutral-50 px-1">
-        <div className="flex justify-between font-bold">
-          <span>Masa Garansi Servis:</span>
-          <span>
-            {invoice.warranty_duration && invoice.warranty_duration > 0
-              ? `${invoice.warranty_duration} Hari Kalender`
-              : "Tanpa Garansi"}
-          </span>
-        </div>
-        {invoice.warranty_duration && invoice.warranty_duration > 0 && invoice.warranty_end_date && (
-          <div className="flex justify-between text-neutral-700">
-            <span>Berlaku Hingga:</span>
-            <span className="font-semibold">
-              {format(parseISO(invoice.warranty_end_date), "dd MMMM yyyy", { locale: idLocale })}
-            </span>
-          </div>
-        )}
-        {invoice.warranty_notes && (
-          <p className="text-[7.5px] text-neutral-600 italic mt-0.5">
-            Ketentuan: {invoice.warranty_notes}
-          </p>
-        )}
-      </div>
-
-      {/* Syarat & Ketentuan Singkat Toko */}
-      <div className="py-1 border-b border-dashed border-black text-[7.5px] text-neutral-600 leading-tight space-y-0.5">
-        <p className="font-semibold text-black">Ketentuan Transaksi & Garansi:</p>
-        <p>1. Simpan nota struk ini sebagai bukti sah klaim garansi servis.</p>
-        <p>2. Garansi tidak berlaku bila segel rusak, human error, atau cairan.</p>
-        <p>3. Barang retail yang dibeli tidak dapat ditukar kecuali bergaransi.</p>
-      </div>
-
-      {/* Footer & Tanda Tangan */}
-      <div className="pt-1.5 text-center text-[7.5px] text-neutral-600 space-y-1">
-        <p className="font-semibold text-black text-[8px]">
-          Terima kasih atas kunjungan & kepercayaan Anda!
-        </p>
-        <p>Scan QR code di atas untuk cek garansi/tiket atau hubungi WhatsApp.</p>
-        <div className="flex justify-between pt-2 px-3 text-center text-[7.5px]">
-          <div>
-            <p className="pb-5">Pelanggan,</p>
-            <p className="font-semibold">( {invoice.customer_name} )</p>
-          </div>
-          <div>
-            <p className="pb-5">Hormat Kami,</p>
-            <p className="font-semibold">( Zona Service )</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function FinancePOS() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryInvoiceId = searchParams.get("invoiceId");
-  const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
   const [products, setProducts] = useState<FinanceProduct[]>([]);
-  const [invoices, setInvoices] = useState<FinanceInvoice[]>([]);
   const [searchProduct, setSearchProduct] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -320,25 +85,13 @@ export default function FinancePOS() {
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Dialog states
+  // Post-checkout receipt preview
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
-  const [exportingType, setExportingType] = useState<"pdf" | "photo" | "whatsapp" | null>(null);
-  const [selectedInvoice, setSelectedInvoice] = useState<FinanceInvoice | null>(null);
-  const [voidTarget, setVoidTarget] = useState<FinanceInvoice | null>(null);
-  const [voidReason, setVoidReason] = useState("");
-  const [voidLoading, setVoidLoading] = useState(false);
-  const [historySearch, setHistorySearch] = useState("");
-
-  const printAreaRef = useRef<HTMLDivElement>(null);
 
   const loadData = async () => {
     try {
-      const [prodData, invData] = await Promise.all([
-        financeService.getProducts(),
-        financeService.getInvoices(),
-      ]);
+      const prodData = await financeService.getProducts();
       setProducts(prodData);
-      setInvoices(invData);
     } catch (err) {
       console.error("Failed to load POS data:", err);
     }
@@ -348,20 +101,13 @@ export default function FinancePOS() {
     loadData();
   }, []);
 
-  // Auto-open receipt preview when navigated from Unified Search (?invoiceId=...)
+  // Redirect stale ?invoiceId=... links to Kelola Penawaran & Struk Management Center
   useEffect(() => {
-    if (!queryInvoiceId || invoices.length === 0) return;
-    const match = invoices.find(
-      (inv) => inv.id === queryInvoiceId || inv.invoice_number === queryInvoiceId
-    );
-    if (match) {
-      setActiveTab("history");
-      setPrintedInvoice(match);
-      const next = new URLSearchParams(searchParams);
-      next.delete("invoiceId");
-      setSearchParams(next, { replace: true });
-    }
-  }, [queryInvoiceId, invoices]);
+    if (!queryInvoiceId) return;
+    navigate(`/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(queryInvoiceId)}`, {
+      replace: true,
+    });
+  }, [queryInvoiceId, navigate]);
 
   // Filter products
   const categories = useMemo(() => {
@@ -631,249 +377,6 @@ export default function FinancePOS() {
     }
   };
 
-  // Handle Void
-  const handleConfirmVoid = async () => {
-    if (!voidTarget) return;
-    setVoidLoading(true);
-    try {
-      await financeService.voidInvoice(voidTarget.id, voidReason);
-      toast.success(`Nota ${voidTarget.invoice_number} berhasil dibatalkan. Stok barang telah dikembalikan!`);
-      setVoidTarget(null);
-      setVoidReason("");
-      await loadData();
-    } catch (err: any) {
-      toast.error(err.message || "Gagal membatalkan nota");
-    } finally {
-      setVoidLoading(false);
-    }
-  };
-
-  // Print A6 Receipt using isolated hidden iframe (guarantees A6 paper size & avoids modal traps)
-  const handlePrint = (targetInvoice?: FinanceInvoice) => {
-    const inv = targetInvoice || printedInvoice;
-    if (!inv) return;
-
-    const safeTitle = `Nota-${sanitizeFilename(inv.invoice_number)}`;
-    const prevTitle = document.title;
-    document.title = safeTitle;
-
-    const printNode = document.getElementById("printable-receipt-a6");
-    if (!printNode) {
-      window.print();
-      document.title = prevTitle;
-      return;
-    }
-
-    const iframe = document.createElement("iframe");
-    iframe.id = "receipt-print-frame";
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    iframe.style.visibility = "hidden";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentWindow?.document;
-    if (!doc) {
-      window.print();
-      document.title = prevTitle;
-      return;
-    }
-
-    let styles = "";
-    document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
-      styles += el.outerHTML;
-    });
-
-    doc.open();
-    doc.write(`
-      <!DOCTYPE html>
-      <html lang="id">
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>${safeTitle}</title>
-          ${styles}
-          <style>
-            @page {
-              size: 105mm 148mm;
-              margin: 4mm 5mm 4mm 5mm;
-            }
-            html, body {
-              margin: 0 !important;
-              padding: 0 !important;
-              background-color: #ffffff !important;
-              color: #000000 !important;
-              font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            * {
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-              box-sizing: border-box;
-            }
-            #receipt-a6-sheet {
-              width: 100% !important;
-              max-width: 95mm !important;
-              margin: 0 auto !important;
-              padding: 0 !important;
-              background: #ffffff !important;
-              color: #000000 !important;
-              font-size: 9px !important;
-              line-height: 1.35 !important;
-            }
-            #receipt-a6-sheet > div {
-              box-shadow: none !important;
-              border: none !important;
-              padding: 0 !important;
-              margin: 0 !important;
-              min-height: 0 !important;
-              max-width: 100% !important;
-            }
-          </style>
-        </head>
-        <body>
-          <div id="receipt-a6-sheet">
-            ${printNode.innerHTML}
-          </div>
-        </body>
-      </html>
-    `);
-    doc.close();
-
-    setTimeout(() => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch (err) {
-        console.error("Print iframe failed, fallback to window.print():", err);
-        window.print();
-      } finally {
-        setTimeout(() => {
-          document.title = prevTitle;
-          try {
-            document.body.removeChild(iframe);
-          } catch {}
-        }, 1500);
-      }
-    }, 250);
-  };
-
-  const sanitizeFilename = (val: string) =>
-    (val || "").replace(/[\\/:*?"<>|]/g, "-");
-
-  // Direct download A6 PDF (105mm x 148mm)
-  const handleDownloadA6Pdf = async (targetInvoice?: FinanceInvoice) => {
-    const inv = targetInvoice || printedInvoice;
-    if (!inv) return;
-    setExportingType("pdf");
-    try {
-      const pdfBlob = await generateReceiptA6PdfBlob(inv, printAreaRef.current);
-      downloadBlob(pdfBlob, `Nota-${sanitizeFilename(inv.invoice_number)}-A6.pdf`);
-      toast.success("PDF Nota ukuran A6 (105×148mm) berhasil diunduh!");
-    } catch (err) {
-      console.error("Failed to generate A6 PDF:", err);
-      toast.error("Gagal membuat PDF ukuran A6. Silakan coba lagi.");
-    } finally {
-      setExportingType(null);
-    }
-  };
-
-  // Direct download PNG Receipt Photo
-  const handleDownloadReceiptPhoto = async (targetInvoice?: FinanceInvoice) => {
-    const inv = targetInvoice || printedInvoice;
-    if (!inv) return;
-    setExportingType("photo");
-    try {
-      const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
-      downloadBlob(pngBlob, `Struk-${sanitizeFilename(inv.invoice_number)}.png`);
-      toast.success("Foto struk berhasil diunduh!");
-    } catch (err) {
-      console.error("Failed to generate receipt photo:", err);
-      toast.error("Gagal membuat gambar struk.");
-    } finally {
-      setExportingType(null);
-    }
-  };
-
-  // WhatsApp receipt share WITH receipt photo attachment (Web Share API on mobile + download/clipboard fallback on desktop)
-  const sendInvoiceWhatsApp = async (inv: FinanceInvoice) => {
-    setExportingType("whatsapp");
-    try {
-      const pngBlob = await generateReceiptPngBlob(inv, printAreaRef.current);
-      const waText = formatWhatsAppReceiptText(inv);
-      const fileName = `Struk-${sanitizeFilename(inv.invoice_number)}.png`;
-      const receiptFile = new File([pngBlob], fileName, { type: "image/png" });
-
-      const cleanPhone = (inv.customer_phone || "").replace(/\D/g, "");
-      const formattedPhone = cleanPhone.startsWith("0")
-        ? `62${cleanPhone.slice(1)}`
-        : cleanPhone;
-
-      // Mobile / Supported Web Share API with file attachment
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function" &&
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [receiptFile] })
-      ) {
-        // Copy text to clipboard as backup in case target app drops text when receiving image
-        try {
-          await navigator.clipboard?.writeText(waText);
-        } catch {}
-
-        try {
-          await navigator.share({
-            files: [receiptFile],
-            title: `Struk Nota ${inv.invoice_number}`,
-            text: waText,
-          });
-          toast.success("Foto struk & detail transaksi siap dikirim via WhatsApp!");
-          return;
-        } catch (shareErr: any) {
-          if (shareErr?.name === "AbortError") {
-            return; // User cancelled share sheet
-          }
-          console.warn("Web Share failed, falling back to download + wa.me:", shareErr);
-        }
-      }
-
-      // Desktop / Fallback flow: download image, copy image to clipboard (for Ctrl+V), and open wa.me
-      downloadBlob(pngBlob, fileName);
-
-      let copiedImage = false;
-      try {
-        if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
-          await navigator.clipboard.write([
-            new ClipboardItem({ "image/png": pngBlob }),
-          ]);
-          copiedImage = true;
-        }
-      } catch {}
-
-      const encodedMsg = encodeURIComponent(waText);
-      const waUrl = formattedPhone
-        ? `https://wa.me/${formattedPhone}?text=${encodedMsg}`
-        : `https://wa.me/?text=${encodedMsg}`;
-
-      window.open(waUrl, "_blank");
-
-      toast.success(
-        copiedImage
-          ? "Foto struk diunduh & disalin ke clipboard! Tekan Ctrl+V (atau lampirkan file) di chat WhatsApp."
-          : "Foto struk otomatis diunduh! Silakan lampirkan foto struk tersebut ke chat WhatsApp pelanggan."
-      );
-    } catch (err) {
-      console.error("Failed to share receipt via WhatsApp:", err);
-      toast.error("Gagal menyiapkan foto struk untuk WhatsApp.");
-    } finally {
-      setExportingType(null);
-    }
-  };
-
   const formatRupiah = (val: number) => {
     return new Intl.NumberFormat("id-ID", {
       style: "currency",
@@ -881,17 +384,6 @@ export default function FinancePOS() {
       maximumFractionDigits: 0,
     }).format(val || 0);
   };
-
-  // Filter history
-  const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
-      const matchSearch =
-        inv.invoice_number.toLowerCase().includes(historySearch.toLowerCase()) ||
-        inv.customer_name.toLowerCase().includes(historySearch.toLowerCase()) ||
-        (inv.ticket_number && inv.ticket_number.toLowerCase().includes(historySearch.toLowerCase()));
-      return matchSearch;
-    });
-  }, [invoices, historySearch]);
 
   // Filter tickets in modal
   const filteredUnbilledTickets = useMemo(() => {
@@ -908,18 +400,7 @@ export default function FinancePOS() {
   return (
     <DashboardLayout>
       <div className="space-y-4 max-w-7xl mx-auto">
-        {/* Printable Receipt (Only visible when printing with browser Ctrl+P) */}
-        {printedInvoice && (
-          <>
-            <style type="text/css" media="print">
-              {`@page { size: 105mm 148mm; margin: 4mm 5mm; }`}
-            </style>
-            <div className="hidden print:block text-black bg-white w-full p-0 m-0">
-              <ReceiptDocumentViewA6 invoice={printedInvoice} />
-            </div>
-          </>
-        )}
-        {/* Top Header & Switcher */}
+        {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Kasir & Buat Nota</h1>
@@ -928,7 +409,7 @@ export default function FinancePOS() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Quick Action: Ambil dari Tiket Servis */}
             <Button
               onClick={handleOpenTicketModal}
@@ -938,36 +419,19 @@ export default function FinancePOS() {
               <span>Pilih dari Tiket Servis</span>
             </Button>
 
-            <div className="flex items-center p-1 bg-muted rounded-lg border border-border text-xs font-medium">
-              <button
-                onClick={() => setActiveTab("pos")}
-                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-                  activeTab === "pos"
-                    ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Receipt className="h-4 w-4" />
-                <span>Kasir (POS)</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("history")}
-                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-                  activeTab === "history"
-                    ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <History className="h-4 w-4" />
-                <span>Riwayat Nota ({invoices.length})</span>
-              </button>
-            </div>
+            <Button
+              variant="outline"
+              onClick={() => navigate("/dashboard/finance/documents?tab=invoices")}
+              className="text-xs h-9 gap-1.5"
+            >
+              <FileText className="h-4 w-4" />
+              <span>Kelola Penawaran & Struk</span>
+            </Button>
           </div>
         </div>
 
-        {/* TAB 1: KASIR / POS */}
-        {activeTab === "pos" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* KASIR / POS */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
             <div className="lg:col-span-7 space-y-3.5">
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1434,127 +898,6 @@ export default function FinancePOS() {
               </Card>
             </div>
           </div>
-        )}
-
-        {/* TAB 2: RIWAYAT NOTA & VOID */}
-        {activeTab === "history" && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-3 justify-between items-start sm:items-center">
-              <div className="relative w-full sm:w-80">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Cari no. nota, pelanggan, atau tiket..."
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  className="pl-9 h-9"
-                />
-              </div>
-            </div>
-
-            <Card className="border-border/60">
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
-                      <tr>
-                        <th className="py-3 px-4">Nomor Nota</th>
-                        <th className="py-3 px-4">Tanggal & Waktu</th>
-                        <th className="py-3 px-4">Pelanggan & Unit</th>
-                        <th className="py-3 px-4">Metode</th>
-                        <th className="py-3 px-4 text-right">Total</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {filteredInvoices.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                            Belum ada riwayat nota transaksi
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredInvoices.map((inv) => (
-                          <tr key={inv.id} className="hover:bg-muted/20 transition-colors">
-                            <td className="py-3 px-4">
-                              <p className="font-mono font-bold text-emerald-400">
-                                {inv.invoice_number}
-                              </p>
-                              {inv.ticket_number ? (
-                                <Badge variant="outline" className="text-[9px] px-1 py-0 border-purple-500/40 text-purple-400 bg-purple-500/10 mt-0.5">
-                                  Tiket #{inv.ticket_number}
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline" className="text-[9px] px-1 py-0 text-muted-foreground border-border mt-0.5">
-                                  Retail
-                                </Badge>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-muted-foreground">
-                              {format(parseISO(inv.date || inv.created_at), "dd MMM yyyy, HH:mm", {
-                                locale: idLocale,
-                              })}
-                            </td>
-                            <td className="py-3 px-4">
-                              <p className="font-medium text-foreground">{inv.customer_name}</p>
-                              {inv.device_info && (
-                                <p className="text-[10px] text-muted-foreground truncate">{inv.device_info}</p>
-                              )}
-                              {inv.customer_phone && !inv.device_info && (
-                                <p className="text-[10px] text-muted-foreground">{inv.customer_phone}</p>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 font-medium">{inv.payment_method}</td>
-                            <td className="py-3 px-4 text-right font-bold text-foreground">
-                              {formatRupiah(inv.grand_total)}
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              {inv.status === "paid" ? (
-                                <Badge className="bg-emerald-600/20 text-emerald-400 border-emerald-500/30 text-[10px]">
-                                  Lunas
-                                </Badge>
-                              ) : (
-                                <Badge className="bg-rose-500/20 text-rose-400 border-rose-500/30 text-[10px]" title={inv.void_reason || ""}>
-                                  Dibatalkan (Void)
-                                </Badge>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setPrintedInvoice(inv)}
-                                  className="h-7 px-2 text-xs gap-1"
-                                  title="Lihat Struk, Simpan PDF A6 & Kirim WhatsApp"
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                  <span>Struk / PDF</span>
-                                </Button>
-                                {inv.status === "paid" && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setVoidTarget(inv)}
-                                    className="h-7 px-2 text-xs gap-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border-rose-500/30"
-                                    title="Batalkan Nota & Kembalikan Stok"
-                                  >
-                                    <RotateCcw className="h-3.5 w-3.5" />
-                                    <span>Void</span>
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
 
         {/* DIALOG: PILIH DARI TIKET SERVIS */}
         <Dialog open={ticketModalOpen} onOpenChange={setTicketModalOpen}>
@@ -1679,162 +1022,11 @@ export default function FinancePOS() {
           </DialogContent>
         </Dialog>
 
-        {/* DIALOG: CETAK STRUK / NOTA FORMAT A6 */}
-        <Dialog open={!!printedInvoice} onOpenChange={(open) => !open && setPrintedInvoice(null)}>
-          <DialogContent className="w-[96vw] max-w-lg max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background">
-            <DialogHeader className="p-3.5 sm:p-4 pr-10 border-b bg-muted/20">
-              <DialogTitle className="flex items-center gap-2 text-base font-bold">
-                <Printer className="h-5 w-5 text-emerald-500 shrink-0" />
-                <span>Struk Nota Transaksi</span>
-              </DialogTitle>
-              <div className="flex flex-wrap items-center gap-2 mt-1">
-                <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
-                  Kertas A6 (105 × 148 mm)
-                </Badge>
-                <span className="text-xs font-mono text-muted-foreground font-semibold">
-                  {printedInvoice?.invoice_number}
-                </span>
-              </div>
-            </DialogHeader>
-
-            {/* Quick Info Banner */}
-            <div className="px-3.5 py-2 bg-blue-500/10 border-b border-blue-500/20 text-[11px] text-blue-600 dark:text-blue-300 flex items-start gap-2">
-              <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-              <span>
-                Gunakan <strong>Simpan PDF (A6)</strong> untuk langsung unduh file PDF ukuran A6 tanpa setting kertas browser, atau <strong>WA + Foto</strong> untuk kirim struk gambar ke pelanggan.
-              </span>
-            </div>
-
-            {/* A6 Paper Canvas Preview Container */}
-            <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/30 flex justify-center">
-              {printedInvoice && (
-                <div
-                  id="printable-receipt-a6"
-                  ref={printAreaRef}
-                  className="bg-white text-black w-full max-w-[360px] shadow-md rounded border border-neutral-300 p-3.5 sm:p-4 font-mono text-xs h-fit"
-                >
-                  <ReceiptDocumentViewA6 invoice={printedInvoice} />
-                </div>
-              )}
-            </div>
-
-            <DialogFooter className="p-3 border-t bg-muted/20 flex-col gap-2 sm:gap-2">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={exportingType !== null}
-                  onClick={() => handleDownloadA6Pdf()}
-                  className="h-9 text-xs gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
-                  title="Langsung unduh file PDF ukuran A6 (105 x 148 mm)"
-                >
-                  {exportingType === "pdf" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <FileDown className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">Simpan PDF A6</span>
-                </Button>
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={exportingType !== null}
-                  onClick={() => handleDownloadReceiptPhoto()}
-                  className="h-9 text-xs gap-1.5 border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
-                  title="Unduh Foto / Gambar Struk (PNG)"
-                >
-                  {exportingType === "photo" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">Foto Struk</span>
-                </Button>
-
-                <Button
-                  size="sm"
-                  disabled={exportingType !== null}
-                  onClick={() => printedInvoice && sendInvoiceWhatsApp(printedInvoice)}
-                  className="h-9 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-                  title="Bagikan Foto Struk + Rincian via WhatsApp"
-                >
-                  {exportingType === "whatsapp" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">WA + Foto</span>
-                </Button>
-
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={exportingType !== null}
-                  onClick={() => handlePrint()}
-                  className="h-9 text-xs gap-1.5 font-semibold"
-                  title="Cetak lewat printer / dialog browser (Ukuran A6)"
-                >
-                  <Printer className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Cetak A6</span>
-                </Button>
-              </div>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full h-8 text-xs text-muted-foreground"
-                onClick={() => setPrintedInvoice(null)}
-              >
-                Tutup
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* DIALOG: KONFIRMASI VOID (BATALKAN NOTA) */}
-        <AlertDialog open={!!voidTarget} onOpenChange={(open) => !open && setVoidTarget(null)}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="text-rose-400 flex items-center gap-2">
-                <AlertCircle className="h-5 w-5" />
-                Batalkan Nota (Void)
-              </AlertDialogTitle>
-              <AlertDialogDescription className="space-y-2 pt-2">
-                <p>
-                  Anda akan membatalkan nota <strong>{voidTarget?.invoice_number}</strong> senilai{" "}
-                  <strong>{formatRupiah(voidTarget?.grand_total || 0)}</strong>.
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  ⚠️ <strong>Efek Pembatalan:</strong> Nota tidak akan dihapus permanen agar nomor urut
-                  tetap rapi, status nota diubah menjadi <em>Void</em>, dikeluarkan dari perhitungan omzet & laba, dan{" "}
-                  <strong>stok barang retail dalam nota ini akan otomatis dikembalikan ke inventaris</strong>. Jika nota ini berasal dari tiket servis, status penagihan tiket akan dikembalikan agar dapat diproses ulang.
-                </p>
-                <div className="pt-2">
-                  <label className="text-xs font-medium text-foreground block mb-1">
-                    Alasan Pembatalan:
-                  </label>
-                  <Input
-                    placeholder="Contoh: Pelanggan salah pilih barang / salah input kasir"
-                    value={voidReason}
-                    onChange={(e) => setVoidReason(e.target.value)}
-                    className="text-xs"
-                  />
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={voidLoading}>Batal</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleConfirmVoid}
-                disabled={voidLoading}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                {voidLoading ? "Memproses..." : "Ya, Batalkan Nota"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {/* DIALOG: CETAK STRUK / NOTA FORMAT A6 (SHARED COMPONENT) */}
+        <ReceiptPreviewDialog
+          invoice={printedInvoice}
+          onClose={() => setPrintedInvoice(null)}
+        />
       </div>
     </DashboardLayout>
   );
