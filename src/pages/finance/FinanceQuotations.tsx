@@ -916,10 +916,12 @@ export default function FinanceQuotations() {
       );
     });
 
+    const checks = (order.unit_checks || {}) as Record<string, any>;
+
     setCustomerName(order.customer_name || "");
     setCustomerPhone(order.customer_phone || "");
     setCustomerEmail(order.customer_email || matchedCust?.customer_email || "");
-    setCustomerCompany(matchedCust?.nama_perusahaan || "");
+    setCustomerCompany(checks._customer_company || matchedCust?.nama_perusahaan || "");
 
     const dev = [order.device_type, order.device_brand, order.device_model]
       .filter(Boolean)
@@ -929,7 +931,6 @@ export default function FinanceQuotations() {
     setAccessories(order.unit_accessories || "");
     setDamageDesc(order.damage_description || order.problem_explanation || "-");
 
-    const checks = (order.unit_checks || {}) as Record<string, any>;
     const actionNote = checks._technician_action_note || "";
     setTechDiagnosis(actionNote || "Pengecekan komponen & kelistrikan modul selesai.");
 

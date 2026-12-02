@@ -67,6 +67,7 @@ const CREATE_ORDER_ERROR_MESSAGE = "Gagal membuat pesanan. Periksa koneksi inter
 interface FormData {
   serviceType: string;
   customerName: string;
+  customerCompany: string;
   customerPhone: string;
   customerEmail: string;
   rememberCustomer: boolean;
@@ -517,9 +518,11 @@ export default function CreateOrderPage() {
   const [customerLocked, setCustomerLocked] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [emailLockedFromDb, setEmailLockedFromDb] = useState(false);
+  const [companyLockedFromDb, setCompanyLockedFromDb] = useState(false);
   const [form, setForm] = useState<FormData>({
     serviceType: "",
     customerName: "",
+    customerCompany: "",
     customerPhone: "",
     customerEmail: "",
     rememberCustomer: false,
@@ -595,7 +598,7 @@ export default function CreateOrderPage() {
 
     if (savedForm) {
       try {
-        setForm(JSON.parse(savedForm));
+        setForm((prev) => ({ ...prev, ...JSON.parse(savedForm) }));
       } catch (e) {
         console.error("Failed to parse saved form", e);
       }
@@ -615,6 +618,7 @@ export default function CreateOrderPage() {
         try {
           const parsedForm = JSON.parse(savedForm);
           if (parsedForm.customerEmail) setEmailLockedFromDb(true);
+          if (parsedForm.customerCompany) setCompanyLockedFromDb(true);
         } catch (e) { }
       }
     } else {
@@ -622,6 +626,7 @@ export default function CreateOrderPage() {
       setForm({
         serviceType: "",
         customerName: "",
+        customerCompany: "",
         customerPhone: "",
         customerEmail: "",
         rememberCustomer: false,
@@ -737,6 +742,7 @@ export default function CreateOrderPage() {
     setForm({
       serviceType: "",
       customerName: "",
+      customerCompany: "",
       customerPhone: "",
       customerEmail: "",
       rememberCustomer: false,
@@ -766,6 +772,8 @@ export default function CreateOrderPage() {
     setCustomerSearch("");
     setCustomerLocked(false);
     setSelectedCustomerId(null);
+    setEmailLockedFromDb(false);
+    setCompanyLockedFromDb(false);
   };
 
   const update = (field: keyof FormData, value: any) => setForm((prev) => ({ ...prev, [field]: value }));
@@ -837,6 +845,7 @@ export default function CreateOrderPage() {
   const filteredCustomers = savedCustomers.filter(
     (c) =>
       c.customer_name.toLowerCase().includes(customerSearch.toLowerCase()) ||
+      (c.nama_perusahaan && c.nama_perusahaan.toLowerCase().includes(customerSearch.toLowerCase())) ||
       c.customer_phone.includes(customerSearch) ||
       (c.customer_email && c.customer_email.toLowerCase().includes(customerSearch.toLowerCase())),
   );
@@ -891,7 +900,7 @@ export default function CreateOrderPage() {
       // Search by ticket_number, customer_phone, OR customer_name with status = 'Close'
       const { data, error } = await supabase
         .from("service_orders")
-        .select("id, ticket_number, customer_name, customer_phone, customer_email, device_type, device_brand, device_model, device_password, service_type, status, created_at, unit_condition, damage_description, unit_accessories, serial_number, assigned_technician")
+        .select("id, ticket_number, customer_name, customer_phone, customer_email, device_type, device_brand, device_model, device_password, service_type, status, created_at, unit_condition, damage_description, unit_accessories, serial_number, assigned_technician, unit_checks")
         .or(`ticket_number.ilike.%${q}%,customer_phone.ilike.%${q}%,customer_name.ilike.%${q}%`)
         .is("deleted_at", null)
         .eq("status", "Close" as any)
@@ -929,12 +938,15 @@ export default function CreateOrderPage() {
   const selectPreviousTicket = (ticket: any) => {
     setLinkedPreviousTicket(ticket);
     // Auto-fill customer data
+    const prevChecks = (ticket.unit_checks || {}) as Record<string, any>;
     update("customerName", ticket.customer_name);
+    update("customerCompany", prevChecks._customer_company || "");
     update("customerPhone", ticket.customer_phone);
     update("customerEmail", ticket.customer_email || "");
     setCustomerLocked(true);
     setCustomerSearch(ticket.customer_name);
     if (ticket.customer_email) setEmailLockedFromDb(true);
+    if (prevChecks._customer_company) setCompanyLockedFromDb(true);
     // Auto-fill device data from original ticket
     const detectedDeviceType = DEVICE_TYPES.includes(ticket.device_type) ? ticket.device_type : (ticket.device_type ? "Lainnya" : "");
     update("deviceType", detectedDeviceType);
@@ -970,13 +982,15 @@ export default function CreateOrderPage() {
 
   const selectCustomer = (c: any) => {
     update("customerName", c.customer_name);
+    update("customerCompany", c.nama_perusahaan || "");
     update("customerPhone", c.customer_phone);
     update("customerEmail", c.customer_email || "");
-    setCustomerSearch(c.customer_name);
+    setCustomerSearch(c.nama_perusahaan ? `${c.customer_name} (${c.nama_perusahaan})` : c.customer_name);
     setShowCustomerDropdown(false);
     setCustomerLocked(true);
     setSelectedCustomerId(c.id);
     setEmailLockedFromDb(!!c.customer_email);
+    setCompanyLockedFromDb(!!c.nama_perusahaan);
   };
 
   const handlePhotoUpload = async (label: string, file: File) => {
@@ -1173,7 +1187,12 @@ export default function CreateOrderPage() {
           .join("\n"),
       unit_condition: isInstallOrder ? unit.installServices.join(", ") : unit.unitCondition,
       unit_accessories: unit.unitAccessories || null,
-      unit_checks: { ...unitChecks, _is_linked_customer: !!selectedCustomerId },
+      unit_checks: {
+        ...unitChecks,
+        _is_linked_customer: !!selectedCustomerId,
+        _customer_company: (form.customerCompany || "").trim() || null,
+      },
+      saved_customer_id: selectedCustomerId || null,
       service_type: form.serviceType,
       notes: unit.notes || null,
       serial_number: form.serviceType === "Garansi Partner" ? unit.serialNumber || null : null,
@@ -1230,19 +1249,29 @@ export default function CreateOrderPage() {
         createdTickets.push({ id: createdOrder.id, ticket_number: createdOrder.ticket_number, unit });
       }
 
-      if (selectedCustomerId && !emailLockedFromDb && form.customerEmail) {
-        const { error: updateCustomerError } = await withTimeout(
-          supabase.from("saved_customers").update({ customer_email: form.customerEmail }).eq("id", selectedCustomerId),
-          REQUEST_TIMEOUT_MS,
-          CREATE_ORDER_ERROR_MESSAGE,
-        );
-        if (updateCustomerError) throw updateCustomerError;
+      if (selectedCustomerId) {
+        const custUpdates: Record<string, any> = {};
+        if (!emailLockedFromDb && (form.customerEmail || "").trim()) {
+          custUpdates.customer_email = (form.customerEmail || "").trim();
+        }
+        if (!companyLockedFromDb && (form.customerCompany || "").trim()) {
+          custUpdates.nama_perusahaan = (form.customerCompany || "").trim();
+        }
+        if (Object.keys(custUpdates).length > 0) {
+          const { error: updateCustomerError } = await withTimeout(
+            supabase.from("saved_customers").update(custUpdates).eq("id", selectedCustomerId),
+            REQUEST_TIMEOUT_MS,
+            CREATE_ORDER_ERROR_MESSAGE,
+          );
+          if (updateCustomerError) throw updateCustomerError;
+        }
       }
 
       if (form.rememberCustomer) {
         const { error: saveCustomerError } = await withTimeout(
           supabase.from("saved_customers").insert({
             customer_name: form.customerName,
+            nama_perusahaan: (form.customerCompany || "").trim() || null,
             customer_phone: form.customerPhone,
             customer_email: form.customerEmail || null,
             created_by: user.id,
@@ -1439,7 +1468,7 @@ export default function CreateOrderPage() {
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
-                    placeholder="Ketik nama, nomor HP, atau email..."
+                    placeholder="Ketik nama, perusahaan/instansi, nomor HP, atau email..."
                     value={customerSearch}
                     onChange={(e) => {
                       setCustomerSearch(e.target.value);
@@ -1461,6 +1490,9 @@ export default function CreateOrderPage() {
                           onClick={() => selectCustomer(c)}
                         >
                           <span className="font-medium">{c.customer_name}</span>
+                          {c.nama_perusahaan && (
+                            <span className="text-primary font-medium ml-1.5">({c.nama_perusahaan})</span>
+                          )}
                           <span className="text-muted-foreground ml-2">— {c.customer_phone}</span>
                         </div>
                       ))
@@ -1477,6 +1509,21 @@ export default function CreateOrderPage() {
                   disabled={customerLocked}
                   className={customerLocked ? "bg-muted" : ""}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label>Nama Perusahaan / Instansi (opsional)</Label>
+                <Input
+                  value={form.customerCompany}
+                  onChange={(e) => update("customerCompany", e.target.value)}
+                  disabled={customerLocked && companyLockedFromDb}
+                  className={customerLocked && companyLockedFromDb ? "bg-muted" : ""}
+                  placeholder="Contoh: PT Nusantara Jaya / Dinas Pendidikan"
+                />
+                {customerLocked && !companyLockedFromDb && (
+                  <p className="text-xs text-muted-foreground">
+                    Nama perusahaan/instansi belum tersimpan — Anda dapat menambahkannya sekarang.
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>No HP *</Label>
@@ -1496,7 +1543,9 @@ export default function CreateOrderPage() {
                     setCustomerLocked(false);
                     setSelectedCustomerId(null);
                     setEmailLockedFromDb(false);
+                    setCompanyLockedFromDb(false);
                     update("customerName", "");
+                    update("customerCompany", "");
                     update("customerPhone", "");
                     update("customerEmail", "");
                     setCustomerSearch("");
@@ -2081,6 +2130,10 @@ export default function CreateOrderPage() {
                     <div>
                       <span className="text-muted-foreground">Nama:</span>
                       <p className="font-medium">{form.customerName || "-"}</p>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">Perusahaan / Instansi:</span>
+                      <p className="font-medium">{form.customerCompany || "-"}</p>
                     </div>
                     <div>
                       <span className="text-muted-foreground">No HP:</span>
