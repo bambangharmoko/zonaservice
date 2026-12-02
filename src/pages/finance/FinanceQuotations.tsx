@@ -123,21 +123,19 @@ export function QuotationsManagementTab({
   const loadAllData = async () => {
     setLoading(true);
     try {
-      const [quotesData, productsData, customersData, settingsData] =
-        await Promise.all([
-          financeService.getQuotations(),
-          financeService.getProducts(),
-          financeService.getSavedCustomers(),
-          financeService.getFinanceSettings(),
-        ]);
-      setQuotations(quotesData);
-      setProducts(productsData);
-      setSavedCustomers(customersData);
-      setFinanceSettings(settingsData);
+      const results = await Promise.allSettled([
+        financeService.getQuotations(),
+        financeService.getProducts(),
+        financeService.getSavedCustomers(),
+        financeService.getFinanceSettings(),
+      ]);
+      if (results[0].status === "fulfilled") setQuotations(results[0].value);
+      if (results[1].status === "fulfilled") setProducts(results[1].value);
+      if (results[2].status === "fulfilled") setSavedCustomers(results[2].value);
+      if (results[3].status === "fulfilled") setFinanceSettings(results[3].value);
       onQuotationsUpdated?.();
     } catch (err) {
-      console.error("Failed to load quotations data:", err);
-      toast.error("Gagal memuat data riwayat penawaran");
+      console.warn("Load quotations warning:", err);
     } finally {
       setLoading(false);
     }

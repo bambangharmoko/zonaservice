@@ -10,6 +10,7 @@ import { User, Wrench, ChevronRight, ArrowLeft, Clock, CheckCircle, AlertTriangl
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface TechData {
   id: string;
@@ -34,31 +35,40 @@ export default function TechnicianWorkload() {
 
   const fetchData = useCallback(async () => {
     try {
-      const { data: techRoles, error: rolesError } = await supabase
-        .from("user_roles")
-        .select("user_id")
-        .eq("role", "technician");
-      if (rolesError) throw rolesError;
+      const techRoles = await runSupabaseQuery(
+        () =>
+          supabase
+            .from("user_roles")
+            .select("user_id")
+            .eq("role", "technician"),
+        { retries: 2, delayMs: 450 }
+      );
 
       const techIds = techRoles?.map((r) => r.user_id) || [];
 
       let profiles: { id: string; full_name: string; username: string | null }[] = [];
       if (techIds.length > 0) {
-        const { data: profilesData, error: profilesError } = await supabase
-          .from("profiles")
-          .select("id, full_name, username")
-          .in("id", techIds);
-        if (profilesError) throw profilesError;
+        const profilesData = await runSupabaseQuery(
+          () =>
+            supabase
+              .from("profiles")
+              .select("id, full_name, username")
+              .in("id", techIds),
+          { retries: 2, delayMs: 450 }
+        );
         profiles = profilesData || [];
       }
 
-      const { data: orders, error: ordersError } = await supabase
-        .from("service_orders")
-        .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, status, assigned_technician, updated_at, damage_description, unit_condition, service_type")
-        .in("status", ACTIVE_STATUSES)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: false });
-      if (ordersError) throw ordersError;
+      const orders = await runSupabaseQuery(
+        () =>
+          supabase
+            .from("service_orders")
+            .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, status, assigned_technician, updated_at, damage_description, unit_condition, service_type")
+            .in("status", ACTIVE_STATUSES)
+            .is("deleted_at", null)
+            .order("updated_at", { ascending: false }),
+        { retries: 2, delayMs: 450 }
+      );
 
       const techMap: Record<string, TechData> = {};
       for (const p of profiles || []) {
@@ -83,8 +93,14 @@ export default function TechnicianWorkload() {
         return techMap[prev.id] || null;
       });
     } catch (error) {
+      if (isAbortLikeError(error)) return;
       console.error("Failed to fetch technician workload", error);
-      setFetchError(error instanceof Error ? error.message : "Gagal memuat data pekerjaan teknisi");
+      setTechData((prev) => {
+        if (prev.length === 0) {
+          setFetchError(error instanceof Error ? error.message : "Gagal memuat data pekerjaan teknisi");
+        }
+        return prev;
+      });
     } finally {
       setLoading(false);
     }

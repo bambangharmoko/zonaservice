@@ -59,6 +59,7 @@ import { financeService, FinanceProduct, TicketSparepart } from "@/services/fina
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { openDirectWhatsApp } from "@/lib/whatsapp";
+import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 const STATUS_FLOW = [
   "Diterima",
@@ -490,20 +491,43 @@ export default function OrderDetailPage() {
     if (!ticketId) return;
     const fetchRun = ++fetchRunRef.current;
     try {
-      // First, resolve ticket_number to the order
-      const orderRes = await supabase.from("service_orders").select("*").eq("ticket_number", ticketId.toUpperCase()).single();
+      // First, resolve ticket_number to the order (with auto-retry on transient failure)
+      const orderData = await runSupabaseQuery(
+        () =>
+          supabase
+            .from("service_orders")
+            .select("*")
+            .eq("ticket_number", ticketId.toUpperCase())
+            .single(),
+        { retries: 2, delayMs: 450 }
+      );
       if (fetchRun !== fetchRunRef.current) return;
-      if (orderRes.error) throw orderRes.error;
-      const oid = orderRes.data?.id;
+      const oid = orderData?.id;
       if (!oid) throw new Error("Tiket tidak ditemukan");
 
-      const [updatesRes, photosRes] = await Promise.all([
-        supabase.from("service_updates").select("*").eq("order_id", oid).order("created_at", { ascending: true }),
-        supabase.from("service_photos").select("*").eq("order_id", oid),
+      const [updatesData, photosData] = await Promise.all([
+        runSupabaseQuery(
+          () =>
+            supabase
+              .from("service_updates")
+              .select("*")
+              .eq("order_id", oid)
+              .order("created_at", { ascending: true }),
+          { retries: 2, delayMs: 450 }
+        ),
+        runSupabaseQuery(
+          () =>
+            supabase
+              .from("service_photos")
+              .select("*")
+              .eq("order_id", oid),
+          { retries: 2, delayMs: 450 }
+        ),
       ]);
+      const orderRes = { data: orderData };
+      const updatesRes = { data: updatesData };
+      const photosRes = { data: photosData };
       if (fetchRun !== fetchRunRef.current) return;
-      if (updatesRes.error) throw updatesRes.error;
-      if (photosRes.error) throw photosRes.error;
       if (orderRes.data) {
         setOrder(orderRes.data);
         setDelayReason((orderRes.data as any).update_delay_reason || "");
@@ -583,10 +607,15 @@ export default function OrderDetailPage() {
 
       setFetchError(null);
     } catch (error) {
-      if (fetchRun !== fetchRunRef.current) return;
+      if (fetchRun !== fetchRunRef.current || isAbortLikeError(error)) return;
       console.error("Failed to fetch order detail", error);
-      setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
-      toast.error("Gagal memuat detail tiket. Coba muat ulang data.");
+      setOrder((prevOrder) => {
+        if (!prevOrder) {
+          setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
+          toast.error("Gagal memuat detail tiket. Coba muat ulang data.");
+        }
+        return prevOrder;
+      });
     } finally {
       if (fetchRun === fetchRunRef.current) setLoading(false);
     }

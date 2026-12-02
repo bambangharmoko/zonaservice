@@ -53,16 +53,16 @@ export default function FinanceOverview() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [invData, expData, prodData, quotData] = await Promise.all([
+      const results = await Promise.allSettled([
         financeService.getInvoices(),
         financeService.getExpenses(),
         financeService.getProducts(),
         financeService.getQuotations(),
       ]);
-      setInvoices(invData);
-      setExpenses(expData);
-      setProducts(prodData);
-      setQuotations(quotData);
+      if (results[0].status === "fulfilled") setInvoices(results[0].value);
+      if (results[1].status === "fulfilled") setExpenses(results[1].value);
+      if (results[2].status === "fulfilled") setProducts(results[2].value);
+      if (results[3].status === "fulfilled") setQuotations(results[3].value);
     } catch (err) {
       console.error("Failed to load finance data:", err);
     } finally {

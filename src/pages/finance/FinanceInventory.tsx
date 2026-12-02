@@ -79,12 +79,12 @@ export default function FinanceInventory() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [prodData, logsData] = await Promise.all([
+      const results = await Promise.allSettled([
         financeService.getProducts(),
         financeService.getStockLogs(),
       ]);
-      setProducts(prodData);
-      setStockLogs(logsData);
+      if (results[0].status === "fulfilled") setProducts(results[0].value);
+      if (results[1].status === "fulfilled") setStockLogs(results[1].value);
     } catch (err) {
       console.error("Failed to load inventory:", err);
     } finally {

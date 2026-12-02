@@ -120,18 +120,18 @@ export default function FinancePOS() {
 
   const loadData = async () => {
     try {
-      const [prodData, quoteData, custData, settingsData] = await Promise.all([
+      const results = await Promise.allSettled([
         financeService.getProducts(),
         financeService.getQuotations(),
         financeService.getSavedCustomers(),
         financeService.getFinanceSettings(),
       ]);
-      setProducts(prodData);
-      setQuotations(quoteData);
-      setSavedCustomers(custData);
-      setFinanceSettings(settingsData);
+      if (results[0].status === "fulfilled") setProducts(results[0].value);
+      if (results[1].status === "fulfilled") setQuotations(results[1].value);
+      if (results[2].status === "fulfilled") setSavedCustomers(results[2].value);
+      if (results[3].status === "fulfilled") setFinanceSettings(results[3].value);
     } catch (err) {
-      console.error("Failed to load transaction entry data:", err);
+      console.warn("Partial load warning on POS data:", err);
     }
   };
 

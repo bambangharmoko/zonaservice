@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
 
 export interface FinanceProduct {
   id: string;
@@ -180,6 +181,9 @@ const STORAGE_KEYS = {
   EXPENSES: `${STORAGE_PREFIX}expenses`,
   QUOTATIONS: `${STORAGE_PREFIX}quotations`,
   SETTINGS: `${STORAGE_PREFIX}settings`,
+  SAVED_CUSTOMERS: `${STORAGE_PREFIX}saved_customers`,
+  SERVICE_ORDERS: `${STORAGE_PREFIX}service_orders_quotation`,
+  UNBILLED_ORDERS: `${STORAGE_PREFIX}unbilled_orders`,
 };
 
 const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
@@ -318,24 +322,26 @@ export const financeService = {
   // ─── Products ───
   async getProducts(): Promise<FinanceProduct[]> {
     try {
-      const { data, error } = await supabase
-        .from("finance_products" as any)
-        .select("*")
-        .order("name", { ascending: true });
+      const data = await runSupabaseQuery(async () =>
+        supabase
+          .from("finance_products" as any)
+          .select("*")
+          .order("name", { ascending: true })
+      );
 
-      if (error) throw error;
-      if (data && data.length > 0) return data as unknown as FinanceProduct[];
-      
-      // If table empty or freshly created, check local or seed
+      if (data && data.length > 0) {
+        const list = data as unknown as FinanceProduct[];
+        setLocal(STORAGE_KEYS.PRODUCTS, list);
+        return list;
+      }
+
       const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, []);
       if (local.length > 0) return local;
 
-      // Seed local storage default
       setLocal(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       return DEFAULT_PRODUCTS;
     } catch {
-      const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
-      return local;
+      return getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
     }
   },
 
@@ -458,19 +464,21 @@ export const financeService = {
   // ─── Stock Logs ───
   async getStockLogs(productId?: string): Promise<FinanceStockLog[]> {
     try {
-      let query = supabase
-        .from("finance_stock_logs" as any)
-        .select("*")
-        .order("created_at", { ascending: false });
+      const data = await runSupabaseQuery(async () => {
+        let query = supabase
+          .from("finance_stock_logs" as any)
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (productId) query = query.eq("product_id", productId);
+        return query;
+      });
 
-      if (productId) {
-        query = query.eq("product_id", productId);
+      if (data && data.length > 0) {
+        const logs = data as unknown as FinanceStockLog[];
+        if (!productId) setLocal(STORAGE_KEYS.STOCK_LOGS, logs);
+        return logs;
       }
 
-      const { data, error } = await query;
-      if (error) throw error;
-      if (data && data.length > 0) return data as unknown as FinanceStockLog[];
-      
       const local = getLocal<FinanceStockLog[]>(STORAGE_KEYS.STOCK_LOGS, []);
       return productId ? local.filter((l) => l.product_id === productId) : local;
     } catch {
@@ -501,16 +509,17 @@ export const financeService = {
   // ─── Invoices (POS) ───
   async getInvoices(): Promise<FinanceInvoice[]> {
     try {
-      const { data: invoices, error } = await supabase
-        .from("finance_invoices" as any)
-        .select("*")
-        .order("created_at", { ascending: false });
+      const invoices = await runSupabaseQuery(async () =>
+        supabase
+          .from("finance_invoices" as any)
+          .select("*")
+          .order("created_at", { ascending: false })
+      );
 
-      if (error) throw error;
       if (invoices && invoices.length > 0) {
-        const { data: items } = await supabase
-          .from("finance_invoice_items" as any)
-          .select("*");
+        const items = await runSupabaseQuery(async () =>
+          supabase.from("finance_invoice_items" as any).select("*")
+        ).catch(() => [] as any[]);
 
         const itemsMap = (items || []).reduce((acc: any, it: any) => {
           if (!acc[it.invoice_id]) acc[it.invoice_id] = [];
@@ -518,17 +527,17 @@ export const financeService = {
           return acc;
         }, {});
 
-        return (invoices as unknown as FinanceInvoice[]).map((inv) => ({
+        const mapped = (invoices as unknown as FinanceInvoice[]).map((inv) => ({
           ...inv,
-          items: itemsMap[inv.id] || [],
+          items: itemsMap[inv.id] || inv.items || [],
         }));
+        setLocal(STORAGE_KEYS.INVOICES, mapped);
+        return mapped;
       }
 
-      const local = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
-      return local;
+      return getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
     } catch {
-      const local = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
-      return local;
+      return getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
     }
   },
 
@@ -1231,44 +1240,48 @@ export const financeService = {
 
   async getUnbilledServiceOrders(): Promise<any[]> {
     try {
-      const { data, error } = await supabase
-        .from("service_orders")
-        .select("*")
-        .in("status", ["Siap diAmbil", "Selesai"])
-        .order("updated_at", { ascending: false });
+      const data = await runSupabaseQuery(async () =>
+        supabase
+          .from("service_orders")
+          .select("*")
+          .in("status", ["Siap diAmbil", "Selesai"])
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: false })
+      );
 
-      if (error) throw error;
-      if (!data) return [];
+      if (!data) return getLocal<any[]>(STORAGE_KEYS.UNBILLED_ORDERS, []);
 
-      // Filter only unbilled orders
       const unbilled = data.filter((order) => {
         const checks = (order.unit_checks || {}) as Record<string, any>;
         return checks._invoice_status !== "invoiced";
       });
-
+      setLocal(STORAGE_KEYS.UNBILLED_ORDERS, unbilled);
       return unbilled;
     } catch (err) {
-      console.warn("Failed to fetch unbilled service orders from Supabase:", err);
-      return [];
+      console.warn("Failed to fetch unbilled service orders from Supabase, using cache:", err);
+      return getLocal<any[]>(STORAGE_KEYS.UNBILLED_ORDERS, []);
     }
   },
 
   // ─── Expenses ───
   async getExpenses(): Promise<FinanceExpense[]> {
     try {
-      const { data, error } = await supabase
-        .from("finance_expenses" as any)
-        .select("*")
-        .order("date", { ascending: false });
+      const data = await runSupabaseQuery(async () =>
+        supabase
+          .from("finance_expenses" as any)
+          .select("*")
+          .order("date", { ascending: false })
+      );
 
-      if (error) throw error;
-      if (data && data.length > 0) return data as unknown as FinanceExpense[];
+      if (data && data.length > 0) {
+        const list = data as unknown as FinanceExpense[];
+        setLocal(STORAGE_KEYS.EXPENSES, list);
+        return list;
+      }
 
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      return local;
+      return getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
     } catch {
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      return local;
+      return getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
     }
   },
 
@@ -1340,15 +1353,18 @@ export const financeService = {
   // ─── Customers & Finance Settings (Digital Signature + Bank) ───
   async getSavedCustomers(): Promise<FinanceSavedCustomer[]> {
     try {
-      const { data, error } = await supabase
-        .from("saved_customers")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data || []) as unknown as FinanceSavedCustomer[];
+      const data = await runSupabaseQuery(async () =>
+        supabase
+          .from("saved_customers")
+          .select("*")
+          .order("created_at", { ascending: false })
+      );
+      const list = (data || []) as unknown as FinanceSavedCustomer[];
+      setLocal(STORAGE_KEYS.SAVED_CUSTOMERS, list);
+      return list;
     } catch (err) {
-      console.warn("Failed to fetch saved_customers:", err);
-      return [];
+      console.warn("Failed to fetch saved_customers, using cache:", err);
+      return getLocal<FinanceSavedCustomer[]>(STORAGE_KEYS.SAVED_CUSTOMERS, []);
     }
   },
 
@@ -1452,16 +1468,17 @@ export const financeService = {
   // ─── Quotations (Penawaran Resmi Corporate / Instansi) ───
   async getQuotations(): Promise<FinanceQuotation[]> {
     try {
-      const { data: quotes, error } = await supabase
-        .from("finance_quotations" as any)
-        .select("*")
-        .order("created_at", { ascending: false });
+      const quotes = await runSupabaseQuery(async () =>
+        supabase
+          .from("finance_quotations" as any)
+          .select("*")
+          .order("created_at", { ascending: false })
+      );
 
-      if (error) throw error;
       if (quotes && quotes.length > 0) {
-        const { data: items } = await supabase
-          .from("finance_quotation_items" as any)
-          .select("*");
+        const items = await runSupabaseQuery(async () =>
+          supabase.from("finance_quotation_items" as any).select("*")
+        ).catch(() => [] as any[]);
 
         const itemsMap = (items || []).reduce((acc: any, it: any) => {
           if (!acc[it.quotation_id]) acc[it.quotation_id] = [];
@@ -1532,17 +1549,18 @@ export const financeService = {
 
   async getServiceOrdersForQuotation(): Promise<any[]> {
     try {
-      const [{ data, error }, activeMap] = await Promise.all([
-        supabase
-          .from("service_orders")
-          .select("*")
-          .is("deleted_at", null)
-          .order("created_at", { ascending: false }),
+      const [ordersData, activeMap] = await Promise.all([
+        runSupabaseQuery(async () =>
+          supabase
+            .from("service_orders")
+            .select("*")
+            .is("deleted_at", null)
+            .order("created_at", { ascending: false })
+        ),
         this.getActiveQuotationMap(),
       ]);
 
-      if (error) throw error;
-      return (data || []).map((order: any) => {
+      const mapped = (ordersData || []).map((order: any) => {
         const activeQuote =
           activeMap[order.id] ||
           (order.ticket_number ? activeMap[order.ticket_number] : undefined) ||
@@ -1553,9 +1571,11 @@ export const financeService = {
           has_active_quotation: Boolean(activeQuote),
         };
       });
+      setLocal(STORAGE_KEYS.SERVICE_ORDERS, mapped);
+      return mapped;
     } catch (err) {
-      console.warn("Failed to fetch service orders for quotation:", err);
-      return [];
+      console.warn("Failed to fetch service orders for quotation, using cache:", err);
+      return getLocal<any[]>(STORAGE_KEYS.SERVICE_ORDERS, []);
     }
   },
 

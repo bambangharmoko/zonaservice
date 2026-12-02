@@ -3,6 +3,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
+import { runSupabaseQuery, readSafeCache, writeSafeCache } from "@/lib/resilientFetch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -94,12 +95,25 @@ export default function CustomerManagementPage() {
   const isOwner = hasRole("owner");
 
   const fetchCustomers = async () => {
-    const { data } = await supabase
-      .from("saved_customers")
-      .select("*")
-      .order("created_at", { ascending: false });
-    setCustomers(data || []);
-    setLoading(false);
+    try {
+      const data = await runSupabaseQuery(
+        () =>
+          supabase
+            .from("saved_customers")
+            .select("*")
+            .order("created_at", { ascending: false }),
+        { retries: 2, delayMs: 450 }
+      );
+      const list = (data || []) as unknown as SavedCustomer[];
+      setCustomers(list);
+      writeSafeCache("zs_finance_saved_customers", list);
+    } catch (err) {
+      console.warn("Failed to fetch customers, using cache:", err);
+      const cached = readSafeCache<SavedCustomer[]>("zs_finance_saved_customers", []);
+      if (cached.length > 0) setCustomers(cached);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {

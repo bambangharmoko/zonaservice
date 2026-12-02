@@ -24,6 +24,7 @@ import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, R
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { openDirectWhatsApp } from "@/lib/whatsapp";
+import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface Order {
   id: string;
@@ -59,7 +60,7 @@ const FILTER_LABELS: Record<string, string> = {
 };
 
 const ITEMS_PER_PAGE = 6;
-const FETCH_TIMEOUT_MS = 15000;
+const FETCH_TIMEOUT_MS = 22000;
 
 const isInstallServiceType = (serviceType?: string) => {
   if (!serviceType) return false;
@@ -119,6 +120,7 @@ export default function OrdersPage() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [claimConfirmOpen, setClaimConfirmOpen] = useState(false);
   const activeFilter = searchParams.get("filter") || "";
+  const hasLoadedRef = useRef(false);
   const fetchOrders = useCallback(async () => {
     if (authLoading || !user || !isApproved) return;
 
@@ -127,26 +129,33 @@ export default function OrdersPage() {
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
-      let query = supabase
-        .from("service_orders")
-        .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, unit_condition, unit_accessories, status, created_at, updated_at, warranty_expiry, assigned_technician, is_picked_up, update_delay_reason")
-        .is("deleted_at", null)
-        .abortSignal(controller.signal);
+      const data = await runSupabaseQuery(
+        () => {
+          let query = supabase
+            .from("service_orders")
+            .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, unit_condition, unit_accessories, status, created_at, updated_at, warranty_expiry, assigned_technician, is_picked_up, update_delay_reason")
+            .is("deleted_at", null)
+            .abortSignal(controller.signal);
 
-      if (activeFilter === "cancel") {
-        query = query.eq("status", "Cancelled").eq("is_picked_up", false);
-      }
+          if (activeFilter === "cancel") {
+            query = query.eq("status", "Cancelled").eq("is_picked_up", false);
+          }
 
-      const { data, error } = await query.order(activeFilter === "in_progress" ? "updated_at" : "created_at", { ascending: activeFilter === "in_progress" });
+          return query.order(activeFilter === "in_progress" ? "updated_at" : "created_at", { ascending: activeFilter === "in_progress" });
+        },
+        { retries: 2, delayMs: 500, signal: controller.signal }
+      );
       if (fetchRun !== fetchRunRef.current) return;
-      if (error) throw error;
       setOrders(data || []);
       setFetchError(null);
+      hasLoadedRef.current = true;
     } catch (error) {
-      if (fetchRun !== fetchRunRef.current) return;
+      if (fetchRun !== fetchRunRef.current || isAbortLikeError(error)) return;
       console.error("Failed to fetch orders", error);
-      setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
-      toast.error("Gagal memuat daftar pesanan. Periksa koneksi internet, lalu coba refresh.");
+      if (!hasLoadedRef.current) {
+        setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
+        toast.error("Gagal memuat daftar pesanan. Periksa koneksi internet, lalu coba refresh.");
+      }
     } finally {
       window.clearTimeout(timeoutId);
       if (fetchRun === fetchRunRef.current) setLoadingOrders(false);
@@ -176,23 +185,14 @@ export default function OrdersPage() {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      setLoadingOrders(true);
       fetchOrders();
-    };
-    const handleFocus = () => fetchOrders();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") fetchOrders();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [fetchOrders]);
 

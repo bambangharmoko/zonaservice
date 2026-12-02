@@ -78,14 +78,14 @@ export default function FinanceDocuments({
   const loadDocumentsSummary = async () => {
     setLoadingInvoices(true);
     try {
-      const [invData, quoteData] = await Promise.all([
+      const results = await Promise.allSettled([
         financeService.getInvoices(),
         financeService.getQuotations(),
       ]);
-      setInvoices(invData);
-      setQuotations(quoteData);
+      if (results[0].status === "fulfilled") setInvoices(results[0].value);
+      if (results[1].status === "fulfilled") setQuotations(results[1].value);
     } catch (err) {
-      console.error("Failed to load finance documents:", err);
+      console.warn("Partial load warning on finance documents:", err);
     } finally {
       setLoadingInvoices(false);
     }

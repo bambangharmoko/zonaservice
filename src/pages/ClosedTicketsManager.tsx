@@ -46,6 +46,7 @@ import { id as idLocale } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
 import { useUpdateEffect } from "@/hooks/useUpdateEffect";
+import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface ClosedOrder {
   id: string;
@@ -66,7 +67,7 @@ interface ClosedOrder {
 }
 
 const ITEMS_PER_PAGE = 10;
-const FETCH_TIMEOUT_MS = 15000;
+const FETCH_TIMEOUT_MS = 22000;
 
 function PaginationControls({
   currentPage,
@@ -155,6 +156,7 @@ export default function ClosedTicketsManager() {
 
   // Timestamps tiket Close dari service_updates
   const [closeTimestamps, setCloseTimestamps] = useState<Record<string, string>>({});
+  const hasLoadedRef = useRef(false);
 
   const fetchOrders = useCallback(async () => {
     if (!user) return;
@@ -163,33 +165,38 @@ export default function ClosedTicketsManager() {
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
-      setLoading(true);
-      let query = supabase
-        .from("service_orders")
-        .select(
-          "id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, status, final_cost, created_at, updated_at, warranty_expiry, assigned_technician"
-        )
-        .eq("status", "Close")
-        .is("deleted_at", null)
-        .abortSignal(controller.signal)
-        .order("updated_at", { ascending: false });
+      if (!hasLoadedRef.current) setLoading(true);
+      const data = await runSupabaseQuery(
+        () => {
+          let query = supabase
+            .from("service_orders")
+            .select(
+              "id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, status, final_cost, created_at, updated_at, warranty_expiry, assigned_technician"
+            )
+            .eq("status", "Close")
+            .is("deleted_at", null)
+            .abortSignal(controller.signal)
+            .order("updated_at", { ascending: false });
 
-      if (dateFrom) {
-        query = query.gte("created_at", format(dateFrom, "yyyy-MM-dd"));
-      }
-      if (dateTo) {
-        const nextDay = new Date(dateTo);
-        nextDay.setDate(nextDay.getDate() + 1);
-        query = query.lt("created_at", format(nextDay, "yyyy-MM-dd"));
-      }
+          if (dateFrom) {
+            query = query.gte("created_at", format(dateFrom, "yyyy-MM-dd"));
+          }
+          if (dateTo) {
+            const nextDay = new Date(dateTo);
+            nextDay.setDate(nextDay.getDate() + 1);
+            query = query.lt("created_at", format(nextDay, "yyyy-MM-dd"));
+          }
 
-      const { data, error } = await query;
+          return query;
+        },
+        { retries: 2, delayMs: 500, signal: controller.signal }
+      );
       if (fetchRun !== fetchRunRef.current) return;
-      if (error) throw error;
 
       const rows = data || [];
       setOrders(rows);
       setFetchError(null);
+      hasLoadedRef.current = true;
 
       // Ambil nama teknisi
       const techIds = [...new Set(rows.map((o) => o.assigned_technician).filter(Boolean))] as string[];
@@ -220,10 +227,12 @@ export default function ClosedTicketsManager() {
         setCloseTimestamps(tsMap);
       }
     } catch (err) {
-      if (fetchRun !== fetchRunRef.current) return;
-      const msg = err instanceof Error ? err.message : "Koneksi terputus atau sesi habis";
-      setFetchError(msg);
-      toast.error("Gagal memuat data tiket. Periksa koneksi, lalu coba refresh.");
+      if (fetchRun !== fetchRunRef.current || isAbortLikeError(err)) return;
+      if (!hasLoadedRef.current) {
+        const msg = err instanceof Error ? err.message : "Koneksi terputus atau sesi habis";
+        setFetchError(msg);
+        toast.error("Gagal memuat data tiket. Periksa koneksi, lalu coba refresh.");
+      }
     } finally {
       window.clearTimeout(timeoutId);
       if (fetchRun === fetchRunRef.current) setLoading(false);

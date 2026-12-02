@@ -12,9 +12,10 @@ import { StaleTicketsAlert } from "@/components/StaleTicketsAlert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 const RECENT_PER_PAGE = 10;
-const FETCH_TIMEOUT_MS = 15000;
+const FETCH_TIMEOUT_MS = 22000;
 
 interface Stats {
   total: number;
@@ -51,6 +52,7 @@ export default function DashboardHome() {
   const navigate = useNavigate();
   const { user, hasRole } = useAuth();
   const fetchRunRef = useRef(0);
+  const hasLoadedRef = useRef(false);
   const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
 
   const fetchData = useCallback(async () => {
@@ -59,15 +61,18 @@ export default function DashboardHome() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      const { data: orders, error } = await supabase
-        .from("service_orders")
-        .select("id, ticket_number, customer_name, status, updated_at, warranty_expiry, is_picked_up, assigned_technician, update_delay_reason")
-        .is("deleted_at", null)
-        .abortSignal(controller.signal)
-        .order("updated_at", { ascending: false });
+      const orders = await runSupabaseQuery(
+        () =>
+          supabase
+            .from("service_orders")
+            .select("id, ticket_number, customer_name, status, updated_at, warranty_expiry, is_picked_up, assigned_technician, update_delay_reason")
+            .is("deleted_at", null)
+            .abortSignal(controller.signal)
+            .order("updated_at", { ascending: false }),
+        { retries: 2, delayMs: 500, signal: controller.signal }
+      );
 
       if (fetchRun !== fetchRunRef.current) return;
-      if (error) throw error;
 
       const safeOrders = orders || [];
       const now = new Date();
@@ -92,11 +97,14 @@ export default function DashboardHome() {
       });
       setAllOrders(safeOrders);
       setFetchError(null);
+      hasLoadedRef.current = true;
     } catch (error) {
-      if (fetchRun !== fetchRunRef.current) return;
+      if (fetchRun !== fetchRunRef.current || isAbortLikeError(error)) return;
       console.error("Failed to fetch dashboard data", error);
-      setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
-      toast.error("Gagal memuat data dashboard. Coba muat ulang data.");
+      if (!hasLoadedRef.current) {
+        setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
+        toast.error("Gagal memuat data dashboard. Coba muat ulang data.");
+      }
     } finally {
       window.clearTimeout(timeoutId);
       if (fetchRun === fetchRunRef.current) setLoading(false);
@@ -121,23 +129,14 @@ export default function DashboardHome() {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      setLoading(true);
       fetchData();
-    };
-    const handleFocus = () => fetchData();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") fetchData();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [fetchData]);
 
