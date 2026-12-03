@@ -305,6 +305,7 @@ export default function OrderDetailPage() {
   const [accAnnouncementQuoteNo, setAccAnnouncementQuoteNo] = useState<string>("");
   const accToastShownRef = useRef<string | null>(null);
   const [techQuickStatusValue, setTechQuickStatusValue] = useState<string>("");
+  const [startingRepair, setStartingRepair] = useState(false);
   const [statusActionsHighlight, setStatusActionsHighlight] = useState(false);
   const statusActionsRef = useRef<HTMLDivElement>(null);
   const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
@@ -1110,6 +1111,71 @@ export default function OrderDetailPage() {
 
   // Does rollback target require technician reassignment?
   const rollbackNeedsReassign = ownerRollbackTarget === "Diagnosa";
+
+  const handleStartUnitRepair = async () => {
+    if (!order || !user) return;
+    if (triggerQuotationLockIfNeeded()) return;
+
+    setStartingRepair(true);
+    try {
+      const prevChecks = (order.unit_checks || {}) as Record<string, any>;
+      const nextChecks = {
+        ...prevChecks,
+        _show_acc_popup: false,
+        _repair_started_at: new Date().toISOString(),
+      };
+
+      const { error: updateErr } = await supabase
+        .from("service_orders")
+        .update({
+          status: "Perbaikan" as any,
+          show_acc_popup: false,
+          unit_checks: nextChecks as any,
+        } as any)
+        .eq("id", order.id);
+
+      if (updateErr) {
+        const { error: fallbackErr } = await supabase
+          .from("service_orders")
+          .update({
+            status: "Perbaikan" as any,
+            unit_checks: nextChecks as any,
+          })
+          .eq("id", order.id);
+
+        if (fallbackErr) {
+          handleSupabaseStatusError(fallbackErr);
+          return;
+        }
+      }
+
+      await insertServiceUpdate({
+        order_id: order.id,
+        status: "Perbaikan" as any,
+        description:
+          "[MULAI PENGERJAAN] Teknisi mulai mengerjakan fisik unit setelah persetujuan pelanggan (Dalam Pengerjaan).",
+        updated_by: user.id,
+      });
+
+      setOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              status: "Perbaikan",
+              show_acc_popup: false,
+              unit_checks: nextChecks,
+            }
+          : prev
+      );
+
+      toast.success("Status diperbarui: Unit dalam pengerjaan teknisi.");
+      await fetchData();
+    } catch (err: any) {
+      handleSupabaseStatusError(err);
+    } finally {
+      setStartingRepair(false);
+    }
+  };
 
   const handleNextStatus = (targetStatus?: string) => {
     const ns = targetStatus || nextStatus;
@@ -3233,66 +3299,82 @@ export default function OrderDetailPage() {
                   {(order.unit_checks as any)?._latest_quotation ? "Kelola Penawaran A4" : "Buat Penawaran Resmi (A4)"}
                 </Button>
               )}
-              {/* Next status buttons — supports multiple options for branching flows */}
-              {nextStatusOptions
-                .filter((ns) => !isTechStatusBlocked(ns))
-                .map((ns) => {
-                  // Buat label yang lebih deskriptif untuk pilihan percabangan
-                  let label = `→ ${ns}`;
-                  if (order.status === "Diagnosa") {
-                    if (ns === "Menunggu Persetujuan Pelanggan") label = "→ Menunggu Persetujuan Pelanggan";
-                    if (ns === "Menunggu Sparepart") label = "→ Menunggu Sparepart";
-                    if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
-                  } else if (order.status === "Menunggu Persetujuan Pelanggan") {
-                    if (ns === "Disetujui Pelanggan") label = "→ Disetujui Pelanggan";
-                    if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
-                  } else if (order.status === "Disetujui Pelanggan") {
-                    if (ns === "Perbaikan") label = "→ Dalam Pengerjaan (Perbaikan)";
-                    if (ns === "Menunggu Sparepart") label = "→ Menunggu Sparepart";
-                    if (ns === "Siap diAmbil") label = "→ Siap diAmbil";
-                  }
-                  return (
-                    <Button
-                      key={ns}
-                      onClick={() => handleNextStatus(ns)}
-                      disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
-                      className="gradient-primary"
-                    >
-                      {label}
-                    </Button>
-                  );
-                })}
-              {/* Technician / Admin sequential status dropdown after approval or during active repair */}
-              {!isOwner &&
-                ["Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(order.status) && (
-                <div className="w-full sm:w-64">
-                  <Select
-                    value={techQuickStatusValue}
-                    disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
-                    onValueChange={(target) => {
-                      setTechQuickStatusValue("");
-                      handleNextStatus(target);
-                    }}
+              {order.status === "Disetujui Pelanggan" ? (
+                <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <Badge className="w-fit bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                    <CheckCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>✓ Penawaran Disetujui Pelanggan</span>
+                  </Badge>
+                  <Button
+                    type="button"
+                    onClick={handleStartUnitRepair}
+                    disabled={startingRepair || (shouldLockStatusForDelayReason && !pendingQuotationLock)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 shadow-sm px-5"
                   >
-                    <SelectTrigger className="h-10 border-emerald-500/40 bg-background">
-                      <SelectValue placeholder="Pilih status pengerjaan..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[
-                        { value: "Perbaikan", label: "Dalam Pengerjaan (Perbaikan)" },
-                        { value: "Menunggu Sparepart", label: "Menunggu Sparepart" },
-                        { value: "Selesai", label: "Selesai (Quality Control)" },
-                        { value: "Siap diAmbil", label: "Siap diAmbil" },
-                      ]
-                        .filter((opt) => opt.value !== order.status && !isTechStatusBlocked(opt.value))
-                        .map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            → {opt.label}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                    <Wrench className="h-4 w-4 shrink-0" />
+                    <span>{startingRepair ? "Memproses..." : "Mulai Pengerjaan Unit"}</span>
+                  </Button>
                 </div>
+              ) : (
+                <>
+                  {/* Next status buttons — supports multiple options for branching flows */}
+                  {nextStatusOptions
+                    .filter((ns) => !isTechStatusBlocked(ns))
+                    .map((ns) => {
+                      // Buat label yang lebih deskriptif untuk pilihan percabangan
+                      let label = `→ ${ns}`;
+                      if (order.status === "Diagnosa") {
+                        if (ns === "Menunggu Persetujuan Pelanggan") label = "→ Menunggu Persetujuan Pelanggan";
+                        if (ns === "Menunggu Sparepart") label = "→ Menunggu Sparepart";
+                        if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
+                      } else if (order.status === "Menunggu Persetujuan Pelanggan") {
+                        if (ns === "Disetujui Pelanggan") label = "→ Disetujui Pelanggan";
+                        if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
+                      }
+                      return (
+                        <Button
+                          key={ns}
+                          onClick={() => handleNextStatus(ns)}
+                          disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
+                          className="gradient-primary"
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  {/* Technician / Admin sequential status dropdown (hidden on Disetujui Pelanggan; active on Menunggu Persetujuan Pelanggan with Absolute Lock & active repair stages) */}
+                  {!isOwner &&
+                    ["Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(order.status) && (
+                    <div className="w-full sm:w-64">
+                      <Select
+                        value={techQuickStatusValue}
+                        disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
+                        onValueChange={(target) => {
+                          setTechQuickStatusValue("");
+                          handleNextStatus(target);
+                        }}
+                      >
+                        <SelectTrigger className="h-10 border-primary/40 bg-background">
+                          <SelectValue placeholder="Pilih status pengerjaan..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[
+                            { value: "Perbaikan", label: "Dalam Pengerjaan (Perbaikan)" },
+                            { value: "Menunggu Sparepart", label: "Menunggu Sparepart" },
+                            { value: "Selesai", label: "Selesai (Quality Control)" },
+                            { value: "Siap diAmbil", label: "Siap diAmbil" },
+                          ]
+                            .filter((opt) => opt.value !== order.status && !isTechStatusBlocked(opt.value))
+                            .map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                → {opt.label}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </>
               )}
               {shouldLockStatusForDelayReason && (
                 <p className="w-full text-xs text-destructive">Update status terkunci sampai alasan terlambat disimpan.</p>
