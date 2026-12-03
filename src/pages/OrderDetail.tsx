@@ -57,6 +57,8 @@ import {
   Lock,
   ShieldAlert,
   PartyPopper,
+  Copy,
+  ShieldCheck,
 } from "lucide-react";
 import {
   financeService,
@@ -1248,28 +1250,91 @@ export default function OrderDetailPage() {
       updated_by: user!.id,
     });
 
-    // Build WhatsApp message
-    const link = `${window.location.origin}/track/${order.ticket_number}`;
-    const msg = encodeURIComponent(
-      `Yth. ${order.customer_name},\n\n` +
-      `Berikut rincian hasil diagnosa untuk tiket *${order.ticket_number}*:\n\n` +
-      `📋 *Hasil Diagnosa:*\n${confirmDiagnosisData}\n\n` +
-      `🔧 *Spare Part yang Dibutuhkan:*\n${confirmSpareParts.trim()}\n\n` +
-      `💰 *Estimasi Biaya:* Rp ${confirmEstCost.toLocaleString("id-ID")}\n` +
-      `⏱️ *Estimasi Durasi:* ${confirmDuration.trim()}\n\n` +
-      `Mohon konfirmasi persetujuan Anda untuk melanjutkan pengerjaan.\n\n` +
-      `🔗 Lacak status: ${link}\n\n` +
-      `Salam,\n*Zona Service*`,
-    );
-    const cleanPhone = order.customer_phone.replace(/\D/g, "");
-    const waPhone = cleanPhone.startsWith("0") ? "62" + cleanPhone.slice(1) : cleanPhone;
+      const cleanPhone = order.customer_phone.replace(/\D/g, "");
+      const waPhone = cleanPhone.startsWith("0") ? "62" + cleanPhone.slice(1) : cleanPhone;
+      void waPhone;
 
-    toast.success("Rincian konfirmasi disimpan & draf WhatsApp dibuka. Status tetap di Menunggu Persetujuan Pelanggan.");
-    setConfirmationOpen(false);
-    fetchData();
+      const approvalToken = await financeService.ensureTicketApprovalToken(order);
+      setOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              approval_token: approvalToken,
+              approval_status: "pending",
+            }
+          : prev
+      );
 
-    // Open WhatsApp directly without intermediate redirect
-    openDirectWhatsApp(order.customer_phone, msg);
+      const rawMsg = financeService.buildCustomerApprovalWhatsAppMessage(
+        order,
+        approvalToken,
+        {
+          totalCost: confirmEstCost,
+          actionNote:
+            techActionNote.trim() ||
+            confirmDiagnosisData ||
+            `Sparepart: ${confirmSpareParts.trim()} (Estimasi durasi: ${confirmDuration.trim()})`,
+        }
+      );
+
+      toast.success("Rincian konfirmasi & link token verifikasi disimpan! Membuka WhatsApp.");
+      setConfirmationOpen(false);
+      fetchData();
+
+      // Open WhatsApp directly (openDirectWhatsApp handles URI encoding)
+      openDirectWhatsApp(order.customer_phone, rawMsg);
+    };
+
+  const handleSendCustomerApprovalWA = async () => {
+    if (!order) return;
+    try {
+      const token = await financeService.ensureTicketApprovalToken(order);
+      setOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              approval_token: token,
+              approval_status: "pending",
+            }
+          : prev
+      );
+      const partsTotal = ticketSpareparts.reduce(
+        (sum, p) => sum + p.selling_price * p.quantity,
+        0
+      );
+      const totalEstimate = partsTotal + (Number(techLaborCost) || 0);
+      const msg = financeService.buildCustomerApprovalWhatsAppMessage(order, token, {
+        totalCost: totalEstimate > 0 ? totalEstimate : undefined,
+        actionNote: techActionNote.trim() || undefined,
+      });
+      toast.success("Membuka WhatsApp dengan tautan verifikasi pelanggan resmi!");
+      openDirectWhatsApp(order.customer_phone, msg);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menyiapkan link konfirmasi WhatsApp");
+    }
+  };
+
+  const handleCopyApprovalLink = async () => {
+    if (!order) return;
+    try {
+      const token = await financeService.ensureTicketApprovalToken(order);
+      setOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              approval_token: token,
+              approval_status: "pending",
+            }
+          : prev
+      );
+      const link = `${window.location.origin}/track/${order.ticket_number}?token=${encodeURIComponent(
+        token
+      )}`;
+      await navigator.clipboard.writeText(link);
+      toast.success("Tautan konfirmasi pelanggan berhasil disalin!");
+    } catch {
+      toast.error("Gagal menyalin tautan konfirmasi");
+    }
   };
 
   const handleDirectCloseNoWarranty = async () => {
@@ -1521,10 +1586,26 @@ export default function OrderDetailPage() {
         }
       }
 
-      const { error: updateError } = await supabase
+      const freshToken = financeService.generateApprovalTokenString();
+      const nowTokenIso = new Date().toISOString();
+      let { error: updateError } = await supabase
         .from("service_orders")
-        .update({ status: pendingStatus as any })
+        .update({
+          status: pendingStatus as any,
+          approval_token: freshToken,
+          approval_token_created_at: nowTokenIso,
+          approval_status: "pending",
+          approval_decided_at: null,
+        } as any)
         .eq("id", order.id);
+
+      if (updateError && /approval_token|approval_status/i.test(updateError.message || "")) {
+        const retryUpdate = await supabase
+          .from("service_orders")
+          .update({ status: pendingStatus as any })
+          .eq("id", order.id);
+        updateError = retryUpdate.error;
+      }
 
       if (updateError) {
         handleSupabaseStatusError(updateError);
@@ -3014,6 +3095,59 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
+        {/* Token Persetujuan Mandiri Pelanggan (Admin / Finance / Owner) */}
+        {order.status === "Menunggu Persetujuan Pelanggan" &&
+          (isAdminOrOwner || hasRole("finance")) && (
+          <Card className="border-emerald-500/40 bg-emerald-500/5 print:hidden">
+            <CardContent className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="p-2 bg-emerald-500/15 text-emerald-500 rounded-lg shrink-0">
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-xs text-foreground flex items-center gap-1.5 flex-wrap">
+                    <span>Tautan Verifikasi Mandiri Pelanggan</span>
+                    {(order as any).approval_token ? (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-mono border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+                      >
+                        {(order as any).approval_token}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                        Otomatis dibuat saat Kirim WA
+                      </Badge>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Pelanggan dapat menyetujui atau membatalkan pengerjaan langsung dari halaman tracking jika membuka tautan ber-token ini.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCopyApprovalLink}
+                  className="h-8 text-xs gap-1"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Salin Link</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleSendCustomerApprovalWA}
+                  className="h-8 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Kirim Konfirmasi WA</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Status Actions */}
         {order.status !== "Close" && order.status !== "Cancelled" && canUpdateStatus && (
           <Card
@@ -3033,6 +3167,19 @@ export default function OrderDetailPage() {
                   className="bg-success text-success-foreground hover:bg-success/90"
                 >
                   <CheckCircle className="h-4 w-4 mr-1" /> Konfirmasi & Kirim ke Pelanggan
+                </Button>
+              )}
+              {/* Quick Kirim Konfirmasi WA with Unique Verification Token for Admin / Finance / Owner */}
+              {order.status === "Menunggu Persetujuan Pelanggan" &&
+                (isAdminOrOwner || hasRole("finance")) && (
+                <Button
+                  onClick={handleSendCustomerApprovalWA}
+                  disabled={shouldLockStatusForDelayReason}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                  title="Kirim tautan persetujuan resmi berisi token verifikasi unik via WhatsApp"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Kirim Konfirmasi WA</span>
                 </Button>
               )}
               {/* Button Penawaran Resmi untuk Finance / Admin / Owner */}

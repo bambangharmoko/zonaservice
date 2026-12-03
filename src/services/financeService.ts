@@ -1868,6 +1868,122 @@ export const financeService = {
     }
   },
 
+  generateApprovalTokenString(): string {
+    const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let rand = "";
+    try {
+      const bytes = new Uint8Array(10);
+      crypto.getRandomValues(bytes);
+      for (let i = 0; i < bytes.length; i++) {
+        rand += chars[bytes[i] % chars.length];
+      }
+    } catch {
+      rand = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
+    }
+    return `tok_srv_${rand}`;
+  },
+
+  async ensureTicketApprovalToken(order: any): Promise<string> {
+    if (!order?.id) throw new Error("Data tiket tidak valid");
+    const checks = (order.unit_checks || {}) as Record<string, any>;
+    const existingColToken =
+      typeof order.approval_token === "string" ? order.approval_token.trim() : "";
+    const existingCheckToken =
+      typeof checks._approval_token === "string" ? checks._approval_token.trim() : "";
+
+    if (
+      existingColToken &&
+      (!order.approval_status || order.approval_status === "pending")
+    ) {
+      return existingColToken;
+    }
+
+    const token = existingColToken || existingCheckToken || this.generateApprovalTokenString();
+    const nowIso = new Date().toISOString();
+    const nextChecks = {
+      ...checks,
+      _approval_token: token,
+      _approval_token_created_at: nowIso,
+      _approval_status: "pending",
+    };
+
+    try {
+      const { error } = await supabase
+        .from("service_orders")
+        .update({
+          approval_token: token,
+          approval_token_created_at: nowIso,
+          approval_status: "pending",
+          unit_checks: nextChecks as any,
+        } as any)
+        .eq("id", order.id);
+
+      if (error && /approval_token|approval_status/i.test(error.message || "")) {
+        await supabase
+          .from("service_orders")
+          .update({ unit_checks: nextChecks as any })
+          .eq("id", order.id);
+      }
+    } catch (err) {
+      console.warn("Failed to persist approval_token on service_orders:", err);
+    }
+
+    return token;
+  },
+
+  buildCustomerApprovalWhatsAppMessage(
+    order: any,
+    approvalToken: string,
+    overrides?: { totalCost?: number; actionNote?: string }
+  ): string {
+    const checks = (order?.unit_checks || {}) as Record<string, any>;
+    const parts = (checks._used_spareparts || []) as TicketSparepart[];
+    const partsTotal = parts.reduce(
+      (sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1),
+      0
+    );
+    const laborCost = Number(checks._service_labor_cost ?? order?.estimated_cost ?? 0);
+    const totalCost =
+      overrides?.totalCost !== undefined
+        ? Number(overrides.totalCost)
+        : partsTotal + laborCost;
+
+    const unitBase = [order?.device_type, order?.device_brand, order?.device_model]
+      .filter(Boolean)
+      .join(" ");
+    const unitDisplay = unitBase
+      ? order?.serial_number
+        ? `${unitBase} / SN: ${order.serial_number}`
+        : unitBase
+      : order?.serial_number || "Perangkat Elektronik";
+
+    const actionDisplay =
+      overrides?.actionNote?.trim() ||
+      checks._technician_action_note ||
+      order?.damage_description ||
+      order?.problem_explanation ||
+      "Perbaikan unit sesuai hasil diagnosa teknisi";
+
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const approvalUrl = `${origin}/track/${order?.ticket_number}?token=${encodeURIComponent(
+      approvalToken
+    )}`;
+
+    return (
+      `Halo Kak ${order?.customer_name || "Pelanggan"},\n\n` +
+      `Berikut adalah hasil diagnosis & estimasi biaya perbaikan untuk unit Anda di Zona Service Balikpapan:\n\n` +
+      `📋 No. Tiket: ${order?.ticket_number || "-"}\n` +
+      `💻 Unit: ${unitDisplay}\n` +
+      `🔍 Info Kerusakan & Perbaikan: ${actionDisplay}\n` +
+      `💰 Estimasi Biaya: Rp ${Math.max(0, totalCost).toLocaleString("id-ID")}\n\n` +
+      `Mohon konfirmasi persetujuan Anda untuk melanjutkan pengerjaan atau pembatalan melalui link resmi berikut:\n` +
+      `🔗 ${approvalUrl}\n\n` +
+      `(Link ini bersifat rahasia dan aman khusus untuk tiket Anda. Berlaku hingga konfirmasi dibuat).\n\n` +
+      `Terima kasih,\n` +
+      `Zona Service Balikpapan`
+    );
+  },
+
   async getUnbilledServiceOrders(): Promise<any[]> {
     try {
       const data = await runSupabaseQuery(async () =>

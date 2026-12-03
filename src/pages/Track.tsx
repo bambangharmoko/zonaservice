@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { isRunningAsPWA, openInPWA } from "@/utils/pwa-redirect";
 import { supabase } from "@/integrations/supabase/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
@@ -24,12 +24,25 @@ import {
   ShieldX,
   Clock,
   Calendar,
+  Lock,
+  XCircle,
+  Loader2,
+  CheckCircle2,
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { QRCodeSVG } from "qrcode.react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { NotificationSubscribeButton } from "@/components/NotificationSubscribeButton";
 
 interface Order {
@@ -75,6 +88,8 @@ interface Photo {
 
 export default function TrackPage() {
   const { ticketId } = useParams();
+  const [searchParams] = useSearchParams();
+  const approvalToken = (searchParams.get("token") || "").trim();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -112,6 +127,24 @@ export default function TrackPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [verifyingToken, setVerifyingToken] = useState(false);
+  const [tokenCheck, setTokenCheck] = useState<{
+    valid: boolean;
+    reason_code?: string;
+    message?: string;
+    action_note?: string;
+    spareparts?: any[];
+    labor_cost?: number;
+    total_estimate?: number;
+    quotation_number?: string | null;
+  } | null>(null);
+  const [decisionModalType, setDecisionModalType] = useState<"approved" | "cancelled" | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+  const [decisionResultMsg, setDecisionResultMsg] = useState<{
+    type: "approved" | "cancelled";
+    message: string;
+  } | null>(null);
 
   // Use a ref so the channel builder can always call the latest fetchData
   // without needing fetchData in its dependency array (which would cause
@@ -150,13 +183,42 @@ export default function TrackPage() {
       const publicPhotos = allPhotos.filter((p) => p.label !== "Bukti Diagnosa");
       setPhotos(publicPhotos);
       setFetchError(null);
+
+      if (approvalToken) {
+        setVerifyingToken(true);
+        try {
+          const { data: verifyRes, error: verifyErr } = await supabase.rpc(
+            "verify_customer_approval_token" as any,
+            { _ticket: ticket, _token: approvalToken }
+          );
+          if (verifyErr) {
+            setTokenCheck({
+              valid: false,
+              reason_code: "rpc_error",
+              message: "Gagal memverifikasi tautan konfirmasi. Silakan hubungi admin Zona Service.",
+            });
+          } else {
+            setTokenCheck((verifyRes as any) || { valid: false });
+          }
+        } catch {
+          setTokenCheck({
+            valid: false,
+            reason_code: "rpc_error",
+            message: "Terjadi kesalahan saat memverifikasi token.",
+          });
+        } finally {
+          setVerifyingToken(false);
+        }
+      } else {
+        setTokenCheck(null);
+      }
     } catch (error) {
       console.error("Failed to fetch tracking data", error);
       setFetchError(error instanceof Error ? error.message : "Koneksi terputus");
     } finally {
       setLoading(false);
     }
-  }, [ticketId]);
+  }, [ticketId, approvalToken]);
 
   // Keep the ref always pointing to the latest fetchData.
   useEffect(() => {
@@ -275,6 +337,49 @@ export default function TrackPage() {
   const unitChecks = (order.unit_checks || {}) as Record<string, boolean>;
   const displayStatus = order.status;
   const invoiceItems = (order.invoice_items || []) as { description: string; amount: number }[];
+
+  const handleSubmitCustomerDecision = async () => {
+    if (!order || !approvalToken || !decisionModalType) return;
+    setSubmittingDecision(true);
+    try {
+      const { data: res, error } = await supabase.rpc(
+        "submit_customer_ticket_decision" as any,
+        {
+          _ticket: order.ticket_number,
+          _token: approvalToken,
+          _decision: decisionModalType,
+          _reason:
+            decisionModalType === "cancelled" ? cancelReason.trim() || null : null,
+        }
+      );
+
+      if (error) {
+        toast.error(error.message || "Gagal menyimpan konfirmasi Anda");
+        return;
+      }
+
+      const parsed = res as any;
+      if (!parsed?.success) {
+        toast.error(parsed?.message || "Tautan verifikasi tidak valid atau sudah digunakan.");
+        await fetchData();
+        setDecisionModalType(null);
+        return;
+      }
+
+      toast.success(parsed.message || "Konfirmasi berhasil disimpan!");
+      setDecisionResultMsg({
+        type: decisionModalType,
+        message: parsed.message,
+      });
+      setDecisionModalType(null);
+      setCancelReason("");
+      await fetchData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menghubungi server");
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background print:bg-transparent print:min-h-0">
@@ -429,6 +534,170 @@ export default function TrackPage() {
 
       <div className="max-w-2xl mx-auto p-4 space-y-4 print:hidden">
         {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Status akan diperbarui saat koneksi kembali.</div>}
+
+        {/* Customer Self-Approval Flow via Unique Verification Token */}
+        {decisionResultMsg ? (
+          <Card
+            className={
+              decisionResultMsg.type === "approved"
+                ? "border-emerald-500/50 bg-emerald-500/10"
+                : "border-rose-500/50 bg-rose-500/10"
+            }
+          >
+            <CardContent className="p-4 flex items-start gap-3">
+              {decisionResultMsg.type === "approved" ? (
+                <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+              ) : (
+                <XCircle className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-1 text-xs sm:text-sm">
+                <p className="font-bold text-foreground">
+                  {decisionResultMsg.type === "approved"
+                    ? "Persetujuan Diterima — Pengerjaan Dilanjutkan"
+                    : "Pembatalan Servis Dikonfirmasi"}
+                </p>
+                <p className="text-muted-foreground leading-relaxed">
+                  {decisionResultMsg.message}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : order.status === "Menunggu Persetujuan Pelanggan" ? (
+          !approvalToken ? (
+            <Card className="border-amber-500/40 bg-amber-500/5">
+              <CardContent className="p-4 flex items-start gap-3 text-xs sm:text-sm">
+                <Lock className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-foreground">
+                    Menunggu Konfirmasi Persetujuan Pelanggan
+                  </p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Untuk menyetujui atau membatalkan perbaikan secara mandiri, silakan klik{" "}
+                    <strong className="text-foreground">tautan verifikasi resmi</strong>{" "}
+                    yang dikirimkan oleh Admin / Finance melalui WhatsApp.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          ) : verifyingToken ? (
+            <Card className="border-border">
+              <CardContent className="p-5 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                <span>Memverifikasi token persetujuan...</span>
+              </CardContent>
+            </Card>
+          ) : tokenCheck?.valid ? (
+            <Card className="border-emerald-500/50 bg-emerald-500/5 shadow-md">
+              <CardHeader className="p-4 pb-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <CardTitle className="text-sm sm:text-base font-bold flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck className="h-5 w-5 shrink-0" />
+                    <span>Konfirmasi Persetujuan Perbaikan</span>
+                  </CardTitle>
+                  <Badge className="bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
+                    Tautan Resmi Terverifikasi
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="p-4 pt-2 space-y-3 text-xs">
+                <div className="p-3 rounded-lg bg-background/80 border border-border/70 space-y-2">
+                  <div>
+                    <span className="text-muted-foreground block">
+                      Info Kerusakan &amp; Tindakan Perbaikan:
+                    </span>
+                    <p className="font-semibold text-foreground mt-0.5">
+                      {tokenCheck.action_note || "Perbaikan unit sesuai hasil diagnosa teknisi"}
+                    </p>
+                  </div>
+                  {Array.isArray(tokenCheck.spareparts) &&
+                    tokenCheck.spareparts.length > 0 && (
+                      <div className="pt-1 border-t border-border/50">
+                        <span className="text-muted-foreground block mb-1">
+                          Rincian Sparepart / Komponen:
+                        </span>
+                        <ul className="space-y-0.5 pl-3 list-disc text-foreground">
+                          {tokenCheck.spareparts.map((sp: any, idx: number) => (
+                            <li key={idx}>
+                              {sp.product_name} ({sp.quantity || 1}x @ Rp{" "}
+                              {Number(sp.selling_price || 0).toLocaleString("id-ID")})
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  <div className="pt-2 border-t border-border flex items-center justify-between">
+                    <span className="text-muted-foreground font-medium">
+                      Estimasi Total Biaya:
+                    </span>
+                    <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+                      Rp {Number(tokenCheck.total_estimate || 0).toLocaleString("id-ID")}
+                    </span>
+                  </div>
+                  {tokenCheck.quotation_number && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Ref. Penawaran Resmi:{" "}
+                      <span className="font-mono font-semibold text-foreground">
+                        {tokenCheck.quotation_number}
+                      </span>
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Silakan pilih keputusan Anda di bawah ini. Keputusan yang telah dikirim akan langsung diproses oleh tim teknisi kami.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    onClick={() => setDecisionModalType("approved")}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 h-10"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>Setujui &amp; Lanjutkan</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCancelReason("");
+                      setDecisionModalType("cancelled");
+                    }}
+                    className="border-rose-500/40 text-rose-500 hover:bg-rose-500/10 hover:text-rose-400 font-semibold gap-1.5 h-10"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    <span>Batalkan Servis (Cancel)</span>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="border-rose-500/40 bg-rose-500/5">
+              <CardContent className="p-4 flex items-start gap-3 text-xs sm:text-sm">
+                <ShieldX className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-rose-500">
+                    Token Verifikasi Tidak Valid / Sudah Digunakan
+                  </p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    {tokenCheck?.message ||
+                      "Tautan verifikasi tidak valid atau tidak cocok dengan tiket ini. Hubungi Admin Zona Service untuk tautan terbaru."}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        ) : approvalToken && tokenCheck && !tokenCheck.valid ? (
+          <Card className="border-border bg-muted/30">
+            <CardContent className="p-3.5 flex items-start gap-2.5 text-xs">
+              <AlertTriangle className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+              <p className="text-muted-foreground">
+                {tokenCheck.message ||
+                  `Tautan persetujuan sudah tidak aktif (Status tiket: ${order.status}).`}
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
 
         {/* Kartu Status Masa Garansi (Transparan & Real-Time) */}
         {(() => {
@@ -935,6 +1204,85 @@ export default function TrackPage() {
           {lightboxUrl && (
             <img src={lightboxUrl} alt="Preview" className="w-full max-h-[80vh] object-contain rounded-lg" />
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Customer Self-Approval Confirmation Dialog */}
+      <Dialog
+        open={!!decisionModalType}
+        onOpenChange={(open) => {
+          if (!open && !submittingDecision) setDecisionModalType(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle
+              className={`flex items-center gap-2 ${
+                decisionModalType === "approved" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500"
+              }`}
+            >
+              {decisionModalType === "approved" ? (
+                <>
+                  <CheckCircle2 className="h-5 w-5" />
+                  <span>Konfirmasi Persetujuan Perbaikan</span>
+                </>
+              ) : (
+                <>
+                  <XCircle className="h-5 w-5" />
+                  <span>Konfirmasi Pembatalan Servis</span>
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription className="text-xs pt-1">
+              {decisionModalType === "approved"
+                ? `Dengan menekan konfirmasi, Anda menyetujui estimasi biaya sebesar Rp ${Number(
+                    tokenCheck?.total_estimate || 0
+                  ).toLocaleString("id-ID")} dan teknisi akan segera melanjutkan perbaikan unit.`
+                : "Dengan membatalkan servis, unit tidak akan dikerjakan dan Anda dapat mengambil unit kembali di toko (Free Diagnostic)."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {decisionModalType === "cancelled" && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground block">
+                Alasan Pembatalan (Opsional)
+              </label>
+              <Textarea
+                rows={2}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Contoh: Biaya melebihi budget / ingin dipertimbangkan dulu..."
+                className="text-xs"
+              />
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submittingDecision}
+              onClick={() => setDecisionModalType(null)}
+            >
+              Kembali
+            </Button>
+            <Button
+              type="button"
+              disabled={submittingDecision}
+              onClick={handleSubmitCustomerDecision}
+              className={
+                decisionModalType === "approved"
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  : "bg-rose-600 hover:bg-rose-700 text-white"
+              }
+            >
+              {submittingDecision
+                ? "Memproses..."
+                : decisionModalType === "approved"
+                  ? "Ya, Setujui & Lanjutkan"
+                  : "Ya, Batalkan Servis"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
