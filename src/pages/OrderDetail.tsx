@@ -289,6 +289,9 @@ export default function OrderDetailPage() {
   const [addingPartLoading, setAddingPartLoading] = useState(false);
   const [techActionNote, setTechActionNote] = useState<string>("");
   const [techLaborCost, setTechLaborCost] = useState<number>(0);
+  const [isPureService, setIsPureService] = useState<boolean>(false);
+  const [estimateHighlight, setEstimateHighlight] = useState<boolean>(false);
+  const estimateCardRef = useRef<HTMLDivElement>(null);
   const [savingActionLoading, setSavingActionLoading] = useState(false);
 
   const handleOpenAddPart = async () => {
@@ -324,11 +327,13 @@ export default function OrderDetailPage() {
     try {
       const updated = await financeService.addSparepartToTicket(order, prod, partQty, user?.id);
       setTicketSpareparts(updated);
+      setIsPureService(false);
       setOrder((prev: any) => ({
         ...prev,
         unit_checks: {
           ...(prev?.unit_checks || {}),
           _used_spareparts: updated,
+          _is_pure_service: false,
         },
       }));
       toast.success(`Sparepart "${prod.name}" berhasil ditambahkan & stok dipotong (-${partQty})`);
@@ -362,22 +367,38 @@ export default function OrderDetailPage() {
     if (!order) return;
     setSavingActionLoading(true);
     try {
-      await financeService.saveTicketServiceAction(order, techActionNote, techLaborCost);
+      const updatedChecks = await financeService.saveTicketServiceAction(
+        order,
+        techActionNote,
+        techLaborCost,
+        isPureService
+      );
       setOrder((prev: any) => ({
         ...prev,
-        unit_checks: {
-          ...(prev?.unit_checks || {}),
-          _technician_action_note: techActionNote,
-          _service_labor_cost: techLaborCost,
-        },
+        unit_checks: updatedChecks,
         estimated_cost: techLaborCost,
       }));
-      toast.success("Keterangan tindakan & estimasi jasa berhasil disimpan");
+      toast.success("Keterangan tindakan, mode sparepart & estimasi jasa berhasil disimpan");
     } catch (err: any) {
       toast.error(err.message || "Gagal menyimpan keterangan tindakan");
     } finally {
       setSavingActionLoading(false);
     }
+  };
+
+  const validateEstimateForApproval = (): boolean => {
+    const hasValidLabor = Number(techLaborCost) > 0;
+    const hasPartsOrPure = ticketSpareparts.length > 0 || isPureService;
+    if (!hasValidLabor || !hasPartsOrPure) {
+      toast.error(
+        "Gagal mengubah status: Harap isi estimasi biaya jasa dan rincian sparepart (atau centang Jasa Murni) terlebih dahulu sebelum meminta persetujuan pelanggan."
+      );
+      setEstimateHighlight(true);
+      window.setTimeout(() => setEstimateHighlight(false), 3500);
+      estimateCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return false;
+    }
+    return true;
   };
 
   // Linked warranty tickets (Integrasi Garansi Toko)
@@ -537,6 +558,7 @@ export default function OrderDetailPage() {
         setTicketSpareparts(financeService.getTicketSpareparts(orderRes.data));
         setTechActionNote(checks._technician_action_note || orderRes.data.notes || "");
         setTechLaborCost(checks._service_labor_cost || orderRes.data.estimated_cost || 0);
+        setIsPureService(Boolean(checks._is_pure_service));
 
         const identityIds = [orderRes.data.created_by, orderRes.data.assigned_technician].filter(Boolean);
         const { profileMap: orderProfileMap, roleMap: orderRoleMap } = await fetchStaffIdentities(identityIds);
@@ -1062,6 +1084,9 @@ export default function OrderDetailPage() {
       }
       return;
     }
+    if (ns === "Menunggu Persetujuan Pelanggan") {
+      if (!validateEstimateForApproval()) return;
+    }
     if (order.status === "Diagnosa" && ns === "Menunggu Persetujuan Pelanggan") {
       setPublicNote("");
       setInternalDiagNote("");
@@ -1075,11 +1100,22 @@ export default function OrderDetailPage() {
 
   // Open confirmation modal for "Menunggu Persetujuan Pelanggan" status
   const openConfirmationModal = () => {
-    // Get latest diagnosis data from updates
     const diagUpdate = [...updates].reverse().find((u) => u.status === "Menunggu Persetujuan Pelanggan" && u.description);
-    setConfirmDiagnosisData(diagUpdate?.description || "Tidak ada data diagnosa");
-    setConfirmSpareParts("");
-    setConfirmEstCost(0);
+    setConfirmDiagnosisData(diagUpdate?.description || techActionNote || "Tidak ada data diagnosa");
+    if (ticketSpareparts.length > 0) {
+      setConfirmSpareParts(
+        ticketSpareparts.map((p) => `${p.product_name} (x${p.quantity})`).join(", ")
+      );
+    } else if (isPureService) {
+      setConfirmSpareParts("Jasa Murni (Tanpa Sparepart)");
+    } else {
+      setConfirmSpareParts("");
+    }
+    const partsTotal = ticketSpareparts.reduce(
+      (sum, p) => sum + p.selling_price * p.quantity,
+      0
+    );
+    setConfirmEstCost(partsTotal + (Number(techLaborCost) || 0));
     setConfirmDuration("");
     setConfirmationOpen(true);
   };
@@ -1192,6 +1228,22 @@ export default function OrderDetailPage() {
       return;
     }
 
+    if (ownerRollbackTarget === "Menunggu Persetujuan Pelanggan") {
+      if (!validateEstimateForApproval()) return;
+      try {
+        const syncedChecks = await financeService.saveTicketServiceAction(
+          order,
+          techActionNote,
+          techLaborCost,
+          isPureService
+        );
+        order.unit_checks = syncedChecks;
+      } catch (err: any) {
+        toast.error(err.message || "Gagal menyimpan estimasi jasa ke tiket");
+        return;
+      }
+    }
+
     const targetIndex = activeStatusFlow.indexOf(ownerRollbackTarget);
     const isForward = targetIndex > currentIndex;
 
@@ -1285,6 +1337,10 @@ export default function OrderDetailPage() {
       }
     }
 
+    if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
+      if (!validateEstimateForApproval()) return;
+    }
+
     if (isDiagnosaToKonfirmasi) {
       if (!publicNote.trim()) {
         toast.error("Keterangan publik wajib diisi!");
@@ -1292,6 +1348,20 @@ export default function OrderDetailPage() {
       }
       if (!internalDiagNote.trim()) {
         toast.error("Keterangan internal wajib diisi!");
+        return;
+      }
+
+      // Sinkronkan estimasi jasa & flag jasa murni ke database sebelum ubah status
+      try {
+        const syncedChecks = await financeService.saveTicketServiceAction(
+          order,
+          techActionNote,
+          techLaborCost,
+          isPureService
+        );
+        order.unit_checks = syncedChecks;
+      } catch (err: any) {
+        toast.error(err.message || "Gagal menyimpan estimasi biaya jasa");
         return;
       }
 
@@ -1394,6 +1464,20 @@ export default function OrderDetailPage() {
     if (!statusNote.trim()) {
       toast.error("Keterangan wajib diisi!");
       return;
+    }
+
+    if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
+      try {
+        await financeService.saveTicketServiceAction(
+          order,
+          techActionNote,
+          techLaborCost,
+          isPureService
+        );
+      } catch (err: any) {
+        toast.error(err.message || "Gagal menyimpan estimasi biaya jasa");
+        return;
+      }
     }
 
     const { error: updateError } = await supabase
@@ -2411,19 +2495,39 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
-        {/* Pemakaian Sparepart & Estimasi Jasa (Opsional - Dashboard Teknisi & Admin) */}
-        <Card className="border-border/80 shadow-sm print:hidden">
+        {/* Pemakaian Sparepart & Estimasi Jasa */}
+        <Card
+          ref={estimateCardRef}
+          className={`shadow-sm print:hidden transition-all ${
+            estimateHighlight
+              ? "border-destructive ring-2 ring-destructive/60"
+              : order.status === "Diagnosa" || order.status === "Menunggu Persetujuan Pelanggan"
+                ? "border-amber-500/50"
+                : "border-border/80"
+          }`}
+        >
           <CardHeader className="pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base flex items-center gap-2">
+              <CardTitle className="text-base flex items-center gap-2 flex-wrap">
                 <Wrench className="h-4 w-4 text-emerald-500" />
                 <span>Pemakaian Sparepart & Estimasi Jasa</span>
-                <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
-                  Opsional
-                </Badge>
+                {order.status === "Diagnosa" || order.status === "Menunggu Persetujuan Pelanggan" ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/10 text-amber-500"
+                  >
+                    Wajib diisi sebelum "Menunggu Persetujuan Pelanggan"
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                    Wajib saat Menunggu Persetujuan
+                  </Badge>
+                )}
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Catat komponen/sparepart yang diganti pada unit ini. Jika servis berupa jasa murni (reball, cleaning, jumper, flash BIOS), bagian ini boleh dilewati.
+                {order.status === "Diagnosa"
+                  ? "Wajib menentukan sparepart (atau centang Jasa Murni) dan nominal Estimasi Biaya Jasa (> Rp 0) sebelum melanjutkan ke status Menunggu Persetujuan Pelanggan."
+                  : "Catat komponen/sparepart yang diganti serta estimasi biaya jasa perbaikan unit ini."}
               </p>
             </div>
             {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
@@ -2441,8 +2545,26 @@ export default function OrderDetailPage() {
           <CardContent className="space-y-4 pt-1">
             {/* List of spareparts */}
             {ticketSpareparts.length === 0 ? (
-              <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
-                Belum ada sparepart yang digunakan (Servis Jasa Murni). Stok komponen inventaris aman tidak terpotong.
+              <div className="space-y-2.5">
+                <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
+                  Belum ada sparepart yang dipilih. Pilih sparepart di atas, atau centang opsi <strong>Jasa Murni</strong> di bawah bila tanpa penggantian komponen.
+                </div>
+                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
+                  <Checkbox
+                    checked={isPureService}
+                    disabled={!canUpdateStatus || order.status === "Close" || order.status === "Cancelled"}
+                    onCheckedChange={(v) => setIsPureService(Boolean(v))}
+                    className="mt-0.5"
+                  />
+                  <div className="text-xs space-y-0.5">
+                    <span className="font-semibold text-foreground block">
+                      Jasa Murni (Tanpa Sparepart)
+                    </span>
+                    <span className="text-[11px] text-muted-foreground block">
+                      Konfirmasi bahwa perbaikan hanya berupa jasa teknis (contoh: jumper mainboard, reball, cleaning, flashing) tanpa komponen tambahan.
+                    </span>
+                  </div>
+                </label>
               </div>
             ) : (
               <div className="space-y-2">
@@ -2491,7 +2613,7 @@ export default function OrderDetailPage() {
             {/* Tindakan Perbaikan & Estimasi Jasa */}
             <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2.5">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold">Keterangan Tindakan Perbaikan (Opsional)</Label>
+                <Label className="text-xs font-semibold">Keterangan Tindakan Perbaikan</Label>
                 <Textarea
                   placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau ganti thermal paste"
                   value={techActionNote}
@@ -2502,22 +2624,34 @@ export default function OrderDetailPage() {
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs font-semibold whitespace-nowrap">Estimasi Jasa (Rp):</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={techLaborCost || ""}
-                    onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
-                    disabled={!canUpdateStatus || order.status === "Close"}
-                    placeholder="0"
-                    className="h-8 text-xs w-36 font-bold"
-                  />
-                  {techLaborCost > 0 && (
-                    <span className="text-xs text-muted-foreground font-mono">
-                      = Rp {techLaborCost.toLocaleString("id-ID")}
-                    </span>
-                  )}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Label className="text-xs font-semibold whitespace-nowrap">
+                      Estimasi Biaya Jasa (Rp){" "}
+                      <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={techLaborCost || ""}
+                      onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
+                      disabled={!canUpdateStatus || order.status === "Close"}
+                      placeholder="Wajib > 0 sebelum persetujuan"
+                      className={`h-8 text-xs w-44 font-bold ${
+                        estimateHighlight && Number(techLaborCost) <= 0
+                          ? "border-destructive ring-1 ring-destructive"
+                          : ""
+                      }`}
+                    />
+                    {techLaborCost > 0 && (
+                      <span className="text-xs text-muted-foreground font-mono">
+                        = Rp {techLaborCost.toLocaleString("id-ID")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Wajib diisi (nominal &gt; Rp 0) sebelum mengubah status menjadi <strong>Menunggu Persetujuan Pelanggan</strong>.
+                  </p>
                 </div>
 
                 {canUpdateStatus && order.status !== "Close" && (
@@ -2789,6 +2923,9 @@ export default function OrderDetailPage() {
               <Select
                 value=""
                 onValueChange={(target) => {
+                  if (target === "Menunggu Persetujuan Pelanggan") {
+                    if (!validateEstimateForApproval()) return;
+                  }
                   setOwnerRollbackTarget(target);
                   setOwnerRollbackNote("");
                   setReassignTechId(order.assigned_technician || "");
@@ -2920,6 +3057,29 @@ export default function OrderDetailPage() {
             <DialogDescription>Masukkan keterangan untuk perubahan status.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {pendingStatus === "Menunggu Persetujuan Pelanggan" && (
+              <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-1">
+                <p className="font-semibold text-emerald-500">
+                  ✓ Rincian Estimasi Biaya Siap Dikirim ke Finance & Pelanggan
+                </p>
+                <p className="text-muted-foreground">
+                  • Sparepart:{" "}
+                  <strong className="text-foreground">
+                    {ticketSpareparts.length > 0
+                      ? `${ticketSpareparts.length} komponen (Rp ${ticketSpareparts
+                          .reduce((s, p) => s + p.selling_price * p.quantity, 0)
+                          .toLocaleString("id-ID")})`
+                      : "Jasa Murni (Tanpa Sparepart)"}
+                  </strong>
+                </p>
+                <p className="text-muted-foreground">
+                  • Estimasi Biaya Jasa:{" "}
+                  <strong className="text-foreground">
+                    Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
+                  </strong>
+                </p>
+              </div>
+            )}
             {isDiagnosaToKonfirmasi ? (
               <>
                 <div className="space-y-2">

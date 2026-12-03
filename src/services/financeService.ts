@@ -1180,26 +1180,32 @@ export const financeService = {
   async saveTicketServiceAction(
     order: { id: string; unit_checks?: any },
     actionNote: string,
-    laborCost: number
-  ): Promise<void> {
+    laborCost: number,
+    isPureService?: boolean
+  ): Promise<Record<string, any>> {
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const updatedChecks = {
       ...currentChecks,
       _technician_action_note: actionNote.trim(),
       _service_labor_cost: laborCost >= 0 ? laborCost : 0,
+      ...(typeof isPureService === "boolean"
+        ? { _is_pure_service: isPureService }
+        : {}),
     };
 
-    try {
-      await supabase
-        .from("service_orders")
-        .update({
-          unit_checks: updatedChecks as any,
-          estimated_cost: laborCost >= 0 ? laborCost : 0,
-        })
-        .eq("id", order.id);
-    } catch (err) {
-      console.warn("Failed to save service action note on ticket:", err);
+    const { error } = await supabase
+      .from("service_orders")
+      .update({
+        unit_checks: updatedChecks as any,
+        estimated_cost: laborCost >= 0 ? laborCost : 0,
+      })
+      .eq("id", order.id);
+
+    if (error) {
+      throw new Error(error.message || "Gagal menyimpan estimasi jasa ke database");
     }
+
+    return updatedChecks;
   },
 
   async restoreCancelledTicketSpareparts(order: any): Promise<void> {

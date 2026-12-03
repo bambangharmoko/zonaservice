@@ -1757,6 +1757,30 @@ export function QuotationFormWorkspace({
                             {order.damage_description &&
                               ` • ${order.damage_description}`}
                           </p>
+                          {(() => {
+                            const c = (order.unit_checks || {}) as Record<string, any>;
+                            const usedParts = (c._used_spareparts || []) as TicketSparepart[];
+                            const estLabor = Number(c._service_labor_cost ?? order.estimated_cost ?? 0);
+                            if (usedParts.length === 0 && estLabor <= 0 && !c._is_pure_service) {
+                              return null;
+                            }
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px]">
+                                <Badge variant="outline" className="text-[10px]">
+                                  {usedParts.length > 0
+                                    ? `${usedParts.length} Sparepart`
+                                    : c._is_pure_service
+                                      ? "Jasa Murni (Tanpa Sparepart)"
+                                      : "Tanpa Sparepart"}
+                                </Badge>
+                                {estLabor > 0 && (
+                                  <span className="font-semibold text-emerald-500">
+                                    Estimasi Jasa: {formatRupiah(estLabor)}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="shrink-0">
