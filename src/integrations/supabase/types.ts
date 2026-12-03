@@ -515,6 +515,7 @@ export type Database = {
         | "Diterima"
         | "Diagnosa"
         | "Menunggu Persetujuan Pelanggan"
+        | "Disetujui Pelanggan"
         | "Menunggu Sparepart"
         | "Perbaikan"
         | "Selesai"
@@ -653,6 +654,7 @@ export const Constants = {
         "Diterima",
         "Diagnosa",
         "Menunggu Persetujuan Pelanggan",
+        "Disetujui Pelanggan",
         "Menunggu Sparepart",
         "Perbaikan",
         "Selesai",

@@ -8,6 +8,7 @@ const STATUS_ORDER = [
   "Diterima",
   "Diagnosa",
   "Menunggu Persetujuan Pelanggan",
+  "Disetujui Pelanggan",
   "Menunggu Sparepart",
   "Perbaikan",
   "Selesai",

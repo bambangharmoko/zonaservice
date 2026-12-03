@@ -550,14 +550,33 @@ export default function TrackPage() {
               ) : (
                 <XCircle className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
               )}
-              <div className="space-y-1 text-xs sm:text-sm">
+              <div className="space-y-1.5 text-xs sm:text-sm">
+                {decisionResultMsg.type === "approved" && (
+                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white border-0 text-[11px] font-semibold">
+                    Persetujuan Diterima — Siap Dikaitkan ke Pengerjaan Teknisi
+                  </Badge>
+                )}
                 <p className="font-bold text-foreground">
                   {decisionResultMsg.type === "approved"
-                    ? "Persetujuan Diterima — Pengerjaan Dilanjutkan"
+                    ? "Persetujuan Diterima — Siap Dikaitkan ke Pengerjaan Teknisi"
                     : "Pembatalan Servis Dikonfirmasi"}
                 </p>
                 <p className="text-muted-foreground leading-relaxed">
                   {decisionResultMsg.message}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : order.status === "Disetujui Pelanggan" ? (
+          <Card className="border-emerald-500/50 bg-emerald-500/10">
+            <CardContent className="p-4 flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="space-y-1.5 text-xs sm:text-sm">
+                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white border-0 text-[11px] font-semibold">
+                  Persetujuan Diterima — Siap Dikaitkan ke Pengerjaan Teknisi
+                </Badge>
+                <p className="text-muted-foreground leading-relaxed">
+                  Estimasi biaya perbaikan unit Anda telah disetujui dan tiket siap dilanjutkan ke proses pengerjaan oleh teknisi kami.
                 </p>
               </div>
             </CardContent>
@@ -654,7 +673,7 @@ export default function TrackPage() {
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 h-10"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>Setujui &amp; Lanjutkan</span>
+                    <span>Setujui &amp; Lanjutkan Pengerjaan</span>
                   </Button>
                   <Button
                     type="button"

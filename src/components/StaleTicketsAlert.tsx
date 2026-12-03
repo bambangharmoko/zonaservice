@@ -44,7 +44,7 @@ export function StaleTicketsAlert() {
     }
 
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const activeStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
+    const activeStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
 
     const { data: orders } = await supabase
       .from("service_orders")

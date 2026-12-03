@@ -199,7 +199,7 @@ export default function IndexPage() {
   // ─── Categories for Tabs ─────────────────────────────────────────────────
   const belumDikerjakan = results.filter((o) => ["Diterima"].includes(o.status));
   const sedangDikerjakan = results.filter((o) =>
-    ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status)
+    ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status)
   );
   const selesaiPengerjaan = results.filter((o) => ["Selesai", "Siap diAmbil"].includes(o.status));
   const unitClose = results.filter((o) => ["Close", "Cancelled"].includes(o.status));
@@ -408,7 +408,6 @@ export default function IndexPage() {
                     <Wifi className="h-3.5 w-3.5 text-emerald-400" />
                     <span>Alur Pengerjaan Servis Real-Time</span>
                   </div>
-                  <span className="text-[11px] text-slate-500">Standar ISO 9001:2015 Service Quality</span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

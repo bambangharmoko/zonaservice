@@ -19,7 +19,7 @@ interface TechData {
   tickets: any[];
 }
 
-const ACTIVE_STATUSES = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
+const ACTIVE_STATUSES = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
 
 export default function TechnicianWorkload() {
   const [techData, setTechData] = useState<TechData[]>([]);

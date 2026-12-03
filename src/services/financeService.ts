@@ -2740,7 +2740,7 @@ export const financeService = {
       try {
         const author = options?.authorName || "Finance";
         if (newStatus === "approved") {
-          const nextStatus = options?.nextTicketStatus || "Perbaikan";
+          const nextStatus = options?.nextTicketStatus || "Disetujui Pelanggan";
 
           const { data: ticketData } = await supabase
             .from("service_orders")

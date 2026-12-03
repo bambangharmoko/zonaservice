@@ -53,6 +53,7 @@ export default function DashboardHome() {
   const { user, hasRole } = useAuth();
   const fetchRunRef = useRef(0);
   const hasLoadedRef = useRef(false);
+  const announcedApprovedIdsRef = useRef<Set<string>>(new Set());
   const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
 
   const fetchData = useCallback(async () => {
@@ -77,8 +78,8 @@ export default function DashboardHome() {
       const safeOrders = orders || [];
       const now = new Date();
       const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"];
-      const inProgressStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+      const inProgressStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
 
       setStats({
         total: safeOrders.length,
@@ -149,7 +150,7 @@ export default function DashboardHome() {
   const paginatedOrders = allOrders.slice((safePage - 1) * RECENT_PER_PAGE, safePage * RECENT_PER_PAGE);
   const staleTechOrders = allOrders
     .filter((o) => {
-      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
       return isTechnician && o.assigned_technician === user?.id && staleStatuses.includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
     })
     .sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
@@ -157,6 +158,29 @@ export default function DashboardHome() {
   const newAssignedOrders = allOrders.filter(
     (o) => isTechnician && o.assigned_technician === user?.id && o.status === "Diterima"
   );
+
+  const approvedReadyOrders = allOrders.filter(
+    (o) => isTechnician && o.assigned_technician === user?.id && o.status === "Disetujui Pelanggan"
+  );
+
+  useEffect(() => {
+    if (!isTechnician || approvedReadyOrders.length === 0) return;
+    const unannounced = approvedReadyOrders.filter((o) => !announcedApprovedIdsRef.current.has(o.id));
+    if (unannounced.length === 0) return;
+    unannounced.forEach((o) => announcedApprovedIdsRef.current.add(o.id));
+    const first = unannounced[0];
+    toast.success(
+      unannounced.length === 1
+        ? `Tiket ${first.ticket_number} (${first.customer_name}) telah Disetujui Pelanggan! Siap dikerjakan.`
+        : `${unannounced.length} tiket Anda telah Disetujui Pelanggan dan siap dikerjakan!`,
+      {
+        action: {
+          label: "Buka Tiket",
+          onClick: () => navigate(`/dashboard/orders/${first.ticket_number}`),
+        },
+      }
+    );
+  }, [isTechnician, approvedReadyOrders, navigate]);
 
   const saveDelayReason = async (orderId: string) => {
     const reason = delayReasons[orderId]?.trim();
@@ -281,6 +305,48 @@ export default function DashboardHome() {
             </Button>
           </div>
         </div>
+
+        {isTechnician && approvedReadyOrders.length > 0 && (
+          <Card className="border-emerald-500/50 bg-emerald-500/10 shadow-sm">
+            <CardContent className="flex flex-col gap-3 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-lg bg-emerald-600 text-white">
+                    <CheckCircle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm text-emerald-700 dark:text-emerald-300">
+                      🎉 {approvedReadyOrders.length} Tiket Baru Disetujui Pelanggan!
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Pelanggan telah menyetujui estimasi biaya/penawaran. Segera lanjutkan ke tahap Dalam Pengerjaan.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 gap-1.5"
+                  onClick={() => navigate(`/dashboard/orders/${approvedReadyOrders[0].ticket_number}`)}
+                >
+                  <Wrench className="h-3.5 w-3.5" /> Lanjutkan Pengerjaan
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {approvedReadyOrders.slice(0, 4).map((o) => (
+                  <Button
+                    key={o.id}
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs border-emerald-500/40 bg-background/80 hover:bg-emerald-500/10"
+                    onClick={() => navigate(`/dashboard/orders/${o.ticket_number}`)}
+                  >
+                    {o.ticket_number} · {o.customer_name}
+                  </Button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {isTechnician && newAssignedOrders.length > 0 && (
           <Card className="border-primary/40 bg-primary/5 shadow-sm">

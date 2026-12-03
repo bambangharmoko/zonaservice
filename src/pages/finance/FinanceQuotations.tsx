@@ -188,7 +188,7 @@ export function QuotationsManagementTab({
         {
           authorName: profile?.full_name || "Finance",
           userId: user?.id,
-          nextTicketStatus: "Perbaikan",
+          nextTicketStatus: "Disetujui Pelanggan",
         }
       );
 
@@ -199,7 +199,7 @@ export function QuotationsManagementTab({
       toast.success(
         isGoods
           ? `Penawaran Barang ${approveConfirmTarget.quotation_number} disetujui! Silakan proses transaksi di Transaksi & Penawaran Baru.`
-          : `Penawaran ${approveConfirmTarget.quotation_number} disetujui! Status tiket dilanjutkan ke Perbaikan.`
+          : `Penawaran ${approveConfirmTarget.quotation_number} disetujui! Status tiket otomatis menjadi "Disetujui Pelanggan".`
       );
       setApproveConfirmTarget(null);
       if (previewQuotation?.id === approveConfirmTarget.id) {
@@ -968,7 +968,7 @@ export function QuotationsManagementTab({
                 <p className="p-2.5 rounded bg-muted text-foreground">
                   ⚙️ <strong>Tindakan Otomatis Sistem:</strong> Status tiket servis{" "}
                   <strong>#{approveConfirmTarget?.ticket_number}</strong> akan otomatis
-                  dilanjutkan ke tahap <strong>"Perbaikan"</strong>.
+                  berubah menjadi <strong>"Disetujui Pelanggan"</strong> dan kunci status dibuka.
                 </p>
               ) : (
                 <p className="p-2.5 rounded bg-muted text-foreground">

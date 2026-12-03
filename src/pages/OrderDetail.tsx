@@ -78,6 +78,7 @@ const STATUS_FLOW = [
   "Diterima",
   "Diagnosa",
   "Menunggu Persetujuan Pelanggan",
+  "Disetujui Pelanggan",
   "Menunggu Sparepart",
   "Perbaikan",
   "Selesai",
@@ -302,6 +303,8 @@ export default function OrderDetailPage() {
   } | null>(null);
   const [accAnnouncementOpen, setAccAnnouncementOpen] = useState(false);
   const [accAnnouncementQuoteNo, setAccAnnouncementQuoteNo] = useState<string>("");
+  const accToastShownRef = useRef<string | null>(null);
+  const [techQuickStatusValue, setTechQuickStatusValue] = useState<string>("");
   const [statusActionsHighlight, setStatusActionsHighlight] = useState(false);
   const statusActionsRef = useRef<HTMLDivElement>(null);
   const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
@@ -585,7 +588,7 @@ export default function OrderDetailPage() {
         setTechLaborCost(checks._service_labor_cost || orderRes.data.estimated_cost || 0);
         setIsPureService(Boolean(checks._is_pure_service));
 
-        // One-time ACC Announcement Popup trigger
+        // One-time ACC Announcement Popup + Toast trigger
         const shouldShowAccPopup = Boolean(
           (orderRes.data as any).show_acc_popup || checks._show_acc_popup
         );
@@ -596,9 +599,15 @@ export default function OrderDetailPage() {
             checks._acc_popup_quotation_number ||
             approvedItem?.quotation_number ||
             checks._latest_quotation?.quotation_number ||
-            "ZS/OFF-SVC";
+            "";
           setAccAnnouncementQuoteNo(accQuoteNo);
           setAccAnnouncementOpen(true);
+          if (accToastShownRef.current !== orderRes.data.id) {
+            accToastShownRef.current = orderRes.data.id;
+            toast.success(
+              `Tiket #${orderRes.data.ticket_number} telah Disetujui Pelanggan! Silakan lanjutkan ke tahap pengerjaan fisik.`
+            );
+          }
         }
 
         const identityIds = [orderRes.data.created_by, orderRes.data.assigned_technician].filter(Boolean);
@@ -967,7 +976,7 @@ export default function OrderDetailPage() {
 
   const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
   const isMyTicket = isTechnician && order.assigned_technician === user?.id;
-  const staleTechnicianStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+  const staleTechnicianStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
   const isOrderLate =
     staleTechnicianStatuses.includes(order.status) && Date.now() - new Date(order.updated_at).getTime() > 24 * 60 * 60 * 1000;
   const isStaleTechnicianTicket = isMyTicket && isOrderLate;
@@ -997,7 +1006,8 @@ export default function OrderDetailPage() {
       return [];
     }
     if (order.status === "Diagnosa") return ["Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"];
-    if (order.status === "Menunggu Persetujuan Pelanggan") return ["Menunggu Sparepart", "Perbaikan"];
+    if (order.status === "Menunggu Persetujuan Pelanggan") return ["Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+    if (order.status === "Disetujui Pelanggan") return ["Perbaikan", "Menunggu Sparepart", "Siap diAmbil"];
     if (currentIndex >= 0 && currentIndex < STATUS_FLOW.length - 1) {
       const next = STATUS_FLOW[currentIndex + 1];
       // Skip "Cancelled" — bukan langkah maju dalam alur normal
@@ -1116,7 +1126,7 @@ export default function OrderDetailPage() {
       }
     }
 
-    if (order.status === "Perbaikan" && ns === "Selesai") {
+    if (ns === "Selesai") {
       const initialChecks: Record<string, boolean> = {};
       QC_COMPONENTS.forEach((c) => {
         if (order.unit_checks && `qc_${c}` in order.unit_checks) {
@@ -3148,6 +3158,25 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
+        {/* Customer Approved Announcement Card ("Disetujui Pelanggan") */}
+        {order.status === "Disetujui Pelanggan" && (
+          <Card className="border-emerald-500/50 bg-emerald-500/10 print:hidden">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-emerald-700 dark:text-emerald-300">
+                    Persetujuan Diterima — Siap Dikaitkan ke Pengerjaan Teknisi
+                  </p>
+                  <p className="text-muted-foreground text-xs mt-0.5">
+                    Pelanggan telah menyetujui estimasi biaya/penawaran. Teknisi dapat langsung memindahkan status ke <strong>Dalam Pengerjaan (Perbaikan)</strong> hingga <strong>Siap diAmbil</strong>.
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Status Actions */}
         {order.status !== "Close" && order.status !== "Cancelled" && canUpdateStatus && (
           <Card
@@ -3215,7 +3244,12 @@ export default function OrderDetailPage() {
                     if (ns === "Menunggu Sparepart") label = "→ Menunggu Sparepart";
                     if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
                   } else if (order.status === "Menunggu Persetujuan Pelanggan") {
+                    if (ns === "Disetujui Pelanggan") label = "→ Disetujui Pelanggan";
                     if (ns === "Perbaikan") label = "→ Langsung Perbaikan";
+                  } else if (order.status === "Disetujui Pelanggan") {
+                    if (ns === "Perbaikan") label = "→ Dalam Pengerjaan (Perbaikan)";
+                    if (ns === "Menunggu Sparepart") label = "→ Menunggu Sparepart";
+                    if (ns === "Siap diAmbil") label = "→ Siap diAmbil";
                   }
                   return (
                     <Button
@@ -3228,6 +3262,38 @@ export default function OrderDetailPage() {
                     </Button>
                   );
                 })}
+              {/* Technician / Admin sequential status dropdown after approval or during active repair */}
+              {!isOwner &&
+                ["Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(order.status) && (
+                <div className="w-full sm:w-64">
+                  <Select
+                    value={techQuickStatusValue}
+                    disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
+                    onValueChange={(target) => {
+                      setTechQuickStatusValue("");
+                      handleNextStatus(target);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 border-emerald-500/40 bg-background">
+                      <SelectValue placeholder="Pilih status pengerjaan..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[
+                        { value: "Perbaikan", label: "Dalam Pengerjaan (Perbaikan)" },
+                        { value: "Menunggu Sparepart", label: "Menunggu Sparepart" },
+                        { value: "Selesai", label: "Selesai (Quality Control)" },
+                        { value: "Siap diAmbil", label: "Siap diAmbil" },
+                      ]
+                        .filter((opt) => opt.value !== order.status && !isTechStatusBlocked(opt.value))
+                        .map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            → {opt.label}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               {shouldLockStatusForDelayReason && (
                 <p className="w-full text-xs text-destructive">Update status terkunci sampai alasan terlambat disimpan.</p>
               )}
@@ -4641,19 +4707,29 @@ export default function OrderDetailPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-500">
               <PartyPopper className="h-5 w-5 shrink-0" />
-              <span>🎉 Penawaran Telah Disetujui Pelanggan!</span>
+              <span>🎉 Status Berubah ke "Disetujui Pelanggan"!</span>
             </DialogTitle>
             <DialogDescription asChild>
               <div className="space-y-3 pt-2 text-xs sm:text-sm text-foreground">
                 <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-foreground leading-relaxed">
-                  Pelanggan telah menyetujui Penawaran Resmi (
-                  <span className="font-mono font-bold text-primary">
-                    {accAnnouncementQuoteNo || "ZS/OFF-SVC"}
-                  </span>
-                  ). Pengerjaan unit sudah dapat dilanjutkan. Silakan perbarui status tiket ke tahap pengerjaan berikutnya.
+                  {accAnnouncementQuoteNo ? (
+                    <>
+                      Pelanggan telah menyetujui Penawaran Resmi (
+                      <span className="font-mono font-bold text-primary">
+                        {accAnnouncementQuoteNo}
+                      </span>
+                      ). Status tiket otomatis diperbarui menjadi{" "}
+                      <strong>Disetujui Pelanggan</strong> dan siap dilanjutkan ke pengerjaan fisik.
+                    </>
+                  ) : (
+                    <>
+                      Pelanggan telah menyetujui estimasi perbaikan melalui tautan resmi. Status tiket kini{" "}
+                      <strong>Disetujui Pelanggan</strong> dan siap dilanjutkan ke pengerjaan fisik.
+                    </>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Kunci mutlak status tiket telah dibuka kembali dan Anda bebas memperbarui progres pengerjaan unit.
+                  Kunci status tiket telah dilepas. Anda dapat memilih status <strong>Dalam Pengerjaan (Perbaikan)</strong> hingga <strong>Siap diAmbil</strong>.
                 </p>
               </div>
             </DialogDescription>
@@ -4672,7 +4748,7 @@ export default function OrderDetailPage() {
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 font-semibold"
             >
               <CheckCircle className="h-4 w-4" />
-              <span>Pilih Status Pengerjaan</span>
+              <span>Lanjutkan Pengerjaan</span>
             </Button>
           </DialogFooter>
         </DialogContent>
