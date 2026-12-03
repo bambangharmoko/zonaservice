@@ -52,6 +52,9 @@ WHERE status = 'Menunggu Persetujuan Pelanggan'
   AND (approval_token IS NULL OR btrim(approval_token) = '');
 
 -- 3. Strip any private _approval_token key from public tracking read RPC
+-- Drop first in case the live function signature has additional warranty columns or service_status enum type
+DROP FUNCTION IF EXISTS public.get_public_order_by_ticket(text);
+
 CREATE OR REPLACE FUNCTION public.get_public_order_by_ticket(_ticket text)
 RETURNS TABLE (
   id uuid,
@@ -62,12 +65,16 @@ RETURNS TABLE (
   device_model text,
   service_type text,
   unit_condition text,
-  status text,
+  status public.service_status,
   notes text,
   unit_checks jsonb,
   created_at timestamptz,
   invoice_items jsonb,
-  final_cost numeric
+  final_cost numeric,
+  warranty_duration integer,
+  warranty_unit text,
+  warranty_expiry timestamptz,
+  warranty_notes text
 )
 LANGUAGE sql
 STABLE
@@ -87,7 +94,11 @@ AS $$
          (COALESCE(so.unit_checks, '{}'::jsonb) - '_approval_token') AS unit_checks,
          so.created_at,
          so.invoice_items,
-         so.final_cost
+         so.final_cost,
+         so.warranty_duration,
+         so.warranty_unit,
+         so.warranty_expiry,
+         so.warranty_notes
   FROM public.service_orders so
   WHERE so.ticket_number = upper(trim(_ticket))
     AND so.deleted_at IS NULL
