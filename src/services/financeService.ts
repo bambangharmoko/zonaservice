@@ -61,6 +61,7 @@ export interface FinanceInvoice {
   device_info?: string | null;
   date: string;
   customer_name: string;
+  customer_company?: string | null;
   customer_phone?: string | null;
   warranty_duration?: number | null;
   warranty_start_date?: string | null;
@@ -204,6 +205,114 @@ function formatDateDDMMYYYY(date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const year = date.getFullYear();
   return `${day}${month}${year}`;
+}
+
+export type InvoicePaymentFilter = "all" | "cash" | "transfer" | "qris";
+export type InvoiceTransactionTypeFilter = "all" | "service" | "retail";
+
+export interface InvoiceQueryFilters {
+  search_customer_name?: string;
+  search_query?: string;
+  payment_method?: InvoicePaymentFilter;
+  transaction_type?: InvoiceTransactionTypeFilter;
+  status?: "all" | "paid" | "void";
+  start_date?: string;
+  end_date?: string;
+}
+
+export function getInvoiceTicketNumber(
+  inv: Pick<FinanceInvoice, "ticket_number" | "notes">
+): string | null {
+  if (inv.ticket_number && inv.ticket_number.trim()) {
+    return inv.ticket_number.trim();
+  }
+  const match = (inv.notes || "").match(/Tiket Servis\s+#([A-Za-z0-9-]+)/i);
+  return match?.[1] || null;
+}
+
+export function getInvoiceTransactionType(
+  inv: Pick<FinanceInvoice, "ticket_id" | "ticket_number" | "device_info" | "notes" | "items">
+): "service" | "retail" {
+  const ticketRef = getInvoiceTicketNumber(inv);
+  if (inv.ticket_id || ticketRef || inv.device_info) return "service";
+  if (
+    (inv.items || []).some(
+      (it) =>
+        it.is_from_ticket ||
+        /^Jasa\s+(Perbaikan|Servis)/i.test(it.product_name || "")
+    )
+  ) {
+    return "service";
+  }
+  return "retail";
+}
+
+export function normalizePaymentMethodFilter(
+  method?: string | null
+): InvoicePaymentFilter {
+  const m = (method || "").toLowerCase().trim();
+  if (m === "tunai" || m === "cash") return "cash";
+  if (m.includes("transfer")) return "transfer";
+  if (m === "qris") return "qris";
+  return "all";
+}
+
+export function filterInvoicesByParams(
+  list: FinanceInvoice[],
+  params: InvoiceQueryFilters
+): FinanceInvoice[] {
+  const custQ = (params.search_customer_name || "").trim().toLowerCase();
+  const globalQ = (params.search_query || "").trim().toLowerCase();
+  const paymentFilter = params.payment_method || "all";
+  const txFilter = params.transaction_type || "all";
+  const statusFilter = params.status || "all";
+  const startDate = params.start_date || "";
+  const endDate = params.end_date || "";
+
+  return list.filter((inv) => {
+    const ticketRef = getInvoiceTicketNumber(inv);
+    const txType = getInvoiceTransactionType(inv);
+    const normPayment = normalizePaymentMethodFilter(inv.payment_method);
+
+    const matchCustomer =
+      !custQ ||
+      inv.customer_name.toLowerCase().includes(custQ) ||
+      (inv.customer_company || "").toLowerCase().includes(custQ) ||
+      (inv.customer_phone || "").toLowerCase().includes(custQ);
+
+    const matchGlobal =
+      !globalQ ||
+      inv.invoice_number.toLowerCase().includes(globalQ) ||
+      inv.customer_name.toLowerCase().includes(globalQ) ||
+      (inv.customer_company || "").toLowerCase().includes(globalQ) ||
+      (inv.customer_phone || "").toLowerCase().includes(globalQ) ||
+      (ticketRef || "").toLowerCase().includes(globalQ) ||
+      (inv.device_info || "").toLowerCase().includes(globalQ) ||
+      (inv.items || []).some((it) =>
+        it.product_name.toLowerCase().includes(globalQ)
+      );
+
+    const matchPayment =
+      paymentFilter === "all" || normPayment === paymentFilter;
+
+    const matchTxType = txFilter === "all" || txType === txFilter;
+
+    const matchStatus = statusFilter === "all" || inv.status === statusFilter;
+
+    const dateStr = (inv.date || inv.created_at || "").slice(0, 10);
+    const matchStart = !startDate || (dateStr && dateStr >= startDate);
+    const matchEnd = !endDate || (dateStr && dateStr <= endDate);
+
+    return (
+      matchCustomer &&
+      matchGlobal &&
+      matchPayment &&
+      matchTxType &&
+      matchStatus &&
+      matchStart &&
+      matchEnd
+    );
+  });
 }
 
 export function formatRoleLabel(role?: string | null): string {
@@ -596,8 +705,24 @@ export const financeService = {
         const mapped = (invoices as unknown as FinanceInvoice[]).map((inv) => {
           const cached = localById.get(inv.id);
           const actor = inv.created_by ? actorMap[inv.created_by] : undefined;
+          const resolvedTicketNo =
+            inv.ticket_number ||
+            cached?.ticket_number ||
+            getInvoiceTicketNumber(inv);
           return {
             ...inv,
+            ticket_id: inv.ticket_id || cached?.ticket_id || null,
+            ticket_number: resolvedTicketNo,
+            device_info: inv.device_info || cached?.device_info || null,
+            customer_company:
+              inv.customer_company || cached?.customer_company || null,
+            warranty_duration:
+              inv.warranty_duration ?? cached?.warranty_duration ?? null,
+            warranty_start_date:
+              inv.warranty_start_date || cached?.warranty_start_date || null,
+            warranty_end_date:
+              inv.warranty_end_date || cached?.warranty_end_date || null,
+            warranty_notes: inv.warranty_notes || cached?.warranty_notes || null,
             author_name:
               inv.author_name ||
               actor?.username ||
@@ -614,6 +739,13 @@ export const financeService = {
     } catch {
       return getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
     }
+  },
+
+  async queryInvoices(
+    params: InvoiceQueryFilters = {}
+  ): Promise<FinanceInvoice[]> {
+    const all = await this.getInvoices();
+    return filterInvoicesByParams(all, params);
   },
 
   async generateInvoiceNumber(): Promise<string> {
@@ -642,6 +774,7 @@ export const financeService = {
 
   async createInvoice(payload: {
     customer_name: string;
+    customer_company?: string | null;
     customer_phone?: string;
     ticket_id?: string | null;
     ticket_number?: string | null;
@@ -702,6 +835,7 @@ export const financeService = {
       warranty_notes: payload.warranty_notes || null,
       date: now.toISOString(),
       customer_name: payload.customer_name?.trim() || "Umum",
+      customer_company: payload.customer_company?.trim() || null,
       customer_phone: payload.customer_phone?.trim() || null,
       subtotal,
       discount_type: payload.discount_type,

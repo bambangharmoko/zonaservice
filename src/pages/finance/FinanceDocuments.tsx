@@ -6,6 +6,7 @@ import {
   FinanceInvoice,
   FinanceQuotation,
   isQuotationExpired,
+  filterInvoicesByParams,
 } from "@/services/financeService";
 import { QuotationsManagementTab } from "@/pages/finance/FinanceQuotations";
 import { InvoicesManagementTab } from "@/components/finance/InvoicesManagementTab";
@@ -203,32 +204,20 @@ export default function FinanceDocuments({
       );
     }).length;
 
-    const matchedInvoices = invoices.filter((inv) => {
-      if (docTypeFilter === "service" || docTypeFilter === "goods") return false;
-      if (
-        statusFilter !== "all" &&
-        statusFilter !== "paid" &&
-        statusFilter !== "void"
-      )
-        return false;
-
-      if (statusFilter === "paid" && inv.status !== "paid") return false;
-      if (statusFilter === "void" && inv.status !== "void") return false;
-
-      const dateStr = (inv.date || inv.created_at || "").slice(0, 10);
-      if (startDate && dateStr < startDate) return false;
-      if (endDate && dateStr > endDate) return false;
-
-      if (!q) return true;
-      return (
-        inv.invoice_number.toLowerCase().includes(q) ||
-        inv.customer_name.toLowerCase().includes(q) ||
-        (inv.customer_phone || "").toLowerCase().includes(q) ||
-        (inv.ticket_number || "").toLowerCase().includes(q) ||
-        (inv.device_info || "").toLowerCase().includes(q) ||
-        (inv.items || []).some((it) => it.product_name.toLowerCase().includes(q))
-      );
-    }).length;
+    const matchedInvoices =
+      docTypeFilter === "service" ||
+      docTypeFilter === "goods" ||
+      (statusFilter !== "all" && statusFilter !== "paid" && statusFilter !== "void")
+        ? 0
+        : filterInvoicesByParams(invoices, {
+            search_query: searchQuery,
+            status:
+              statusFilter === "paid" || statusFilter === "void"
+                ? statusFilter
+                : "all",
+            start_date: startDate,
+            end_date: endDate,
+          }).length;
 
     return { matchedQuotes, matchedInvoices };
   }, [

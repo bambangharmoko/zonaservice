@@ -397,6 +397,8 @@ export default function FinancePOS() {
 
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
+        customer_company:
+          (selectedTicket?.unit_checks as any)?._customer_company || null,
         customer_phone: customerPhone,
         ticket_id: selectedTicket ? selectedTicket.id : null,
         ticket_number: selectedTicket ? selectedTicket.ticket_number : null,

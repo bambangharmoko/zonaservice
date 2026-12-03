@@ -1,5 +1,14 @@
 import { useState, useMemo, useEffect } from "react";
-import { financeService, FinanceInvoice } from "@/services/financeService";
+import { Link } from "react-router-dom";
+import {
+  financeService,
+  FinanceInvoice,
+  InvoicePaymentFilter,
+  InvoiceTransactionTypeFilter,
+  filterInvoicesByParams,
+  getInvoiceTicketNumber,
+  getInvoiceTransactionType,
+} from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,9 +48,15 @@ import {
   ShieldCheck,
   CheckCircle2,
   XCircle,
+  Wrench,
+  Package,
+  UserSearch,
+  Filter,
+  X,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, startOfMonth, endOfMonth } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 
 interface EditItemDraft {
@@ -66,6 +81,8 @@ interface InvoicesManagementTabProps {
   onClearInitialInvoiceId?: () => void;
 }
 
+type DatePreset = "all" | "today" | "this_month" | "custom";
+
 function formatRupiah(val: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -74,9 +91,39 @@ function formatRupiah(val: number) {
   }).format(val || 0);
 }
 
-function getDateOnlyStr(isoOrDate?: string | null): string {
-  if (!isoOrDate) return "";
-  return isoOrDate.slice(0, 10);
+function renderPaymentMethodBadge(method?: string | null) {
+  const m = (method || "Tunai").toLowerCase();
+  if (m.includes("transfer")) {
+    return (
+      <Badge
+        variant="outline"
+        className="text-[10.5px] gap-1 border-sky-500/40 bg-sky-500/10 text-sky-500 font-medium"
+      >
+        <CreditCard className="h-3 w-3 shrink-0" />
+        <span>Transfer</span>
+      </Badge>
+    );
+  }
+  if (m.includes("qris")) {
+    return (
+      <Badge
+        variant="outline"
+        className="text-[10.5px] gap-1 border-purple-500/40 bg-purple-500/10 text-purple-400 font-medium"
+      >
+        <QrCode className="h-3 w-3 shrink-0" />
+        <span>QRIS</span>
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="outline"
+      className="text-[10.5px] gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-500 font-medium"
+    >
+      <Banknote className="h-3 w-3 shrink-0" />
+      <span>Tunai</span>
+    </Badge>
+  );
 }
 
 export function InvoicesManagementTab({
@@ -92,6 +139,19 @@ export function InvoicesManagementTab({
 }: InvoicesManagementTabProps) {
   const { user, hasRole } = useAuth();
   const isOwner = hasRole("owner");
+
+  // Granular Multi-Filter State (syncs with unified top bar + local invoice controls)
+  const [searchCustomerName, setSearchCustomerName] = useState("");
+  const [paymentMethodFilter, setPaymentMethodFilter] =
+    useState<InvoicePaymentFilter>("all");
+  const [transactionTypeFilter, setTransactionTypeFilter] =
+    useState<InvoiceTransactionTypeFilter>("all");
+  const [localStatusFilter, setLocalStatusFilter] = useState<
+    "all" | "paid" | "void"
+  >("all");
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [localStartDate, setLocalStartDate] = useState("");
+  const [localEndDate, setLocalEndDate] = useState("");
 
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
 
@@ -124,42 +184,91 @@ export function InvoicesManagementTab({
     }
   }, [initialInvoiceId, invoices, onClearInitialInvoiceId]);
 
+  const handleDatePresetChange = (preset: DatePreset) => {
+    setDatePreset(preset);
+    const now = new Date();
+    if (preset === "all") {
+      setLocalStartDate("");
+      setLocalEndDate("");
+    } else if (preset === "today") {
+      const todayStr = format(now, "yyyy-MM-dd");
+      setLocalStartDate(todayStr);
+      setLocalEndDate(todayStr);
+    } else if (preset === "this_month") {
+      setLocalStartDate(format(startOfMonth(now), "yyyy-MM-dd"));
+      setLocalEndDate(format(endOfMonth(now), "yyyy-MM-dd"));
+    }
+  };
+
+  const effectiveStatusFilter: "all" | "paid" | "void" =
+    statusFilter === "paid" || statusFilter === "void"
+      ? statusFilter
+      : localStatusFilter;
+
+  const effectiveStartDate = localStartDate || startDate;
+  const effectiveEndDate = localEndDate || endDate;
+
   const filteredInvoices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return invoices.filter((inv) => {
-      const matchSearch =
-        !q ||
-        inv.invoice_number.toLowerCase().includes(q) ||
-        inv.customer_name.toLowerCase().includes(q) ||
-        (inv.customer_phone || "").toLowerCase().includes(q) ||
-        (inv.ticket_number || "").toLowerCase().includes(q) ||
-        (inv.device_info || "").toLowerCase().includes(q) ||
-        (inv.items || []).some((it) => it.product_name.toLowerCase().includes(q));
-
-      const matchStatus =
-        statusFilter === "all" ||
-        (statusFilter === "paid" && inv.status === "paid") ||
-        (statusFilter === "void" && inv.status === "void");
-
-      const dateStr = getDateOnlyStr(inv.date || inv.created_at);
-      const matchStart = !startDate || (dateStr && dateStr >= startDate);
-      const matchEnd = !endDate || (dateStr && dateStr <= endDate);
-
-      return matchSearch && matchStatus && matchStart && matchEnd;
+    return filterInvoicesByParams(invoices, {
+      search_customer_name: searchCustomerName,
+      search_query: searchQuery,
+      payment_method: paymentMethodFilter,
+      transaction_type: transactionTypeFilter,
+      status: effectiveStatusFilter,
+      start_date: effectiveStartDate,
+      end_date: effectiveEndDate,
     });
-  }, [invoices, searchQuery, statusFilter, startDate, endDate]);
+  }, [
+    invoices,
+    searchCustomerName,
+    searchQuery,
+    paymentMethodFilter,
+    transactionTypeFilter,
+    effectiveStatusFilter,
+    effectiveStartDate,
+    effectiveEndDate,
+  ]);
+
+  const hasLocalFilter = Boolean(
+    searchCustomerName.trim() ||
+      paymentMethodFilter !== "all" ||
+      transactionTypeFilter !== "all" ||
+      localStatusFilter !== "all" ||
+      datePreset !== "all" ||
+      localStartDate ||
+      localEndDate
+  );
+
+  const handleResetLocalFilters = () => {
+    setSearchCustomerName("");
+    setPaymentMethodFilter("all");
+    setTransactionTypeFilter("all");
+    setLocalStatusFilter("all");
+    setDatePreset("all");
+    setLocalStartDate("");
+    setLocalEndDate("");
+  };
 
   const stats = useMemo(() => {
-    const paidList = invoices.filter((i) => i.status === "paid");
-    const voidList = invoices.filter((i) => i.status === "void");
-    const totalPaidNominal = paidList.reduce((sum, i) => sum + (i.grand_total || 0), 0);
+    const paidList = filteredInvoices.filter((i) => i.status === "paid");
+    const voidList = filteredInvoices.filter((i) => i.status === "void");
+    const serviceCount = filteredInvoices.filter(
+      (i) => getInvoiceTransactionType(i) === "service"
+    ).length;
+    const retailCount = filteredInvoices.length - serviceCount;
+    const totalPaidNominal = paidList.reduce(
+      (sum, i) => sum + (i.grand_total || 0),
+      0
+    );
     return {
-      total: invoices.length,
+      total: filteredInvoices.length,
       paidCount: paidList.length,
       voidCount: voidList.length,
+      serviceCount,
+      retailCount,
       totalPaidNominal,
     };
-  }, [invoices]);
+  }, [filteredInvoices]);
 
   const handleOpenVoid = (inv: FinanceInvoice) => {
     setVoidTarget(inv);
@@ -283,6 +392,9 @@ export function InvoicesManagementTab({
                 Total Struk / Nota
               </p>
               <p className="text-lg sm:text-2xl font-bold mt-0.5">{stats.total}</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                {stats.serviceCount} Servis • {stats.retailCount} Barang
+              </p>
             </div>
             <div className="p-2.5 bg-muted rounded-xl text-primary shrink-0">
               <Receipt className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -342,9 +454,186 @@ export function InvoicesManagementTab({
         </Card>
       </div>
 
+      {/* Granular Multi-Filter Panel */}
+      <Card className="border-border/60 bg-card/60">
+        <CardContent className="p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Filter className="h-3.5 w-3.5 text-primary" />
+              <span>Filter Granular Struk / Nota</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={transactionTypeFilter === "all" ? "default" : "outline"}
+                onClick={() => setTransactionTypeFilter("all")}
+                className="h-7 px-2.5 text-[11px]"
+              >
+                Semua Jenis
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={transactionTypeFilter === "service" ? "default" : "outline"}
+                onClick={() => setTransactionTypeFilter("service")}
+                className={`h-7 px-2.5 text-[11px] gap-1 ${
+                  transactionTypeFilter === "service"
+                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                    : "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
+                }`}
+              >
+                <Wrench className="h-3 w-3" />
+                Hanya Struk Servis
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={transactionTypeFilter === "retail" ? "default" : "outline"}
+                onClick={() => setTransactionTypeFilter("retail")}
+                className={`h-7 px-2.5 text-[11px] gap-1 ${
+                  transactionTypeFilter === "retail"
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                    : "text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10"
+                }`}
+              >
+                <Package className="h-3 w-3" />
+                Hanya Penjualan Barang
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {/* Search by Customer Name / Company / WA / Ticket */}
+            <div className="relative">
+              <UserSearch className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={searchCustomerName}
+                onChange={(e) => setSearchCustomerName(e.target.value)}
+                placeholder="Cari Nama Pelanggan / Instansi / No. WA..."
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+
+            {/* Payment Method Dropdown */}
+            <select
+              aria-label="Filter Metode Pembayaran"
+              value={paymentMethodFilter}
+              onChange={(e) =>
+                setPaymentMethodFilter(e.target.value as InvoicePaymentFilter)
+              }
+              className="h-9 px-3 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="all">Semua Metode Pembayaran</option>
+              <option value="cash">Tunai (Cash)</option>
+              <option value="transfer">Transfer Bank</option>
+              <option value="qris">QRIS</option>
+            </select>
+
+            {/* Transaction Type Dropdown */}
+            <select
+              aria-label="Filter Jenis Transaksi"
+              value={transactionTypeFilter}
+              onChange={(e) =>
+                setTransactionTypeFilter(
+                  e.target.value as InvoiceTransactionTypeFilter
+                )
+              }
+              className="h-9 px-3 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="all">Semua Jenis Transaksi</option>
+              <option value="service">Servis / Repair (Tiket)</option>
+              <option value="retail">Penjualan Barang (POS Retail)</option>
+            </select>
+
+            {/* Status Filter */}
+            <select
+              aria-label="Filter Status Pembayaran"
+              value={localStatusFilter}
+              onChange={(e) =>
+                setLocalStatusFilter(e.target.value as "all" | "paid" | "void")
+              }
+              className="h-9 px-3 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="all">Semua Status (Ikuti Filter Atas)</option>
+              <option value="paid">Lunas</option>
+              <option value="void">Void (Dibatalkan)</option>
+            </select>
+          </div>
+
+          {/* Date Range Presets + Custom Date Inputs */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground mr-1">
+                Periode:
+              </span>
+              {(
+                [
+                  { id: "all", label: "Semua" },
+                  { id: "today", label: "Hari Ini" },
+                  { id: "this_month", label: "Bulan Ini" },
+                  { id: "custom", label: "Custom" },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleDatePresetChange(preset.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors border ${
+                    datePreset === preset.id
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-background text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+
+              {(datePreset === "custom" || localStartDate || localEndDate) && (
+                <div className="flex items-center gap-1.5 ml-1">
+                  <Input
+                    type="date"
+                    value={localStartDate}
+                    onChange={(e) => {
+                      setDatePreset("custom");
+                      setLocalStartDate(e.target.value);
+                    }}
+                    className="h-7 text-[11px] w-[130px]"
+                  />
+                  <span className="text-[11px] text-muted-foreground">-</span>
+                  <Input
+                    type="date"
+                    value={localEndDate}
+                    onChange={(e) => {
+                      setDatePreset("custom");
+                      setLocalEndDate(e.target.value);
+                    }}
+                    className="h-7 text-[11px] w-[130px]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {hasLocalFilter && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={handleResetLocalFilters}
+                className="h-7 px-2.5 text-[11px] text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 gap-1"
+              >
+                <X className="h-3 w-3" />
+                Reset Filter Struk
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Table */}
       <Card className="border-border/60">
-        <CardHeader className="py-3 px-4 border-b flex flex-row items-center justify-between">
+        <CardHeader className="py-3 px-4 border-b flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-sm font-semibold">
             Daftar Struk / Invoice Pembayaran ({filteredInvoices.length})
           </CardTitle>
@@ -363,13 +652,13 @@ export function InvoicesManagementTab({
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
                 <tr>
-                  <th className="py-3 px-4">Nomor Invoice</th>
-                  <th className="py-3 px-4">Tanggal & Waktu</th>
-                  <th className="py-3 px-4">Pelanggan & Tiket Acuan</th>
-                  <th className="py-3 px-4">Metode</th>
-                  <th className="py-3 px-4 text-right">Total Nominal</th>
-                  <th className="py-3 px-4 text-center">Status Pembayaran</th>
-                  <th className="py-3 px-4 text-right">Akses Aksi</th>
+                  <th className="py-3 px-4">No. Invoice</th>
+                  <th className="py-3 px-4">Jenis Transaksi</th>
+                  <th className="py-3 px-4">Nama Pelanggan / Instansi</th>
+                  <th className="py-3 px-4">Metode Pembayaran</th>
+                  <th className="py-3 px-4 text-right">Total Nominal (Rp)</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -386,35 +675,69 @@ export function InvoicesManagementTab({
                     </td>
                   </tr>
                 ) : (
-                  filteredInvoices.map((inv) => (
+                  filteredInvoices.map((inv) => {
+                    const txType = getInvoiceTransactionType(inv);
+                    const ticketNumber = getInvoiceTicketNumber(inv);
+                    const unitSummary =
+                      inv.device_info ||
+                      inv.items?.map((i) => i.product_name).join(", ") ||
+                      "Servis Unit";
+
+                    return (
                     <tr key={inv.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4 align-top">
+                      <td className="py-3 px-4 align-top whitespace-nowrap">
                         <p className="font-mono font-bold text-emerald-500">
                           {inv.invoice_number}
                         </p>
-                        {inv.ticket_number ? (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] px-1.5 py-0 border-purple-500/40 text-purple-400 bg-purple-500/10 mt-1"
-                          >
-                            Tiket #{inv.ticket_number}
-                          </Badge>
+                        <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                          {format(
+                            parseISO(inv.date || inv.created_at),
+                            "dd MMM yyyy, HH:mm",
+                            {
+                              locale: idLocale,
+                            }
+                          )}
+                        </p>
+                      </td>
+
+                      <td className="py-3 px-4 align-top">
+                        {txType === "service" ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold gap-1"
+                            >
+                              <Wrench className="h-3 w-3 shrink-0" />
+                              <span>Servis</span>
+                            </Badge>
+                            {ticketNumber && (
+                              <Link
+                                to={`/dashboard/orders/${ticketNumber}`}
+                                className="inline-flex items-center gap-1 text-[10.5px] font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline"
+                                title={`Lihat Tiket #${ticketNumber} — ${unitSummary}`}
+                              >
+                                <span>#{ticketNumber}</span>
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                              </Link>
+                            )}
+                          </div>
                         ) : (
                           <Badge
                             variant="outline"
-                            className="text-[9px] px-1.5 py-0 text-muted-foreground border-border mt-1"
+                            className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold gap-1"
                           >
-                            Retail / Umum
+                            <Package className="h-3 w-3 shrink-0" />
+                            <span>Penjualan Barang</span>
                           </Badge>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-muted-foreground align-top whitespace-nowrap">
-                        {format(parseISO(inv.date || inv.created_at), "dd MMM yyyy, HH:mm", {
-                          locale: idLocale,
-                        })}
-                      </td>
                       <td className="py-3 px-4 align-top">
                         <p className="font-semibold text-foreground">{inv.customer_name}</p>
+                        {inv.customer_company && (
+                          <p className="text-[10.5px] text-primary/90 font-medium truncate max-w-[220px]">
+                            {inv.customer_company}
+                          </p>
+                        )}
                         {inv.device_info && (
                           <p className="text-[10.5px] text-muted-foreground truncate max-w-[220px]">
                             {inv.device_info}
@@ -426,8 +749,8 @@ export function InvoicesManagementTab({
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-medium align-top">
-                        {inv.payment_method}
+                      <td className="py-3 px-4 align-top">
+                        {renderPaymentMethodBadge(inv.payment_method)}
                       </td>
                       <td className="py-3 px-4 text-right font-bold font-mono align-top">
                         <span
@@ -502,7 +825,8 @@ export function InvoicesManagementTab({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
