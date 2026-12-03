@@ -253,10 +253,10 @@ export function InvoicesManagementTab({
   const stats = useMemo(() => {
     const paidList = filteredInvoices.filter((i) => i.status === "paid");
     const voidList = filteredInvoices.filter((i) => i.status === "void");
-    const serviceCount = filteredInvoices.filter(
-      (i) => getInvoiceTransactionType(i) === "service"
+    const jasaCount = filteredInvoices.filter(
+      (i) => getInvoiceTransactionType(i) === "jasa"
     ).length;
-    const retailCount = filteredInvoices.length - serviceCount;
+    const penjualanCount = filteredInvoices.length - jasaCount;
     const totalPaidNominal = paidList.reduce(
       (sum, i) => sum + (i.grand_total || 0),
       0
@@ -265,8 +265,8 @@ export function InvoicesManagementTab({
       total: filteredInvoices.length,
       paidCount: paidList.length,
       voidCount: voidList.length,
-      serviceCount,
-      retailCount,
+      jasaCount,
+      penjualanCount,
       totalPaidNominal,
     };
   }, [filteredInvoices]);
@@ -394,7 +394,7 @@ export function InvoicesManagementTab({
               </p>
               <p className="text-lg sm:text-2xl font-bold mt-0.5">{stats.total}</p>
               <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
-                {stats.serviceCount} Servis • {stats.retailCount} Barang
+                {stats.jasaCount} Jasa • {stats.penjualanCount} Penjualan
               </p>
             </div>
             <div className="p-2.5 bg-muted rounded-xl text-primary shrink-0">
@@ -477,30 +477,30 @@ export function InvoicesManagementTab({
               <Button
                 type="button"
                 size="sm"
-                variant={transactionTypeFilter === "service" ? "default" : "outline"}
-                onClick={() => setTransactionTypeFilter("service")}
+                variant={transactionTypeFilter === "jasa" ? "default" : "outline"}
+                onClick={() => setTransactionTypeFilter("jasa")}
                 className={`h-7 px-2.5 text-[11px] gap-1 ${
-                  transactionTypeFilter === "service"
+                  transactionTypeFilter === "jasa"
                     ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
                     : "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
                 }`}
               >
                 <Wrench className="h-3 w-3" />
-                Hanya Struk Servis
+                Hanya Struk Jasa
               </Button>
               <Button
                 type="button"
                 size="sm"
-                variant={transactionTypeFilter === "retail" ? "default" : "outline"}
-                onClick={() => setTransactionTypeFilter("retail")}
+                variant={transactionTypeFilter === "penjualan" ? "default" : "outline"}
+                onClick={() => setTransactionTypeFilter("penjualan")}
                 className={`h-7 px-2.5 text-[11px] gap-1 ${
-                  transactionTypeFilter === "retail"
+                  transactionTypeFilter === "penjualan"
                     ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
                     : "text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10"
                 }`}
               >
                 <Package className="h-3 w-3" />
-                Hanya Penjualan Barang
+                Hanya Struk Penjualan
               </Button>
             </div>
           </div>
@@ -532,9 +532,9 @@ export function InvoicesManagementTab({
               <option value="qris">QRIS</option>
             </select>
 
-            {/* Transaction Type Dropdown */}
+            {/* Category / Invoice Type Dropdown */}
             <select
-              aria-label="Filter Jenis Transaksi"
+              aria-label="Filter Kategori Struk"
               value={transactionTypeFilter}
               onChange={(e) =>
                 setTransactionTypeFilter(
@@ -543,9 +543,9 @@ export function InvoicesManagementTab({
               }
               className="h-9 px-3 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              <option value="all">Semua Jenis Transaksi</option>
-              <option value="service">Servis / Repair (Tiket)</option>
-              <option value="retail">Penjualan Barang (POS Retail)</option>
+              <option value="all">Semua Jenis</option>
+              <option value="jasa">Hanya Struk Jasa</option>
+              <option value="penjualan">Hanya Struk Penjualan</option>
             </select>
 
             {/* Status Filter */}
@@ -654,7 +654,7 @@ export function InvoicesManagementTab({
               <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
                 <tr>
                   <th className="py-3 px-4">No. Invoice</th>
-                  <th className="py-3 px-4">Jenis Transaksi</th>
+                  <th className="py-3 px-4">Jenis Struk</th>
                   <th className="py-3 px-4">Nama Pelanggan / Instansi</th>
                   <th className="py-3 px-4">Metode Pembayaran</th>
                   <th className="py-3 px-4 text-right">Total Nominal (Rp)</th>
@@ -704,14 +704,14 @@ export function InvoicesManagementTab({
 
                       <td className="py-3 px-4 align-top">
                         <div className="flex flex-col items-start gap-1">
-                          {txType === "service" ? (
+                          {txType === "jasa" ? (
                             <>
                               <Badge
                                 variant="outline"
                                 className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold gap-1"
                               >
                                 <Wrench className="h-3 w-3 shrink-0" />
-                                <span>Servis</span>
+                                <span>Jasa</span>
                               </Badge>
                               {ticketNumber && (
                                 <Link
@@ -730,7 +730,7 @@ export function InvoicesManagementTab({
                               className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold gap-1"
                             >
                               <Package className="h-3 w-3 shrink-0" />
-                              <span>Penjualan Barang</span>
+                              <span>Penjualan</span>
                             </Badge>
                           )}
                           {quoteRef && (

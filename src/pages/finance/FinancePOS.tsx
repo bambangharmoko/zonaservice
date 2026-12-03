@@ -10,6 +10,7 @@ import {
   FinanceQuotation,
   FinanceSavedCustomer,
   FinanceSettings,
+  InvoiceTransactionType,
   TicketSparepart,
 } from "@/services/financeService";
 import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
@@ -628,6 +629,17 @@ export default function FinancePOS() {
         user?.email?.split("@")[0] ||
         "Petugas";
 
+      const resolvedInvoiceType: InvoiceTransactionType = selectedQuotation
+        ? selectedQuotation.quotation_type === "service" ||
+          Boolean(selectedQuotation.ticket_id) ||
+          /^ZS\/OFF-SVC/i.test(selectedQuotation.quotation_number || "")
+          ? "jasa"
+          : "penjualan"
+        : selectedTicket ||
+            cart.some((it) => it.is_service_labor || it.is_from_ticket)
+          ? "jasa"
+          : "penjualan";
+
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
         customer_company:
@@ -636,10 +648,12 @@ export default function FinancePOS() {
           (selectedTicket?.unit_checks as any)?._customer_company ||
           null,
         customer_phone: customerPhone,
+        invoice_type: resolvedInvoiceType,
         quotation_id: selectedQuotation ? selectedQuotation.id : null,
         quotation_number: selectedQuotation ? selectedQuotation.quotation_number : null,
-        ticket_id: selectedTicket ? selectedTicket.id : null,
-        ticket_number: selectedTicket ? selectedTicket.ticket_number : null,
+        ticket_id: selectedTicket?.id || selectedQuotation?.ticket_id || null,
+        ticket_number:
+          selectedTicket?.ticket_number || selectedQuotation?.ticket_number || null,
         device_info: deviceName,
         warranty_duration: selectedTicket ? selectedTicketWarranty.duration : null,
         warranty_notes: selectedTicket ? selectedTicketWarranty.notes : null,
@@ -909,6 +923,17 @@ export default function FinancePOS() {
                             <Badge className="text-[9px] bg-blue-500/20 text-blue-300 border-blue-500/30 px-1.5 py-0">
                               Dari Penawaran Disetujui
                             </Badge>
+                            {selectedQuotation.quotation_type === "service" ||
+                            Boolean(selectedQuotation.ticket_id) ||
+                            /^ZS\/OFF-SVC/i.test(selectedQuotation.quotation_number || "") ? (
+                              <Badge className="text-[9px] bg-blue-600/20 text-blue-400 border-blue-500/40 px-1.5 py-0">
+                                Jenis: Struk Jasa
+                              </Badge>
+                            ) : (
+                              <Badge className="text-[9px] bg-emerald-600/20 text-emerald-400 border-emerald-500/40 px-1.5 py-0">
+                                Jenis: Struk Penjualan
+                              </Badge>
+                            )}
                           </div>
                           <p className="text-[11px] text-muted-foreground truncate mt-0.5">
                             {selectedQuotation.customer_company

@@ -56,6 +56,7 @@ export interface FinanceInvoiceItem {
 export interface FinanceInvoice {
   id: string;
   invoice_number: string;
+  invoice_type?: "jasa" | "penjualan" | null;
   quotation_id?: string | null;
   quotation_number?: string | null;
   ticket_id?: string | null;
@@ -220,7 +221,8 @@ function formatDateDDMMYYYY(date = new Date()): string {
 }
 
 export type InvoicePaymentFilter = "all" | "cash" | "transfer" | "qris";
-export type InvoiceTransactionTypeFilter = "all" | "service" | "retail";
+export type InvoiceTransactionType = "jasa" | "penjualan";
+export type InvoiceTransactionTypeFilter = "all" | InvoiceTransactionType;
 
 export interface InvoiceQueryFilters {
   search_customer_name?: string;
@@ -255,10 +257,29 @@ export function getInvoiceQuotationNumber(
 }
 
 export function getInvoiceTransactionType(
-  inv: Pick<FinanceInvoice, "ticket_id" | "ticket_number" | "device_info" | "notes" | "items">
-): "service" | "retail" {
+  inv: Pick<
+    FinanceInvoice,
+    | "invoice_type"
+    | "quotation_number"
+    | "ticket_id"
+    | "ticket_number"
+    | "device_info"
+    | "notes"
+    | "items"
+  >
+): InvoiceTransactionType {
+  const explicit = String(inv.invoice_type || "").toLowerCase().trim();
+  if (explicit === "jasa" || explicit === "service") return "jasa";
+  if (explicit === "penjualan" || explicit === "retail") return "penjualan";
+
+  const quoteRef = getInvoiceQuotationNumber(inv);
+  if (quoteRef) {
+    if (/^ZS\/OFF-SVC/i.test(quoteRef)) return "jasa";
+    if (/^ZS\/OFF-BRG/i.test(quoteRef)) return "penjualan";
+  }
+
   const ticketRef = getInvoiceTicketNumber(inv);
-  if (inv.ticket_id || ticketRef || inv.device_info) return "service";
+  if (inv.ticket_id || ticketRef || inv.device_info) return "jasa";
   if (
     (inv.items || []).some(
       (it) =>
@@ -266,9 +287,9 @@ export function getInvoiceTransactionType(
         /^Jasa\s+(Perbaikan|Servis)/i.test(it.product_name || "")
     )
   ) {
-    return "service";
+    return "jasa";
   }
-  return "retail";
+  return "penjualan";
 }
 
 export function normalizePaymentMethodFilter(
@@ -813,8 +834,20 @@ export const financeService = {
             inv.quotation_number ||
             cached?.quotation_number ||
             getInvoiceQuotationNumber(inv);
+          const resolvedItems =
+            itemsMap[inv.id] || inv.items || cached?.items || [];
+          const resolvedInvoiceType = getInvoiceTransactionType({
+            ...inv,
+            invoice_type: inv.invoice_type || cached?.invoice_type || null,
+            ticket_id: inv.ticket_id || cached?.ticket_id || null,
+            ticket_number: resolvedTicketNo,
+            quotation_number: resolvedQuotationNo,
+            device_info: inv.device_info || cached?.device_info || null,
+            items: resolvedItems,
+          });
           return {
             ...inv,
+            invoice_type: resolvedInvoiceType,
             quotation_id: inv.quotation_id || cached?.quotation_id || null,
             quotation_number: resolvedQuotationNo,
             ticket_id: inv.ticket_id || cached?.ticket_id || null,
@@ -839,7 +872,7 @@ export const financeService = {
               actor?.username ||
               cached?.author_name ||
               null,
-            items: itemsMap[inv.id] || inv.items || cached?.items || [],
+            items: resolvedItems,
           };
         });
         setLocal(STORAGE_KEYS.INVOICES, mapped);
@@ -887,6 +920,7 @@ export const financeService = {
     customer_name: string;
     customer_company?: string | null;
     customer_phone?: string;
+    invoice_type?: InvoiceTransactionType | null;
     quotation_id?: string | null;
     quotation_number?: string | null;
     ticket_id?: string | null;
@@ -988,10 +1022,34 @@ export const financeService = {
         : `Ref. Penawaran: ${payload.quotation_number}`;
     }
 
+    const resolvedInvoiceType: InvoiceTransactionType = (() => {
+      const explicit = String(payload.invoice_type || "").toLowerCase().trim();
+      if (explicit === "jasa") return "jasa";
+      if (explicit === "penjualan") return "penjualan";
+      if (payload.quotation_number) {
+        if (/^ZS\/OFF-SVC/i.test(payload.quotation_number)) return "jasa";
+        if (/^ZS\/OFF-BRG/i.test(payload.quotation_number)) return "penjualan";
+      }
+      if (payload.ticket_id || payload.ticket_number || payload.device_info) {
+        return "jasa";
+      }
+      if (
+        payload.items.some(
+          (it) =>
+            it.is_from_ticket ||
+            /^Jasa\s+(Perbaikan|Servis)/i.test(it.product_name || "")
+        )
+      ) {
+        return "jasa";
+      }
+      return "penjualan";
+    })();
+
     const invoiceId = `inv-${Date.now()}`;
     const invoiceRecord: FinanceInvoice = {
       id: invoiceId,
       invoice_number,
+      invoice_type: resolvedInvoiceType,
       quotation_id: payload.quotation_id || null,
       quotation_number: payload.quotation_number || null,
       ticket_id: payload.ticket_id || null,
@@ -1044,6 +1102,7 @@ export const financeService = {
     try {
       const insertInvoicePayload: Record<string, any> = {
         invoice_number,
+        invoice_type: invoiceRecord.invoice_type,
         quotation_id: invoiceRecord.quotation_id,
         quotation_number: invoiceRecord.quotation_number,
         ticket_id: invoiceRecord.ticket_id,

@@ -5,6 +5,7 @@ import {
   FinanceInvoice,
   FinanceExpense,
   FinanceProduct,
+  getInvoiceTransactionType,
 } from "@/services/financeService";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -153,14 +154,17 @@ export default function FinanceReports() {
     }> = [];
 
     filteredInvoices.forEach((inv) => {
+      const txType = getInvoiceTransactionType(inv);
       list.push({
         date: inv.date || inv.created_at,
         type: "in",
         ref: inv.invoice_number,
         description: inv.ticket_number
-          ? `Servis #${inv.ticket_number} - ${inv.device_info || "Perangkat"} (${inv.customer_name})`
-          : `Penjualan Kasir (${inv.customer_name})`,
-        category: inv.ticket_number ? "Jasa Servis & Sparepart" : "Penjualan Barang / Nota",
+          ? `Jasa #${inv.ticket_number} - ${inv.device_info || "Perangkat"} (${inv.customer_name})`
+          : txType === "jasa"
+            ? `Jasa Servis (${inv.customer_name})`
+            : `Penjualan Kasir (${inv.customer_name})`,
+        category: txType === "jasa" ? "Jasa" : "Penjualan",
         amount: inv.grand_total,
       });
     });
