@@ -49,7 +49,7 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const trackingUrl = invoice.ticket_number
     ? `${origin}/track/${invoice.ticket_number}`
-    : "https://wa.me/6285183267911";
+    : "https://wa.me/6285117081297";
 
   return (
     <div className="font-mono text-black text-[9px] leading-snug w-full max-w-[360px] mx-auto p-1 bg-white select-text">
@@ -57,7 +57,7 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
       <div className="flex items-center justify-between pb-1.5 border-b border-dashed border-black gap-2">
         <div className="w-11 h-11 flex items-center justify-center shrink-0">
           <QRCodeSVG
-            value="https://wa.me/6285183267911"
+            value="https://wa.me/6285117081297"
             size={42}
             bgColor="#ffffff"
             fgColor="#000000"
@@ -75,7 +75,7 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
             Jl. Karya Mukti II No 28 RT 26, Balikpapan
           </p>
           <p className="text-[7.5px] font-bold text-neutral-800">
-            Telp / WA: 0851-8326-7911
+            Telp / WA: 0851-1708-1297
           </p>
         </div>
         <div className="w-11 h-11 flex items-center justify-center shrink-0">

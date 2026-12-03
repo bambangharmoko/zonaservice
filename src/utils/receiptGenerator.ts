@@ -207,7 +207,7 @@ export async function renderReceiptToCanvas(
 
   ctx.font = `bold 10px ${MONO_FONT}`;
   ctx.fillStyle = "#000000";
-  ctx.fillText("Telp / WA: 0851-8326-7911", centerX, curY + 68);
+  ctx.fillText("Telp / WA: 0851-1708-1297", centerX, curY + 68);
 
   curY += 84;
   drawDashedLine(curY);
@@ -667,6 +667,6 @@ export function formatWhatsAppReceiptText(inv: FinanceInvoice): string {
     `\n\nSimpan foto struk & pesan ini sebagai bukti sah transaksi & klaim garansi Anda.\n\n` +
     `*Zona Service Balikpapan*\n` +
     `Jl. Karya Mukti II No 28 RT 26, Balikpapan\n` +
-    `WhatsApp: 0851-8326-7911`
+    `WhatsApp: 0851-1708-1297`
   );
 }

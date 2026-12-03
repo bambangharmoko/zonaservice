@@ -171,7 +171,7 @@ export function sendQuotationWhatsApp(
       `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
       `Jalan Karya Mukti II No 28 RT 26\n` +
-      `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`
+      `WhatsApp: 0851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`
     : `Yth. Bapak/Ibu/Instansi *${recipientLabel}*,\n\n` +
       `Sehubungan dengan pengecekan unit *${quote.device_info}* dengan No. Tiket *#${quote.ticket_number}*, kami dari *Zona Service Balikpapan* telah menerbitkan *Surat Penawaran Resmi*:\n\n` +
       `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
@@ -184,7 +184,7 @@ export function sendQuotationWhatsApp(
       `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
       `Jalan Karya Mukti II No 28 RT 26\n` +
-      `WhatsApp: 0851-8326-7911 | Email: zonaservicebalikpapan@gmail.com`;
+      `WhatsApp: 0851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`;
 
   window.open(
     `https://wa.me/${formattedPhone}?text=${encodeURIComponent(bodyMessage)}`,
@@ -345,7 +345,7 @@ export function QuotationDocumentView({
   const rightQrValue =
     !isGoods && quote.ticket_number
       ? `${window.location.origin}/track/${quote.ticket_number}`
-      : `https://wa.me/6285183267911?text=${encodeURIComponent(
+      : `https://wa.me/6285117081297?text=${encodeURIComponent(
           `Konfirmasi Penawaran ${quote.quotation_number}`
         )}`;
 
@@ -355,7 +355,7 @@ export function QuotationDocumentView({
       <div className="flex items-center justify-between pb-2.5 border-b-2 border-black mb-3 gap-3">
         <div className="w-14 h-14 flex items-center justify-center shrink-0">
           <QRCodeSVG
-            value="https://wa.me/6285183267911"
+            value="https://wa.me/6285117081297"
             size={52}
             bgColor="#ffffff"
             fgColor="#000000"
@@ -371,7 +371,7 @@ export function QuotationDocumentView({
             Spesialis Service Laptop, Komputer, Maintenance & Pengadaan Barang / Komponen
           </p>
           <p className="text-[9px] text-neutral-600 mt-0.5">
-            Jalan Karya Mukti II No 28 RT 26 • WhatsApp: 0851-8326-7911 • Email: zonaservicebalikpapan@gmail.com
+            Jalan Karya Mukti II No 28 RT 26 • WhatsApp: 0851-1708-1297 • Email: zonaservicebalikpapan@gmail.com
           </p>
         </div>
 

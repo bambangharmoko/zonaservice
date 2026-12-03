@@ -740,7 +740,7 @@ export function QuotationFormWorkspace({
           </Badge>
         </div>
         <p className="text-muted-foreground text-[11px]">
-          Jalan Karya Mukti II No 28 RT 26 • WA: 0851-8326-7911 • Email: zonaservicebalikpapan@gmail.com
+          Jalan Karya Mukti II No 28 RT 26 • WA: 0851-1708-1297 • Email: zonaservicebalikpapan@gmail.com
         </p>
         <p className="text-[11px] text-muted-foreground">
           Kode Otomatis:{" "}
