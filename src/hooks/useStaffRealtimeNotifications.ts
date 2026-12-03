@@ -21,7 +21,7 @@ const canUseNotifications = () =>
   !isInIframe();
 
 export function useStaffRealtimeNotifications() {
-  const { user, roles, loading, isApproved } = useAuth();
+  const { user, loading, isApproved } = useAuth();
   // Simpan timestamp terakhir registrasi token untuk rate-limit re-registration
   const lastTokenRegRef = useRef<number>(0);
 
@@ -69,20 +69,9 @@ export function useStaffRealtimeNotifications() {
 
     registerStaffPushToken().catch((error) => console.warn("[Staff-SW] Push token registration gagal:", error));
 
-    // Re-register token saat app kembali aktif (untuk handle token refresh FCM)
-    const handleFocusRegister = () => {
-      registerStaffPushToken().catch(() => {/* silent */});
-    };
-    const handleVisibilityRegister = () => {
-      if (document.visibilityState === "visible") {
-        registerStaffPushToken().catch(() => {/* silent */});
-      }
-    };
-
     const unsubscribeFCM = onForegroundMessage((payload: any) => {
       const title = payload?.notification?.title || payload?.data?.title || "Update Tiket";
       const body = payload?.notification?.body || payload?.data?.body || "";
-      window.dispatchEvent(new Event("staff-data-refresh"));
       toast(title, { description: body });
       const data = {
         ...(payload?.data || {}),
@@ -95,62 +84,8 @@ export function useStaffRealtimeNotifications() {
       );
     });
 
-    window.addEventListener("focus", handleFocusRegister);
-    document.addEventListener("visibilitychange", handleVisibilityRegister);
-
     return () => {
       unsubscribeFCM?.();
-      window.removeEventListener("focus", handleFocusRegister);
-      document.removeEventListener("visibilitychange", handleVisibilityRegister);
     };
   }, [isApproved, loading, user]);
-
-  useEffect(() => {
-    if (loading || !user || !isApproved || roles.length === 0) return;
-
-    let disposed = false;
-    let retryId: number | null = null;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-
-    const connect = () => {
-      if (disposed) return;
-      if (retryId) window.clearTimeout(retryId);
-      if (channel) supabase.removeChannel(channel);
-
-      channel = supabase
-        .channel(`staff-push-${user.id}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "service_updates" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        })
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "internal_notes" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        })
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "internal_notes" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        });
-
-      channel.subscribe((status) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          if (!disposed) retryId = window.setTimeout(connect, 3000);
-        }
-      });
-    };
-
-    const handleFocus = () => connect();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") connect();
-    };
-
-    connect();
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      disposed = true;
-      if (retryId) window.clearTimeout(retryId);
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (channel) supabase.removeChannel(channel);
-    };
-  }, [isApproved, loading, roles, user]);
 }

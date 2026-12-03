@@ -26,6 +26,7 @@ import {
   ShoppingBag,
   FileText,
   Users,
+  RefreshCw,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -225,6 +226,18 @@ export default function FinanceOverview() {
                 Semua
               </button>
             </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-1.5"
+              title="Muat ulang data keuangan terbaru"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh Data</span>
+            </Button>
 
             <Link to="/dashboard/finance/pos">
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm">

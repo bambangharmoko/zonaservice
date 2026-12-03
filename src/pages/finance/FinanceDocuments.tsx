@@ -308,11 +308,13 @@ export default function FinanceDocuments({
               size="sm"
               onClick={handleRefreshAll}
               disabled={loadingInvoices}
+              className="gap-1.5"
               title="Muat ulang seluruh dokumen"
             >
               <RefreshCw
                 className={`h-4 w-4 ${loadingInvoices ? "animate-spin" : ""}`}
               />
+              <span>Refresh Data</span>
             </Button>
           </div>
         </div>

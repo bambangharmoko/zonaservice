@@ -39,6 +39,7 @@ import {
   AlertTriangle,
   CheckCircle,
   TrendingUp,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
@@ -263,7 +264,18 @@ export default function FinanceInventory() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-1.5 text-xs"
+              title="Muat ulang data stok barang"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh Data</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"

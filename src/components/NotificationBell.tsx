@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useNavigate } from "react-router-dom";
-import { Bell, Trash2 } from "lucide-react";
+import { Bell, Trash2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -49,36 +48,17 @@ export function NotificationBell() {
     fetchNotifications();
   }, [fetchNotifications]);
 
-  const buildNotificationsChannel = useCallback(
-    () =>
-      supabase
-        // Gunakan channel name unik per user untuk menghindari duplikasi subscription
-        .channel(`notifications-${user?.id ?? "anon"}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "notifications",
-            // Filter hanya events untuk user ini — mengurangi traffic realtime
-            filter: user ? `user_id=eq.${user.id}` : undefined,
-          },
-          fetchNotifications
-        ),
-    [fetchNotifications, user],
-  );
-
-  useReconnectableChannel(!!user, buildNotificationsChannel, fetchNotifications);
-
   const unreadCount = notifications.filter(n => !n.is_read).length;
 
   const markAsRead = async (id: string) => {
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     await supabase.from("notifications").update({ is_read: true }).eq("id", id);
   };
 
   const markAllRead = async () => {
     const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id);
     if (unreadIds.length === 0) return;
+    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     await supabase.from("notifications").update({ is_read: true }).in("id", unreadIds);
   };
 
@@ -172,6 +152,9 @@ export function NotificationBell() {
           <div className="flex items-center justify-between">
             <p className="font-semibold text-sm">Notifikasi</p>
             <div className="flex items-center gap-1.5">
+              <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={fetchNotifications} title="Muat ulang notifikasi">
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
               {unreadCount > 0 && (
                 <Button variant="ghost" size="sm" className="text-xs h-auto py-1 px-2 text-muted-foreground hover:text-foreground" onClick={markAllRead}>
                   Baca Semua

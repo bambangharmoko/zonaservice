@@ -4,7 +4,6 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import type { Enums } from "@/integrations/supabase/types";
 import { useAuth } from "@/contexts/AuthContext";
-import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
 import { useUpdateEffect } from "@/hooks/useUpdateEffect";
 import { Input } from "@/components/ui/input";
@@ -173,19 +172,9 @@ export default function OrdersPage() {
     fetchOrders();
   }, [activeFilter, authLoading, isApproved, user, fetchOrders]);
 
-  const buildOrdersChannel = useCallback(
-    () => supabase
-      .channel(`orders-realtime-${activeFilter || "all"}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchOrders()),
-    [activeFilter, fetchOrders],
-  );
-
-  useReconnectableChannel(!authLoading && !!user && isApproved, buildOrdersChannel, fetchOrders);
-
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      fetchOrders();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
@@ -194,7 +183,7 @@ export default function OrdersPage() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [fetchOrders]);
+  }, []);
 
   // Reset page when search or filter changes
   useUpdateEffect(() => { setCurrentPage(1); }, [search, activeFilter]);

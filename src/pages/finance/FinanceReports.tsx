@@ -21,6 +21,7 @@ import {
   ShoppingBag,
   Layers,
   ArrowUpRight,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -298,6 +299,17 @@ export default function FinanceReports() {
               </button>
             </div>
 
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-1.5 text-xs h-8"
+              title="Muat ulang data laporan"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh Data</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"

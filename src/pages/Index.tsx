@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
@@ -40,7 +40,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { StatusBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { ChatAssistant } from "@/components/ChatAssistant";
 
 interface OrderResult {
@@ -107,10 +106,6 @@ export default function IndexPage() {
   const [searched, setSearched] = useState(false);
   const navigate = useNavigate();
 
-  // ─── Realtime subscription refs ───────────────────────────────────────────
-  const lastPhoneRef = useRef<string | null>(null);
-  const orderIdsRef = useRef<string[]>([]);
-
   // Auto-redirect: jika pengguna sudah login, langsung ke dashboard
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -134,48 +129,6 @@ export default function IndexPage() {
     return (data as OrderResult[]) || [];
   }, []);
 
-  const fetchResults = useCallback(async () => {
-    if (!lastPhoneRef.current) return;
-    const fresh = await fetchByPhone(lastPhoneRef.current);
-    setResults(fresh);
-    orderIdsRef.current = fresh.map((r) => r.id);
-  }, [fetchByPhone]);
-
-  // Handle incoming realtime events by updating local state directly
-  const handleRealtimeUpdate = useCallback((payload: any) => {
-    const newRecord = payload.new;
-    if (!newRecord || !newRecord.order_id) return;
-
-    setResults((prevResults) => {
-      const index = prevResults.findIndex((r) => r.id === newRecord.order_id);
-      if (index === -1) return prevResults;
-
-      const newResults = [...prevResults];
-      newResults[index] = { ...newResults[index], status: newRecord.status };
-      return newResults;
-    });
-  }, []);
-
-  const activeOrderIdsStr = orderIdsRef.current.sort().join(",");
-
-  const buildChannel = useCallback(() => {
-    const ids = orderIdsRef.current;
-    if (ids.length === 0) return supabase.channel("empty-channel");
-
-    const phone = lastPhoneRef.current || "";
-    const channel = supabase.channel(`public-search-${phone.replace(/\D/g, "")}`);
-
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "public_service_updates" },
-      handleRealtimeUpdate
-    );
-
-    return channel;
-  }, [activeOrderIdsStr, handleRealtimeUpdate]);
-
-  useReconnectableChannel(results.length > 0, buildChannel, fetchResults);
-
   // ─── Search handler ──────────────────────────────────────────────────────
   const handleSearch = async (forcedVal?: string) => {
     const val = (forcedVal !== undefined ? forcedVal : searchInput).trim();
@@ -186,13 +139,11 @@ export default function IndexPage() {
       return;
     }
 
-    lastPhoneRef.current = val;
     setSearching(true);
     setSearched(true);
 
     const data = await fetchByPhone(val);
     setResults(data);
-    orderIdsRef.current = data.map((r) => r.id);
     setSearching(false);
   };
 

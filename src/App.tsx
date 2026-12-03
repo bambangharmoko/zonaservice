@@ -34,7 +34,17 @@ const FinanceExpenses = lazy(() => import("./pages/finance/FinanceExpenses"));
 const FinanceReports = lazy(() => import("./pages/finance/FinanceReports"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchInterval: false,
+      refetchIntervalInBackground: false,
+      staleTime: Infinity,
+    },
+  },
+});
 
 const App = () => (
   <QueryClientProvider client={queryClient}>

@@ -32,6 +32,7 @@ import {
   Edit,
   DollarSign,
   ReceiptText,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
@@ -209,14 +210,27 @@ export default function FinanceExpenses() {
             </p>
           </div>
 
-          <Button
-            size="sm"
-            onClick={openAddModal}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Catat Pengeluaran Baru</span>
-          </Button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-1.5 text-xs"
+              title="Muat ulang data pengeluaran"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh Data</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={openAddModal}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Catat Pengeluaran Baru</span>
+            </Button>
+          </div>
         </div>
 
         {/* Metric Cards */}
