@@ -214,8 +214,7 @@ export default function OrderDetailPage() {
   const [statusNote, setStatusNote] = useState(() => sessionStorage.getItem("draft_statusNote") || "");
   const [statusDialogOpen, setStatusDialogOpen] = useState(() => sessionStorage.getItem("draft_statusDialogOpen") === "true");
 
-  // Split notes for Diagnosa → Menunggu Konfirmasi
-  const [publicNote, setPublicNote] = useState(() => sessionStorage.getItem("draft_publicNote") || "");
+  // Internal note for Diagnosa → Menunggu Persetujuan Pelanggan (opsional)
   const [internalDiagNote, setInternalDiagNote] = useState(() => sessionStorage.getItem("draft_internalDiagNote") || "");
 
   // Rollback dialogs
@@ -854,10 +853,9 @@ export default function OrderDetailPage() {
   useEffect(() => {
     sessionStorage.setItem("draft_statusNote", statusNote);
     sessionStorage.setItem("draft_statusDialogOpen", statusDialogOpen.toString());
-    sessionStorage.setItem("draft_publicNote", publicNote);
     sessionStorage.setItem("draft_internalDiagNote", internalDiagNote);
     sessionStorage.setItem("draft_pendingStatus", pendingStatus);
-  }, [statusNote, statusDialogOpen, publicNote, internalDiagNote, pendingStatus]);
+  }, [statusNote, statusDialogOpen, internalDiagNote, pendingStatus]);
 
   // Handle Chrome OOM tab recovery file extraction
   useEffect(() => {
@@ -1143,9 +1141,6 @@ export default function OrderDetailPage() {
     }
     if (ns === "Menunggu Persetujuan Pelanggan") {
       if (!validateEstimateForApproval()) return;
-    }
-    if (order.status === "Diagnosa" && ns === "Menunggu Persetujuan Pelanggan") {
-      setPublicNote("");
       setInternalDiagNote("");
       setPendingStatus(ns);
       setStatusDialogOpen(true);
@@ -1421,17 +1416,26 @@ export default function OrderDetailPage() {
 
     if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
       if (!validateEstimateForApproval()) return;
-    }
 
-    if (isDiagnosaToKonfirmasi) {
-      if (!publicNote.trim()) {
-        toast.error("Keterangan publik wajib diisi!");
-        return;
-      }
-      if (!internalDiagNote.trim()) {
-        toast.error("Keterangan internal wajib diisi!");
-        return;
-      }
+      const partsTotal = ticketSpareparts.reduce(
+        (sum, p) => sum + p.selling_price * p.quantity,
+        0
+      );
+      const laborVal = Number(techLaborCost || 0);
+      const totalEstimate = partsTotal + laborVal;
+      const partsSummaryText =
+        ticketSpareparts.length > 0
+          ? ticketSpareparts
+              .map(
+                (p) =>
+                  `${p.product_name} (${p.quantity}x @ Rp ${p.selling_price.toLocaleString("id-ID")})`
+              )
+              .join(", ")
+          : "Jasa Murni (Tanpa Sparepart)";
+      const actionPartText = techActionNote.trim()
+        ? ` | Tindakan: ${techActionNote.trim()}`
+        : "";
+      const autoPublicEstimateDescription = `[ESTIMASI BIAYA] Sparepart: ${partsSummaryText} | Biaya Jasa: Rp ${laborVal.toLocaleString("id-ID")} | Total Estimasi: Rp ${totalEstimate.toLocaleString("id-ID")}${actionPartText}`;
 
       // Sinkronkan estimasi jasa & flag jasa murni ke database sebelum ubah status
       try {
@@ -1447,8 +1451,8 @@ export default function OrderDetailPage() {
         return;
       }
 
-      // Upload diagnosis photos if any
-      if (diagnosisPhotos.length > 0) {
+      // Upload diagnosis photos if any (when transitioning from Diagnosa)
+      if (isDiagnosaToKonfirmasi && diagnosisPhotos.length > 0) {
         setUploadingDiagPhotos(true);
         try {
           for (const file of diagnosisPhotos) {
@@ -1484,18 +1488,21 @@ export default function OrderDetailPage() {
       await insertServiceUpdate({
         order_id: order.id,
         status: pendingStatus as any,
-        description: publicNote.trim(),
+        description: autoPublicEstimateDescription,
         updated_by: user!.id,
       });
-      await supabase.from("internal_notes").insert({
-        order_id: order.id,
-        user_id: user!.id,
-        content: `[Diagnosa Internal] ${internalDiagNote.trim()}`,
-        is_read_by: [user!.id],
-      } as any);
+
+      if (internalDiagNote.trim()) {
+        await supabase.from("internal_notes").insert({
+          order_id: order.id,
+          user_id: user!.id,
+          content: `[Diagnosa Internal] ${internalDiagNote.trim()}`,
+          is_read_by: [user!.id],
+        } as any);
+      }
+
       toast.success(`Status diupdate ke ${pendingStatus}`);
       setStatusDialogOpen(false);
-      setPublicNote("");
       setInternalDiagNote("");
       setDiagnosisPhotos([]);
       clearDrafts();
@@ -3199,103 +3206,125 @@ export default function OrderDetailPage() {
         >
           <DialogHeader>
             <DialogTitle>Update Status ke "{pendingStatus}"</DialogTitle>
-            <DialogDescription>Masukkan keterangan untuk perubahan status.</DialogDescription>
+            <DialogDescription>
+              {pendingStatus === "Menunggu Persetujuan Pelanggan"
+                ? "Periksa rincian estimasi biaya yang telah diisi sebelumnya. Keterangan internal bersifat opsional."
+                : "Masukkan keterangan untuk perubahan status."}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            {pendingStatus === "Menunggu Persetujuan Pelanggan" && (
-              <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-1">
-                <p className="font-semibold text-emerald-500">
-                  ✓ Rincian Estimasi Biaya Siap Dikirim ke Finance & Pelanggan
-                </p>
-                <p className="text-muted-foreground">
-                  • Sparepart:{" "}
-                  <strong className="text-foreground">
-                    {ticketSpareparts.length > 0
-                      ? `${ticketSpareparts.length} komponen (Rp ${ticketSpareparts
-                          .reduce((s, p) => s + p.selling_price * p.quantity, 0)
-                          .toLocaleString("id-ID")})`
-                      : "Jasa Murni (Tanpa Sparepart)"}
-                  </strong>
-                </p>
-                <p className="text-muted-foreground">
-                  • Estimasi Biaya Jasa:{" "}
-                  <strong className="text-foreground">
-                    Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
-                  </strong>
-                </p>
-              </div>
-            )}
-            {isDiagnosaToKonfirmasi ? (
+            {pendingStatus === "Menunggu Persetujuan Pelanggan" ? (
               <>
-                <div className="space-y-2">
-                  <Label>Keterangan Publik (ditampilkan ke pelanggan) *</Label>
-                  <Textarea
-                    value={publicNote}
-                    onChange={(e) => setPublicNote(e.target.value)}
-                    placeholder="Informasi untuk pelanggan..."
-                  />
+                <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-2">
+                  <p className="font-semibold text-emerald-500 flex items-center gap-1.5">
+                    ✓ Rincian Estimasi Biaya (Ditampilkan ke Pelanggan &amp; Finance)
+                  </p>
+                  {techActionNote.trim() && (
+                    <div className="text-muted-foreground">
+                      <span>Tindakan / Catatan Teknis: </span>
+                      <strong className="text-foreground">{techActionNote.trim()}</strong>
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <p className="text-muted-foreground font-medium">Rincian Sparepart / Komponen:</p>
+                    {ticketSpareparts.length > 0 ? (
+                      <ul className="space-y-0.5 pl-3 list-disc text-foreground">
+                        {ticketSpareparts.map((p) => (
+                          <li key={p.id}>
+                            <span className="font-medium">{p.product_name}</span> ({p.quantity}x @ Rp{" "}
+                            {p.selling_price.toLocaleString("id-ID")}) ={" "}
+                            <strong>Rp {(p.selling_price * p.quantity).toLocaleString("id-ID")}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="pl-2 font-medium text-foreground">• Jasa Murni (Tanpa Sparepart)</p>
+                    )}
+                  </div>
+                  <div className="flex justify-between text-muted-foreground pt-1 border-t border-emerald-500/20">
+                    <span>Estimasi Biaya Jasa:</span>
+                    <strong className="text-foreground">
+                      Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between text-sm font-bold text-emerald-500 pt-1 border-t border-emerald-500/30">
+                    <span>Total Estimasi Biaya:</span>
+                    <span>
+                      Rp{" "}
+                      {(
+                        ticketSpareparts.reduce(
+                          (s, p) => s + p.selling_price * p.quantity,
+                          0
+                        ) + Number(techLaborCost || 0)
+                      ).toLocaleString("id-ID")}
+                    </span>
+                  </div>
                 </div>
+
                 <div className="space-y-2">
-                  <Label>Keterangan Internal (hanya staf) *</Label>
+                  <Label>Keterangan Internal (hanya staf, opsional)</Label>
                   <Textarea
                     value={internalDiagNote}
                     onChange={(e) => setInternalDiagNote(e.target.value)}
-                    placeholder="Diagnosa teknis internal..."
+                    placeholder="Diagnosa teknis internal atau catatan tambahan untuk staf (opsional)..."
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label className="flex items-center gap-1">
-                    <Camera className="h-3 w-3" /> Lampiran Bukti Diagnosa (opsional)
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Unggah foto bukti kerusakan dari kamera atau galeri perangkat.
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="relative"
-                      onClick={() => {
-                        isCameraActiveRef.current = true;
-                        document.getElementById("camera-input")?.click();
-                      }}
-                    >
-                      <Camera className="h-3 w-3 mr-1" /> Kamera
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        isCameraActiveRef.current = true;
-                        document.getElementById("gallery-input")?.click();
-                      }}
-                    >
-                      <Upload className="h-3 w-3 mr-1" /> Galeri
-                    </Button>
-                  </div>
-                  {diagnosisPhotos.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {diagnosisPhotos.map((file, i) => (
-                        <div key={i} className="relative group">
-                          <img
-                            src={URL.createObjectURL(file)}
-                            alt={`Diagnosa ${i + 1}`}
-                            className="h-16 w-16 object-cover rounded-lg border border-border"
-                          />
-                          <button
-                            type="button"
-                            className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full h-4 w-4 text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                            onClick={() => setDiagnosisPhotos((prev) => prev.filter((_, j) => j !== i))}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
+
+                {isDiagnosaToKonfirmasi && (
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-1">
+                      <Camera className="h-3 w-3" /> Lampiran Bukti Diagnosa (opsional)
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Unggah foto bukti kerusakan dari kamera atau galeri perangkat.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="relative"
+                        onClick={() => {
+                          isCameraActiveRef.current = true;
+                          document.getElementById("camera-input")?.click();
+                        }}
+                      >
+                        <Camera className="h-3 w-3 mr-1" /> Kamera
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          isCameraActiveRef.current = true;
+                          document.getElementById("gallery-input")?.click();
+                        }}
+                      >
+                        <Upload className="h-3 w-3 mr-1" /> Galeri
+                      </Button>
                     </div>
-                  )}
-                </div>
+                    {diagnosisPhotos.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        {diagnosisPhotos.map((file, i) => (
+                          <div key={i} className="relative group">
+                            <img
+                              src={URL.createObjectURL(file)}
+                              alt={`Diagnosa ${i + 1}`}
+                              className="h-16 w-16 object-cover rounded-lg border border-border"
+                            />
+                            <button
+                              type="button"
+                              className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full h-4 w-4 text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              onClick={() => setDiagnosisPhotos((prev) => prev.filter((_, j) => j !== i))}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <div className="space-y-2">
