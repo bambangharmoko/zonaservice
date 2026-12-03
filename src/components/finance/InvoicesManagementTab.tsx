@@ -7,6 +7,7 @@ import {
   InvoiceTransactionTypeFilter,
   filterInvoicesByParams,
   getInvoiceTicketNumber,
+  getInvoiceQuotationNumber,
   getInvoiceTransactionType,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
@@ -678,6 +679,7 @@ export function InvoicesManagementTab({
                   filteredInvoices.map((inv) => {
                     const txType = getInvoiceTransactionType(inv);
                     const ticketNumber = getInvoiceTicketNumber(inv);
+                    const quoteRef = getInvoiceQuotationNumber(inv);
                     const unitSummary =
                       inv.device_info ||
                       inv.items?.map((i) => i.product_name).join(", ") ||
@@ -701,35 +703,49 @@ export function InvoicesManagementTab({
                       </td>
 
                       <td className="py-3 px-4 align-top">
-                        {txType === "service" ? (
-                          <div className="flex flex-col items-start gap-1">
+                        <div className="flex flex-col items-start gap-1">
+                          {txType === "service" ? (
+                            <>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold gap-1"
+                              >
+                                <Wrench className="h-3 w-3 shrink-0" />
+                                <span>Servis</span>
+                              </Badge>
+                              {ticketNumber && (
+                                <Link
+                                  to={`/dashboard/orders/${ticketNumber}`}
+                                  className="inline-flex items-center gap-1 text-[10.5px] font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline"
+                                  title={`Lihat Tiket #${ticketNumber} — ${unitSummary}`}
+                                >
+                                  <span>#{ticketNumber}</span>
+                                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                </Link>
+                              )}
+                            </>
+                          ) : (
                             <Badge
                               variant="outline"
-                              className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold gap-1"
+                              className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold gap-1"
                             >
-                              <Wrench className="h-3 w-3 shrink-0" />
-                              <span>Servis</span>
+                              <Package className="h-3 w-3 shrink-0" />
+                              <span>Penjualan Barang</span>
                             </Badge>
-                            {ticketNumber && (
-                              <Link
-                                to={`/dashboard/orders/${ticketNumber}`}
-                                className="inline-flex items-center gap-1 text-[10.5px] font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline"
-                                title={`Lihat Tiket #${ticketNumber} — ${unitSummary}`}
-                              >
-                                <span>#{ticketNumber}</span>
-                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                              </Link>
-                            )}
-                          </div>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold gap-1"
-                          >
-                            <Package className="h-3 w-3 shrink-0" />
-                            <span>Penjualan Barang</span>
-                          </Badge>
-                        )}
+                          )}
+                          {quoteRef && (
+                            <Link
+                              to={`/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                                inv.quotation_id || quoteRef
+                              )}`}
+                              className="inline-flex items-center gap-1 text-[10px] font-mono text-primary hover:underline"
+                              title={`Dibuat dari Surat Penawaran ${quoteRef}`}
+                            >
+                              <span>Ref: {quoteRef}</span>
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </Link>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 align-top">
                         <p className="font-semibold text-foreground">{inv.customer_name}</p>

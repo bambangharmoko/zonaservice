@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
 import {
   financeService,
   FinanceProduct,
@@ -49,6 +50,7 @@ import {
   FileText,
   PenTool,
   ExternalLink,
+  Building2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -74,9 +76,14 @@ export default function FinancePOS() {
   const queryInvoiceId = searchParams.get("invoiceId");
   const queryTab = searchParams.get("tab");
   const queryTicketId = searchParams.get("ticketId");
+  const queryQuotationId = searchParams.get("quotationId");
 
   const [entryTab, setEntryTab] = useState<"pos" | "quotation">(
-    queryTab === "quotation" || queryTicketId ? "quotation" : "pos"
+    queryQuotationId || queryTab === "pos"
+      ? "pos"
+      : queryTab === "quotation" || queryTicketId
+        ? "quotation"
+        : "pos"
   );
 
   const [products, setProducts] = useState<FinanceProduct[]>([]);
@@ -95,9 +102,11 @@ export default function FinancePOS() {
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [cart, setCart] = useState<CartItem[]>([]);
 
-  // Service Ticket Integration State
+  // Service Ticket & Approved Quotation Integration State
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [selectedTicketWarranty, setSelectedTicketWarranty] = useState<{ duration: number; notes: string }>({ duration: 0, notes: "" });
+  const [selectedQuotation, setSelectedQuotation] = useState<FinanceQuotation | null>(null);
+  const loadedQuotationRef = useRef<string | null>(null);
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [unbilledTickets, setUnbilledTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
@@ -105,9 +114,15 @@ export default function FinancePOS() {
 
   // Checkout states
   const [customerName, setCustomerName] = useState("Umum");
+  const [customerCompany, setCustomerCompany] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [discountType, setDiscountType] = useState<"fixed" | "percent">("fixed");
   const [discountValue, setDiscountValue] = useState<number>(0);
+  const [isTaxActive, setIsTaxActive] = useState(false);
+  const [taxType, setTaxType] = useState<string>("PPN");
+  const [taxRate, setTaxRate] = useState<number>(0);
+  const [taxOperation, setTaxOperation] = useState<"add" | "deduct">("add");
+  const [taxManualOverride, setTaxManualOverride] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"Tunai" | "Transfer" | "QRIS">("Tunai");
   const [amountPaid, setAmountPaid] = useState<number>(0);
   const [notes, setNotes] = useState("");
@@ -139,14 +154,195 @@ export default function FinancePOS() {
     loadData();
   }, []);
 
-  // React to URL query tab/ticketId switches
+  // React to URL query tab/ticketId/quotationId switches
   useEffect(() => {
-    if (queryTab === "quotation" || queryTicketId) {
+    if (queryQuotationId) {
+      setEntryTab("pos");
+    } else if (queryTab === "quotation" || queryTicketId) {
       setEntryTab("quotation");
     } else if (queryTab === "pos") {
       setEntryTab("pos");
     }
-  }, [queryTab, queryTicketId]);
+  }, [queryTab, queryTicketId, queryQuotationId]);
+
+  // Auto-fill POS cart when launched via ?quotationId=... from Kelola Penawaran
+  useEffect(() => {
+    if (!queryQuotationId) return;
+    if (loadedQuotationRef.current === queryQuotationId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const quote =
+          quotations.find(
+            (q) => q.id === queryQuotationId || q.quotation_number === queryQuotationId
+          ) || (await financeService.getQuotationById(queryQuotationId));
+
+        if (cancelled) return;
+        if (!quote) {
+          toast.error("Dokumen penawaran tidak ditemukan.");
+          return;
+        }
+
+        if (quote.is_invoiced || quote.status === "invoiced" || quote.invoice_id) {
+          loadedQuotationRef.current = queryQuotationId;
+          toast.info(
+            `Penawaran ${quote.quotation_number} sudah memiliki struk (${
+              quote.invoice_number || "ZS/INV"
+            }). Mengarahkan ke detail struk.`
+          );
+          navigate(
+            `/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(
+              quote.invoice_id || quote.invoice_number || ""
+            )}`,
+            { replace: true }
+          );
+          return;
+        }
+
+        if (quote.status !== "approved") {
+          loadedQuotationRef.current = queryQuotationId;
+          toast.warning(
+            "Hanya penawaran berstatus Disetujui yang dapat diterbitkan struknya."
+          );
+          return;
+        }
+
+        loadedQuotationRef.current = queryQuotationId;
+        setEntryTab("pos");
+        setSelectedQuotation(quote);
+        setCustomerName(quote.customer_name || quote.customer_company || "Umum");
+        setCustomerCompany(quote.customer_company || "");
+        setCustomerPhone(quote.customer_phone || "");
+        setDiscountType(quote.discount_type || "fixed");
+        setDiscountValue(Number(quote.discount_value || 0));
+
+        const taxActive = Boolean(quote.is_tax_active);
+        setIsTaxActive(taxActive);
+        setTaxType(quote.tax_type || "PPN");
+        setTaxRate(Number(quote.tax_rate ?? 0));
+        const netAfterDisc = Math.max(
+          0,
+          (quote.subtotal || 0) - (quote.total_discount || 0)
+        );
+        const resolvedTaxOp: "add" | "deduct" =
+          quote.tax_operation === "deduct" ||
+          ((quote.tax_amount || 0) > 0 && quote.grand_total < netAfterDisc) ||
+          (/pph/i.test(quote.tax_type || "") && quote.grand_total <= netAfterDisc)
+            ? "deduct"
+            : "add";
+        setTaxOperation(resolvedTaxOp);
+        const autoExpected = Math.round(
+          (netAfterDisc * (Number(quote.tax_rate) || 0)) / 100
+        );
+        const savedTaxAmt = Number(quote.tax_amount || 0);
+        setTaxManualOverride(
+          taxActive && savedTaxAmt !== autoExpected ? savedTaxAmt : null
+        );
+
+        let attachedTicket: any | null = null;
+        const ticketUsedProductIds = new Set<string>();
+        if (quote.ticket_id) {
+          try {
+            const { data: ticketRow } = await supabase
+              .from("service_orders")
+              .select("*")
+              .eq("id", quote.ticket_id)
+              .single();
+
+            if (!cancelled && ticketRow) {
+              attachedTicket = ticketRow;
+              const checks = (ticketRow.unit_checks || {}) as Record<string, any>;
+              const usedParts = (checks._used_spareparts || []) as TicketSparepart[];
+              usedParts.forEach((p) => {
+                if (p.product_id) ticketUsedProductIds.add(p.product_id);
+              });
+              const dur =
+                typeof ticketRow.warranty_duration === "number"
+                  ? ticketRow.warranty_duration
+                  : Number(checks._warranty_duration ?? 0);
+              const wNotes = ticketRow.warranty_notes || checks._warranty_notes || "";
+              setSelectedTicket(ticketRow);
+              setSelectedTicketWarranty({ duration: dur, notes: wNotes });
+            }
+          } catch {
+            // Fallback lightweight ticket object from quotation metadata
+            attachedTicket = {
+              id: quote.ticket_id,
+              ticket_number: quote.ticket_number,
+              customer_name: quote.customer_name,
+              customer_phone: quote.customer_phone,
+              device_type: quote.device_info,
+              status: "Siap diAmbil",
+            };
+            setSelectedTicket(attachedTicket);
+          }
+        } else {
+          setSelectedTicket(null);
+          setSelectedTicketWarranty({ duration: 0, notes: "" });
+        }
+
+        const latestProducts =
+          products.length > 0 ? products : await financeService.getProducts();
+        const prodMap = new Map(latestProducts.map((p) => [p.id, p]));
+
+        const convertedItems: CartItem[] = (quote.items || []).map((it, idx) => {
+          const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
+          const qty = Math.max(1, Number(it.quantity) || 1);
+          const effectiveUnitPrice =
+            it.item_discount && it.item_discount > 0
+              ? Math.max(0, Math.round((it.subtotal || 0) / qty))
+              : Number(it.unit_price || 0);
+          const alreadyDeductedOnTicket = Boolean(
+            quote.ticket_id &&
+              it.is_sparepart &&
+              (!it.product_id || ticketUsedProductIds.has(it.product_id))
+          );
+          const isServiceLabor = Boolean(
+            quote.ticket_id && !it.is_sparepart && !it.product_id
+          );
+
+          return {
+            id: `quote-${quote.id}-${idx}-${Date.now()}`,
+            product_id: it.product_id || undefined,
+            product_name: it.description,
+            sku: matchedProd?.sku || null,
+            purchase_price: matchedProd?.purchase_price ?? 0,
+            selling_price: effectiveUnitPrice,
+            quantity: qty,
+            max_stock: matchedProd?.stock,
+            unit: it.unit || matchedProd?.unit || "Pcs",
+            is_from_ticket: alreadyDeductedOnTicket,
+            is_service_labor: isServiceLabor,
+            product: matchedProd,
+          };
+        });
+
+        setCart(convertedItems);
+        setAmountPaid(Number(quote.grand_total || 0));
+        setNotes(
+          quote.ticket_number
+            ? `Tiket Servis #${quote.ticket_number} | Ref. Penawaran: ${quote.quotation_number}`
+            : `Ref. Penawaran: ${quote.quotation_number}`
+        );
+
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete("quotationId");
+        setSearchParams(nextParams, { replace: true });
+
+        toast.success(
+          `Penawaran ${quote.quotation_number} dimuat ke Kasir! Silakan pilih metode pembayaran.`
+        );
+      } catch (err) {
+        console.error("Failed to load quotation to POS:", err);
+        toast.error("Gagal menarik data penawaran ke kasir");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [queryQuotationId, quotations]);
 
   // Redirect stale ?invoiceId=... links to Kelola Penawaran & Struk Management Center
   useEffect(() => {
@@ -193,10 +389,11 @@ export default function FinancePOS() {
     setTicketModalOpen(false);
 
     // Auto-fill customer info
+    const checks = (order.unit_checks || {}) as Record<string, any>;
     if (order.customer_name) setCustomerName(order.customer_name);
+    setCustomerCompany(checks._customer_company || "");
     if (order.customer_phone) setCustomerPhone(order.customer_phone);
 
-    const checks = (order.unit_checks || {}) as Record<string, any>;
     const parts = (checks._used_spareparts || []) as TicketSparepart[];
     const techActionNote = checks._technician_action_note || "";
     const techLaborCost = Number(checks._service_labor_cost ?? order.estimated_cost ?? order.final_cost ?? 0);
@@ -254,6 +451,17 @@ export default function FinancePOS() {
     setSelectedTicketWarranty({ duration: 0, notes: "" });
     setCart(cart.filter((item) => !item.is_service_labor && !item.is_from_ticket));
     toast.info("Tiket servis dilepas dari kasir");
+  };
+
+  // Detach converted quotation
+  const handleDetachQuotation = () => {
+    setSelectedQuotation(null);
+    setIsTaxActive(false);
+    setTaxType("PPN");
+    setTaxRate(0);
+    setTaxOperation("add");
+    setTaxManualOverride(null);
+    toast.info("Tautan dokumen penawaran dilepas dari transaksi ini");
   };
 
   // Cart operations with Stock Validation
@@ -341,9 +549,17 @@ export default function FinancePOS() {
     setCart([]);
     setSelectedTicket(null);
     setSelectedTicketWarranty({ duration: 0, notes: "" });
+    setSelectedQuotation(null);
+    loadedQuotationRef.current = null;
     setCustomerName("Umum");
+    setCustomerCompany("");
     setCustomerPhone("");
     setDiscountValue(0);
+    setIsTaxActive(false);
+    setTaxType("PPN");
+    setTaxRate(0);
+    setTaxOperation("add");
+    setTaxManualOverride(null);
     setAmountPaid(0);
     setNotes("");
   };
@@ -361,7 +577,24 @@ export default function FinancePOS() {
     return Math.min(subtotal, discountValue || 0);
   }, [subtotal, discountType, discountValue]);
 
-  const grandTotal = Math.max(0, subtotal - discountAmount);
+  const netAfterDiscount = Math.max(0, subtotal - discountAmount);
+
+  const taxAmount = useMemo(() => {
+    if (!isTaxActive) return 0;
+    if (taxManualOverride !== null) return Math.max(0, Math.round(taxManualOverride));
+    return Math.round((netAfterDiscount * (taxRate || 0)) / 100);
+  }, [isTaxActive, taxManualOverride, netAfterDiscount, taxRate]);
+
+  const grandTotal = useMemo(() => {
+    if (!isTaxActive) return netAfterDiscount;
+    return taxOperation === "deduct"
+      ? Math.max(0, netAfterDiscount - taxAmount)
+      : netAfterDiscount + taxAmount;
+  }, [isTaxActive, netAfterDiscount, taxOperation, taxAmount]);
+
+  const dpRequirementAmount = grandTotal > 1_000_000 ? Math.round(grandTotal * 0.2) : 0;
+  const remainingAfterDp = grandTotal > 1_000_000 ? Math.max(0, grandTotal - dpRequirementAmount) : 0;
+
   const changeAmount = paymentMethod === "Tunai" ? Math.max(0, amountPaid - grandTotal) : 0;
 
   // Handle Quick Cash Buttons
@@ -387,7 +620,7 @@ export default function FinancePOS() {
         ? [selectedTicket.device_type, selectedTicket.device_brand, selectedTicket.device_model]
             .filter(Boolean)
             .join(" ")
-        : null;
+        : selectedQuotation?.device_info || null;
 
       const activeUsername =
         profile?.username?.trim() ||
@@ -398,8 +631,13 @@ export default function FinancePOS() {
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
         customer_company:
-          (selectedTicket?.unit_checks as any)?._customer_company || null,
+          customerCompany.trim() ||
+          selectedQuotation?.customer_company ||
+          (selectedTicket?.unit_checks as any)?._customer_company ||
+          null,
         customer_phone: customerPhone,
+        quotation_id: selectedQuotation ? selectedQuotation.id : null,
+        quotation_number: selectedQuotation ? selectedQuotation.quotation_number : null,
         ticket_id: selectedTicket ? selectedTicket.id : null,
         ticket_number: selectedTicket ? selectedTicket.ticket_number : null,
         device_info: deviceName,
@@ -415,9 +653,20 @@ export default function FinancePOS() {
         })),
         discount_type: discountType,
         discount_value: discountValue,
+        is_tax_active: isTaxActive,
+        tax_type: isTaxActive ? taxType : null,
+        tax_rate: isTaxActive ? taxRate : 0,
+        tax_amount: isTaxActive ? taxAmount : 0,
+        tax_operation: isTaxActive ? taxOperation : null,
         payment_method: paymentMethod,
         amount_paid: paymentMethod === "Tunai" ? amountPaid : grandTotal,
-        notes: notes || (selectedTicket ? `Tiket Servis #${selectedTicket.ticket_number}` : undefined),
+        notes:
+          notes ||
+          (selectedTicket
+            ? `Tiket Servis #${selectedTicket.ticket_number}`
+            : selectedQuotation
+              ? `Ref. Penawaran: ${selectedQuotation.quotation_number}`
+              : undefined),
         created_by: user?.id || null,
         author_name: activeUsername,
       });
@@ -647,6 +896,39 @@ export default function FinancePOS() {
                 </CardHeader>
 
                 <CardContent className="p-4 space-y-3.5">
+                  {/* Attached Quotation Banner (Conversion Flow) */}
+                  {selectedQuotation && (
+                    <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <FileText className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0 text-xs">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-blue-400 font-mono">
+                              {selectedQuotation.quotation_number}
+                            </span>
+                            <Badge className="text-[9px] bg-blue-500/20 text-blue-300 border-blue-500/30 px-1.5 py-0">
+                              Dari Penawaran Disetujui
+                            </Badge>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                            {selectedQuotation.customer_company
+                              ? `${selectedQuotation.customer_company} (${selectedQuotation.customer_name})`
+                              : selectedQuotation.customer_name}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleDetachQuotation}
+                        className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-rose-400 shrink-0"
+                        title="Lepas Tautan Penawaran"
+                      >
+                        <X className="h-3.5 w-3.5 mr-0.5" /> Lepas
+                      </Button>
+                    </div>
+                  )}
+
                   {/* Attached Ticket Banner */}
                   {selectedTicket && (
                     <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-start justify-between gap-2">
@@ -839,6 +1121,17 @@ export default function FinancePOS() {
                         />
                       </div>
                     </div>
+                    <div>
+                      <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                        <Building2 className="h-3 w-3" /> Perusahaan / Instansi (Opsional)
+                      </label>
+                      <Input
+                        placeholder="Nama Perusahaan / Instansi (jika ada)"
+                        value={customerCompany}
+                        onChange={(e) => setCustomerCompany(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
                   </div>
 
                   {/* Discount & Payment Method */}
@@ -986,10 +1279,34 @@ export default function FinancePOS() {
                         <span>-{formatRupiah(discountAmount)}</span>
                       </div>
                     )}
+                    {isTaxActive && taxAmount > 0 && (
+                      <div className="flex justify-between text-blue-400">
+                        <span>
+                          {taxType} ({taxRate}%)
+                        </span>
+                        <span>
+                          {taxOperation === "deduct" ? "-" : "+"}
+                          {formatRupiah(taxAmount)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-extrabold pt-2 border-t text-foreground min-w-0">
                       <span>Grand Total</span>
                       <span className="text-emerald-400 font-mono truncate" title={formatRupiah(grandTotal)}>{formatRupiah(grandTotal)}</span>
                     </div>
+
+                    {grandTotal > 1_000_000 && (
+                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] space-y-1 mt-1">
+                        <div className="flex justify-between items-center text-amber-500 font-semibold">
+                          <span>Ketentuan DP 20% (&gt; Rp 1 Juta):</span>
+                          <span className="font-mono">{formatRupiah(dpRequirementAmount)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-foreground">
+                          <span className="text-muted-foreground">Sisa Pelunasan (80%):</span>
+                          <span className="font-mono font-bold">{formatRupiah(remainingAfterDp)}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <Button

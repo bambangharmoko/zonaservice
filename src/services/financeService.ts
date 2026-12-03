@@ -56,6 +56,8 @@ export interface FinanceInvoiceItem {
 export interface FinanceInvoice {
   id: string;
   invoice_number: string;
+  quotation_id?: string | null;
+  quotation_number?: string | null;
   ticket_id?: string | null;
   ticket_number?: string | null;
   device_info?: string | null;
@@ -71,6 +73,11 @@ export interface FinanceInvoice {
   discount_type: "fixed" | "percent";
   discount_value: number;
   total_discount: number;
+  is_tax_active?: boolean;
+  tax_type?: string | null;
+  tax_rate?: number | null;
+  tax_amount?: number | null;
+  tax_operation?: "add" | "deduct" | null;
   total_hpp: number;
   grand_total: number;
   payment_method: "Tunai" | "Transfer" | "QRIS";
@@ -144,8 +151,13 @@ export interface FinanceQuotation {
   tax_type?: string | null;
   tax_rate?: number | null;
   tax_amount?: number | null;
+  tax_operation?: "add" | "deduct" | null;
   grand_total: number;
-  status: "draft" | "sent" | "approved" | "rejected" | "expired";
+  status: "draft" | "sent" | "approved" | "rejected" | "expired" | "invoiced";
+  is_invoiced?: boolean;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  invoiced_at?: string | null;
   approved_at?: string | null;
   notes?: string | null;
   created_by?: string | null;
@@ -230,6 +242,18 @@ export function getInvoiceTicketNumber(
   return match?.[1] || null;
 }
 
+export function getInvoiceQuotationNumber(
+  inv: Pick<FinanceInvoice, "quotation_number" | "notes">
+): string | null {
+  if (inv.quotation_number && inv.quotation_number.trim()) {
+    return inv.quotation_number.trim();
+  }
+  const match = (inv.notes || "").match(
+    /Ref\.?\s*Penawaran\s*:?\s*(ZS\/OFF-(?:SVC|BRG)\/[0-9]+\/[0-9]+)/i
+  );
+  return match?.[1] || null;
+}
+
 export function getInvoiceTransactionType(
   inv: Pick<FinanceInvoice, "ticket_id" | "ticket_number" | "device_info" | "notes" | "items">
 ): "service" | "retail" {
@@ -271,6 +295,7 @@ export function filterInvoicesByParams(
 
   return list.filter((inv) => {
     const ticketRef = getInvoiceTicketNumber(inv);
+    const quoteRef = getInvoiceQuotationNumber(inv);
     const txType = getInvoiceTransactionType(inv);
     const normPayment = normalizePaymentMethodFilter(inv.payment_method);
 
@@ -287,6 +312,7 @@ export function filterInvoicesByParams(
       (inv.customer_company || "").toLowerCase().includes(globalQ) ||
       (inv.customer_phone || "").toLowerCase().includes(globalQ) ||
       (ticketRef || "").toLowerCase().includes(globalQ) ||
+      (quoteRef || "").toLowerCase().includes(globalQ) ||
       (inv.device_info || "").toLowerCase().includes(globalQ) ||
       (inv.items || []).some((it) =>
         it.product_name.toLowerCase().includes(globalQ)
@@ -387,7 +413,7 @@ function getNextSequenceForPrefix(codes: Array<string | null | undefined>, prefi
 
 export function isQuotationExpired(q: Pick<FinanceQuotation, "status" | "valid_until">): boolean {
   if (q.status === "expired") return true;
-  if (q.status === "rejected" || q.status === "approved") return false;
+  if (q.status === "rejected" || q.status === "approved" || q.status === "invoiced") return false;
   if (!q.valid_until) return false;
   const todayStr = new Date().toISOString().split("T")[0];
   return q.valid_until < todayStr;
@@ -709,13 +735,24 @@ export const financeService = {
             inv.ticket_number ||
             cached?.ticket_number ||
             getInvoiceTicketNumber(inv);
+          const resolvedQuotationNo =
+            inv.quotation_number ||
+            cached?.quotation_number ||
+            getInvoiceQuotationNumber(inv);
           return {
             ...inv,
+            quotation_id: inv.quotation_id || cached?.quotation_id || null,
+            quotation_number: resolvedQuotationNo,
             ticket_id: inv.ticket_id || cached?.ticket_id || null,
             ticket_number: resolvedTicketNo,
             device_info: inv.device_info || cached?.device_info || null,
             customer_company:
               inv.customer_company || cached?.customer_company || null,
+            is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
+            tax_type: inv.tax_type || cached?.tax_type || null,
+            tax_rate: inv.tax_rate ?? cached?.tax_rate ?? null,
+            tax_amount: inv.tax_amount ?? cached?.tax_amount ?? null,
+            tax_operation: inv.tax_operation || cached?.tax_operation || null,
             warranty_duration:
               inv.warranty_duration ?? cached?.warranty_duration ?? null,
             warranty_start_date:
@@ -776,13 +813,15 @@ export const financeService = {
     customer_name: string;
     customer_company?: string | null;
     customer_phone?: string;
+    quotation_id?: string | null;
+    quotation_number?: string | null;
     ticket_id?: string | null;
     ticket_number?: string | null;
     device_info?: string | null;
     warranty_duration?: number | null;
     warranty_notes?: string | null;
     items: {
-      product_id?: string;
+      product_id?: string | null;
       product_name: string;
       purchase_price: number;
       selling_price: number;
@@ -791,12 +830,33 @@ export const financeService = {
     }[];
     discount_type: "fixed" | "percent";
     discount_value: number;
+    is_tax_active?: boolean;
+    tax_type?: string | null;
+    tax_rate?: number | null;
+    tax_amount?: number | null;
+    tax_operation?: "add" | "deduct" | null;
     payment_method: "Tunai" | "Transfer" | "QRIS";
     amount_paid: number;
     notes?: string;
     created_by?: string | null;
     author_name?: string | null;
   }): Promise<FinanceInvoice> {
+    // Guard anti-double-invoice for quotation conversions
+    if (payload.quotation_id) {
+      const existingQuote = await this.getQuotationById(payload.quotation_id);
+      if (
+        existingQuote &&
+        (existingQuote.is_invoiced || existingQuote.status === "invoiced") &&
+        existingQuote.invoice_id
+      ) {
+        throw new Error(
+          `Penawaran ${existingQuote.quotation_number} sudah diterbitkan struk sebelumnya (${
+            existingQuote.invoice_number || existingQuote.invoice_id
+          }).`
+        );
+      }
+    }
+
     // 1. Calculate totals
     const subtotal = payload.items.reduce((sum, item) => sum + item.selling_price * item.quantity, 0);
     const total_hpp = payload.items.reduce((sum, item) => sum + item.purchase_price * item.quantity, 0);
@@ -808,7 +868,27 @@ export const financeService = {
       total_discount = Math.min(subtotal, payload.discount_value || 0);
     }
 
-    const grand_total = Math.max(0, subtotal - total_discount);
+    const netAfterDiscount = Math.max(0, subtotal - total_discount);
+    const is_tax_active = Boolean(payload.is_tax_active);
+    const tax_type = is_tax_active ? (payload.tax_type?.trim() || "PPN") : null;
+    const tax_rate = is_tax_active ? Math.max(0, Number(payload.tax_rate) || 0) : 0;
+    const tax_operation: "add" | "deduct" =
+      payload.tax_operation === "deduct" ? "deduct" : "add";
+    const tax_amount = is_tax_active
+      ? Math.max(
+          0,
+          payload.tax_amount !== undefined && payload.tax_amount !== null
+            ? Math.round(Number(payload.tax_amount) || 0)
+            : Math.round((netAfterDiscount * tax_rate) / 100)
+        )
+      : 0;
+
+    const grand_total = is_tax_active
+      ? tax_operation === "deduct"
+        ? Math.max(0, netAfterDiscount - tax_amount)
+        : netAfterDiscount + tax_amount
+      : netAfterDiscount;
+
     const amount_paid = payload.payment_method === "Tunai" ? payload.amount_paid : grand_total;
     const change_amount = Math.max(0, amount_paid - grand_total);
 
@@ -824,10 +904,22 @@ export const financeService = {
       } catch {}
     }
 
+    let resolvedNotes = payload.notes?.trim() || "";
+    if (
+      payload.quotation_number &&
+      !resolvedNotes.includes(payload.quotation_number)
+    ) {
+      resolvedNotes = resolvedNotes
+        ? `${resolvedNotes} | Ref. Penawaran: ${payload.quotation_number}`
+        : `Ref. Penawaran: ${payload.quotation_number}`;
+    }
+
     const invoiceId = `inv-${Date.now()}`;
     const invoiceRecord: FinanceInvoice = {
       id: invoiceId,
       invoice_number,
+      quotation_id: payload.quotation_id || null,
+      quotation_number: payload.quotation_number || null,
       ticket_id: payload.ticket_id || null,
       ticket_number: payload.ticket_number || null,
       device_info: payload.device_info || null,
@@ -841,13 +933,18 @@ export const financeService = {
       discount_type: payload.discount_type,
       discount_value: payload.discount_value,
       total_discount,
+      is_tax_active,
+      tax_type,
+      tax_rate,
+      tax_amount,
+      tax_operation: is_tax_active ? tax_operation : null,
       total_hpp,
       grand_total,
       payment_method: payload.payment_method,
       amount_paid,
       change_amount,
       status: "paid",
-      notes: payload.notes || null,
+      notes: resolvedNotes || null,
       created_by: resolvedCreatorId,
       author_name: payload.author_name?.trim() || null,
       created_at: now.toISOString(),
@@ -871,9 +968,45 @@ export const financeService = {
 
     // 3. Persist to Supabase if available
     try {
-      const { data: dbInv, error: invErr } = await supabase
+      const insertInvoicePayload: Record<string, any> = {
+        invoice_number,
+        quotation_id: invoiceRecord.quotation_id,
+        quotation_number: invoiceRecord.quotation_number,
+        ticket_id: invoiceRecord.ticket_id,
+        ticket_number: invoiceRecord.ticket_number,
+        device_info: invoiceRecord.device_info,
+        customer_name: invoiceRecord.customer_name,
+        customer_company: invoiceRecord.customer_company,
+        customer_phone: invoiceRecord.customer_phone,
+        subtotal,
+        discount_type: invoiceRecord.discount_type,
+        discount_value: invoiceRecord.discount_value,
+        total_discount,
+        is_tax_active,
+        tax_type,
+        tax_rate,
+        tax_amount,
+        tax_operation: is_tax_active ? tax_operation : null,
+        total_hpp,
+        grand_total,
+        payment_method: invoiceRecord.payment_method,
+        amount_paid,
+        change_amount,
+        status: "paid",
+        notes: invoiceRecord.notes,
+        created_by: resolvedCreatorId,
+        author_name: invoiceRecord.author_name,
+      };
+
+      let { data: dbInv, error: invErr } = await supabase
         .from("finance_invoices" as any)
-        .insert([{
+        .insert([insertInvoicePayload])
+        .select()
+        .single();
+
+      // Fallback if extended columns haven't been migrated in DB yet
+      if (invErr) {
+        const legacyPayload = {
           invoice_number,
           customer_name: invoiceRecord.customer_name,
           customer_phone: invoiceRecord.customer_phone,
@@ -889,9 +1022,15 @@ export const financeService = {
           status: "paid",
           notes: invoiceRecord.notes,
           created_by: resolvedCreatorId,
-        }])
-        .select()
-        .single();
+        };
+        const retry = await supabase
+          .from("finance_invoices" as any)
+          .insert([legacyPayload])
+          .select()
+          .single();
+        dbInv = retry.data;
+        invErr = retry.error;
+      }
 
       if (!invErr && dbInv) {
         const dbId = (dbInv as any).id;
@@ -1022,7 +1161,55 @@ export const financeService = {
       }
     }
 
-    // 6. Save to local storage
+    // 6. If converted from an Approved Quotation, link invoice <-> quotation and mark 'invoiced'
+    if (payload.quotation_id) {
+      const invoicedAt = now.toISOString();
+      try {
+        const { error: qErr } = await supabase
+          .from("finance_quotations" as any)
+          .update({
+            status: "invoiced",
+            is_invoiced: true,
+            invoice_id: invoiceRecord.id,
+            invoice_number: invoiceRecord.invoice_number,
+            invoiced_at: invoicedAt,
+            updated_at: invoicedAt,
+          })
+          .eq("id", payload.quotation_id);
+
+        if (qErr && /is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(qErr.message || "")) {
+          await supabase
+            .from("finance_quotations" as any)
+            .update({
+              status: "invoiced",
+              updated_at: invoicedAt,
+            })
+            .eq("id", payload.quotation_id);
+        }
+      } catch (err) {
+        console.warn("Failed to mark quotation as invoiced in Supabase:", err);
+      }
+
+      const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+      setLocal(
+        STORAGE_KEYS.QUOTATIONS,
+        localQuotes.map((q) =>
+          q.id === payload.quotation_id
+            ? {
+                ...q,
+                status: "invoiced",
+                is_invoiced: true,
+                invoice_id: invoiceRecord.id,
+                invoice_number: invoiceRecord.invoice_number,
+                invoiced_at: invoicedAt,
+                updated_at: invoicedAt,
+              }
+            : q
+        )
+      );
+    }
+
+    // 7. Save to local storage
     const localInvoices = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
     setLocal(STORAGE_KEYS.INVOICES, [invoiceRecord, ...localInvoices]);
 
@@ -1121,6 +1308,57 @@ export const financeService = {
       } catch {
         // ignore
       }
+    }
+
+    // 2b. If invoice was converted from a Quotation, revert quotation back to 'approved' & unlinked
+    if (invoice.quotation_id || invoice.quotation_number) {
+      const targetQuoteId = invoice.quotation_id;
+      const targetQuoteNo = invoice.quotation_number;
+      try {
+        const matchField = targetQuoteId ? "id" : "quotation_number";
+        const matchVal = targetQuoteId || targetQuoteNo;
+        if (matchVal) {
+          const { error: revErr } = await supabase
+            .from("finance_quotations" as any)
+            .update({
+              status: "approved",
+              is_invoiced: false,
+              invoice_id: null,
+              invoice_number: null,
+              invoiced_at: null,
+              updated_at: now,
+            })
+            .eq(matchField, matchVal);
+
+          if (revErr && /is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(revErr.message || "")) {
+            await supabase
+              .from("finance_quotations" as any)
+              .update({ status: "approved", updated_at: now })
+              .eq(matchField, matchVal);
+          }
+        }
+      } catch (err) {
+        console.warn("Failed to revert quotation invoiced status on void:", err);
+      }
+
+      const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+      setLocal(
+        STORAGE_KEYS.QUOTATIONS,
+        localQuotes.map((q) =>
+          (targetQuoteId && q.id === targetQuoteId) ||
+          (targetQuoteNo && q.quotation_number === targetQuoteNo)
+            ? {
+                ...q,
+                status: "approved",
+                is_invoiced: false,
+                invoice_id: null,
+                invoice_number: null,
+                invoiced_at: null,
+                updated_at: now,
+              }
+            : q
+        )
+      );
     }
 
     // 3. Update status in Supabase
@@ -1716,15 +1954,45 @@ export const financeService = {
 
         const localCached = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
         const localById = new Map(localCached.map((l) => [l.id, l]));
+        const localInvoices = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
+        const activeInvByQuoteId = new Map<string, FinanceInvoice>();
+        localInvoices.forEach((inv) => {
+          if (inv.status !== "void" && inv.quotation_id && !activeInvByQuoteId.has(inv.quotation_id)) {
+            activeInvByQuoteId.set(inv.quotation_id, inv);
+          }
+        });
         const actorMap = await resolveActorIdentities(
           (quotes as any[]).map((q) => q.created_by)
         );
 
         const dbList = (quotes as unknown as FinanceQuotation[]).map((q) => {
           const cached = localById.get(q.id);
+          const linkedInv = activeInvByQuoteId.get(q.id);
           const actor = q.created_by ? actorMap[q.created_by] : undefined;
+          const isInvoiced = Boolean(
+            q.is_invoiced ||
+              q.status === "invoiced" ||
+              cached?.is_invoiced ||
+              cached?.status === "invoiced" ||
+              linkedInv
+          );
+          const resolvedStatus: FinanceQuotation["status"] = isInvoiced
+            ? "invoiced"
+            : q.status;
+
           return {
             ...q,
+            status: resolvedStatus,
+            is_invoiced: isInvoiced,
+            invoice_id: q.invoice_id || cached?.invoice_id || linkedInv?.id || null,
+            invoice_number:
+              q.invoice_number ||
+              cached?.invoice_number ||
+              linkedInv?.invoice_number ||
+              null,
+            invoiced_at:
+              q.invoiced_at || cached?.invoiced_at || linkedInv?.created_at || null,
+            tax_operation: q.tax_operation || cached?.tax_operation || null,
             signer_name: q.signer_name || actor?.full_name || cached?.signer_name || null,
             signer_role: q.signer_role || cached?.signer_role || actor?.role || null,
             quotation_type: q.quotation_type || (q.ticket_id || q.ticket_number ? "service" : "goods"),
@@ -1954,6 +2222,7 @@ export const financeService = {
       tax_type,
       tax_rate,
       tax_amount,
+      tax_operation: is_tax_active ? (isDeductTax ? "deduct" : "add") : null,
       grand_total,
       status: "sent",
       notes: payload.notes || null,
@@ -1990,6 +2259,7 @@ export const financeService = {
         tax_type,
         tax_rate,
         tax_amount,
+        tax_operation: is_tax_active ? (isDeductTax ? "deduct" : "add") : null,
         grand_total,
         status: "sent",
         notes: payload.notes || null,
@@ -2005,7 +2275,7 @@ export const financeService = {
       // Fallback if newer columns haven't been migrated in DB yet or ticket_number is still NOT NULL
       if (
         error &&
-        /quotation_type|digital_signature_url|signer_name|is_tax_active|tax_type|tax_rate|tax_amount|not-null|null value/i.test(
+        /quotation_type|digital_signature_url|signer_name|is_tax_active|tax_type|tax_rate|tax_amount|tax_operation|not-null|null value/i.test(
           error.message || ""
         )
       ) {
@@ -2016,6 +2286,7 @@ export const financeService = {
         delete insertHeader.tax_type;
         delete insertHeader.tax_rate;
         delete insertHeader.tax_amount;
+        delete insertHeader.tax_operation;
         if (insertHeader.ticket_number == null) insertHeader.ticket_number = "";
         if (insertHeader.device_info == null) insertHeader.device_info = "Pengadaan Barang & Komponen";
         const retry = await supabase
@@ -2365,6 +2636,7 @@ export const financeService = {
       tax_type,
       tax_rate,
       tax_amount,
+      tax_operation: is_tax_active ? (isDeductTax ? "deduct" : "add") : null,
       grand_total,
       notes: payload.notes || null,
       updated_at: isoNow,

@@ -34,6 +34,7 @@ type UnifiedStatusFilter =
   | "void"
   | "sent"
   | "approved"
+  | "invoiced"
   | "rejected"
   | "expired";
 
@@ -134,6 +135,7 @@ export default function FinanceDocuments({
     } else if (
       nextStatus === "sent" ||
       nextStatus === "approved" ||
+      nextStatus === "invoiced" ||
       nextStatus === "rejected" ||
       nextStatus === "expired"
     ) {
@@ -180,13 +182,14 @@ export default function FinanceDocuments({
       if (docTypeFilter === "goods" && qType !== "goods") return false;
 
       const isExp = isQuotationExpired(item);
+      const isInv = Boolean(item.is_invoiced || item.status === "invoiced" || item.invoice_id);
       if (statusFilter === "expired" && !isExp) return false;
       if (statusFilter === "sent" && (item.status !== "sent" || isExp))
         return false;
-      if (
-        (statusFilter === "approved" || statusFilter === "rejected") &&
-        item.status !== statusFilter
-      )
+      if (statusFilter === "invoiced" && !isInv) return false;
+      if (statusFilter === "approved" && (item.status !== "approved" || isInv))
+        return false;
+      if (statusFilter === "rejected" && item.status !== "rejected")
         return false;
 
       const dateStr = (item.date || item.created_at || "").slice(0, 10);
@@ -246,10 +249,12 @@ export default function FinanceDocuments({
     | "all"
     | "sent"
     | "approved"
+    | "invoiced"
     | "rejected"
     | "expired" =
     statusFilter === "sent" ||
     statusFilter === "approved" ||
+    statusFilter === "invoiced" ||
     statusFilter === "rejected" ||
     statusFilter === "expired"
       ? statusFilter
@@ -376,6 +381,7 @@ export default function FinanceDocuments({
                   <option value="void">Void (Struk)</option>
                   <option value="sent">Pending (Penawaran)</option>
                   <option value="approved">Disetujui (Penawaran)</option>
+                  <option value="invoiced">Diterbitkan Struk (Penawaran)</option>
                   <option value="rejected">Ditolak (Penawaran)</option>
                   <option value="expired">Expired (Penawaran)</option>
                 </select>

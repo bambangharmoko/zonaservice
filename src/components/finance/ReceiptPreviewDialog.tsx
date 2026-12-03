@@ -110,8 +110,18 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
         </div>
         <div className="flex justify-between">
           <span className="text-neutral-600">Pelanggan:</span>
-          <span className="font-bold text-black">{invoice.customer_name}</span>
+          <span className="font-bold text-black text-right">
+            {invoice.customer_company
+              ? `${invoice.customer_name} (${invoice.customer_company})`
+              : invoice.customer_name}
+          </span>
         </div>
+        {invoice.quotation_number && (
+          <div className="flex justify-between font-bold">
+            <span className="text-neutral-600">Ref. Penawaran:</span>
+            <span className="font-mono text-black">{invoice.quotation_number}</span>
+          </div>
+        )}
         {invoice.ticket_number && (
           <div className="flex justify-between font-bold">
             <span className="text-neutral-600">Ref. Tiket Servis:</span>
@@ -172,6 +182,17 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
           <div className="flex justify-between text-neutral-800">
             <span>Diskon:</span>
             <span>-{formatRupiahHelper(invoice.total_discount)}</span>
+          </div>
+        )}
+        {invoice.is_tax_active && (invoice.tax_amount || 0) > 0 && (
+          <div className="flex justify-between text-neutral-800">
+            <span>
+              {invoice.tax_type || "Pajak"} ({invoice.tax_rate || 0}%):
+            </span>
+            <span>
+              {invoice.tax_operation === "deduct" ? "-" : "+"}
+              {formatRupiahHelper(invoice.tax_amount || 0)}
+            </span>
           </div>
         )}
         <div className="flex justify-between font-extrabold text-[10px] pt-0.5 border-t border-neutral-300 text-black">

@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   XCircle,
   ExternalLink,
+  Receipt,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { format, parseISO } from "date-fns";
@@ -900,7 +901,10 @@ export function QuotationPreviewDialog({
                   </Link>
                 </Button>
               )}
-              {quotation?.status !== "approved" && onEdit && (
+              {quotation?.status !== "approved" &&
+                quotation?.status !== "invoiced" &&
+                !quotation?.is_invoiced &&
+                onEdit && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -910,6 +914,40 @@ export function QuotationPreviewDialog({
                   <Edit className="h-3.5 w-3.5" /> Edit / Pajak
                 </Button>
               )}
+              {quotation &&
+              (quotation.is_invoiced ||
+                quotation.status === "invoiced" ||
+                quotation.invoice_id) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  asChild
+                  className="text-xs border-emerald-500/40 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 gap-1 font-semibold"
+                >
+                  <Link
+                    to={`/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(
+                      quotation.invoice_id || quotation.invoice_number || ""
+                    )}`}
+                  >
+                    <Receipt className="h-3.5 w-3.5" />
+                    Lihat Struk {quotation.invoice_number ? `#${quotation.invoice_number}` : ""}
+                  </Link>
+                </Button>
+              ) : quotation?.status === "approved" ? (
+                <Button
+                  size="sm"
+                  asChild
+                  className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1 font-semibold"
+                >
+                  <Link
+                    to={`/dashboard/finance/pos?tab=pos&quotationId=${encodeURIComponent(
+                      quotation.id
+                    )}`}
+                  >
+                    <Receipt className="h-3.5 w-3.5" /> Cetak Struk / Buat Nota
+                  </Link>
+                </Button>
+              ) : null}
               {quotation?.status === "sent" && onApprove && (
                 <Button
                   size="sm"

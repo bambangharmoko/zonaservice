@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   financeService,
@@ -53,6 +53,8 @@ import {
   Package,
   Wrench,
   Edit,
+  Receipt,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -60,7 +62,7 @@ export interface QuotationsManagementTabProps {
   embedded?: boolean;
   externalSearch?: string;
   externalTypeFilter?: "all" | "service" | "goods";
-  externalStatusFilter?: "all" | "sent" | "approved" | "rejected" | "expired";
+  externalStatusFilter?: "all" | "sent" | "approved" | "invoiced" | "rejected" | "expired";
   externalStartDate?: string;
   externalEndDate?: string;
   signatureSignal?: number;
@@ -101,7 +103,7 @@ export function QuotationsManagementTab({
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "sent" | "approved" | "rejected" | "expired"
+    "all" | "sent" | "approved" | "invoiced" | "rejected" | "expired"
   >("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "service" | "goods">("all");
 
@@ -253,6 +255,14 @@ export function QuotationsManagementTab({
     quote: FinanceQuotation,
     nextStatus: "sent" | "approved" | "rejected" | "expired"
   ) => {
+    if (quote.is_invoiced || quote.status === "invoiced") {
+      toast.info(
+        `Penawaran ${quote.quotation_number} sudah diterbitkan struk (${
+          quote.invoice_number || "ZS/INV"
+        }). Void struk terkait terlebih dahulu bila ingin mengubah status.`
+      );
+      return;
+    }
     if (nextStatus === quote.status) return;
     if (nextStatus === "approved") {
       setApproveConfirmTarget(quote);
@@ -320,13 +330,18 @@ export function QuotationsManagementTab({
         q.items.some((it) => it.description.toLowerCase().includes(query));
 
       const isExp = isQuotationExpired(q);
+      const isInv = Boolean(q.is_invoiced || q.status === "invoiced" || q.invoice_id);
       const matchStatus =
         effectiveStatusFilter === "all" ||
         (effectiveStatusFilter === "expired"
           ? isExp
           : effectiveStatusFilter === "sent"
             ? q.status === "sent" && !isExp
-            : q.status === effectiveStatusFilter);
+            : effectiveStatusFilter === "invoiced"
+              ? isInv
+              : effectiveStatusFilter === "approved"
+                ? q.status === "approved" && !isInv
+                : q.status === effectiveStatusFilter);
       const matchType = effectiveTypeFilter === "all" || qType === effectiveTypeFilter;
 
       const dateStr = (q.date || q.created_at || "").slice(0, 10);
@@ -347,13 +362,18 @@ export function QuotationsManagementTab({
   const stats = useMemo(() => {
     const total = quotations.length;
     const sent = quotations.filter((q) => q.status === "sent" && !isQuotationExpired(q)).length;
-    const approved = quotations.filter((q) => q.status === "approved").length;
+    const invoiced = quotations.filter(
+      (q) => Boolean(q.is_invoiced || q.status === "invoiced" || q.invoice_id)
+    ).length;
+    const approved = quotations.filter(
+      (q) => q.status === "approved" && !q.is_invoiced && !q.invoice_id
+    ).length;
     const rejected = quotations.filter((q) => q.status === "rejected").length;
     const expired = quotations.filter((q) => isQuotationExpired(q)).length;
     const totalNominal = quotations
       .filter((q) => q.status !== "rejected")
       .reduce((sum, q) => sum + (q.grand_total || 0), 0);
-    return { total, sent, approved, rejected, expired, totalNominal };
+    return { total, sent, approved, invoiced, rejected, expired, totalNominal };
   }, [quotations]);
 
   const content = (
@@ -402,13 +422,13 @@ export function QuotationsManagementTab({
           <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
             <div className="min-w-0 flex-1">
               <p className="text-[10.5px] sm:text-xs text-muted-foreground font-medium truncate">
-                Disetujui Pelanggan
+                Disetujui / Terbit Struk
               </p>
               <p className="text-lg sm:text-2xl font-bold mt-0.5 text-success truncate">
-                {stats.approved}
+                {stats.approved + stats.invoiced}
               </p>
               <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">
-                Siap diproses
+                {stats.approved} Siap struk • {stats.invoiced} Sudah struk
               </p>
             </div>
             <div className="p-2 sm:p-3 bg-success/10 rounded-lg sm:rounded-xl text-success shrink-0">
@@ -510,6 +530,14 @@ export function QuotationsManagementTab({
               </Button>
               <Button
                 size="sm"
+                variant={statusFilter === "invoiced" ? "default" : "outline"}
+                className="h-7 text-xs shrink-0"
+                onClick={() => setStatusFilter("invoiced")}
+              >
+                Terbit Struk ({stats.invoiced})
+              </Button>
+              <Button
+                size="sm"
                 variant={statusFilter === "rejected" ? "default" : "outline"}
                 className="h-7 text-xs shrink-0"
                 onClick={() => setStatusFilter("rejected")}
@@ -567,6 +595,10 @@ export function QuotationsManagementTab({
                 const isGoods =
                   quote.quotation_type === "goods" ||
                   (!quote.ticket_id && !quote.ticket_number);
+                const isInvoiced = Boolean(
+                  quote.is_invoiced || quote.status === "invoiced" || quote.invoice_id
+                );
+                const isApprovedReady = quote.status === "approved" && !isInvoiced;
                 return (
                   <div
                     key={quote.id}
@@ -614,12 +646,22 @@ export function QuotationsManagementTab({
                               Pending (Menunggu Respon)
                             </Badge>
                           ))}
-                        {quote.status === "approved" && (
+                        {isApprovedReady && (
                           <Badge
                             variant="secondary"
                             className="bg-success/10 text-success text-[10px] border-success/20"
                           >
                             Disetujui Pelanggan
+                          </Badge>
+                        )}
+                        {isInvoiced && (
+                          <Badge
+                            variant="secondary"
+                            className="bg-emerald-600/15 text-emerald-500 text-[10px] border-emerald-500/30 gap-1"
+                          >
+                            <Receipt className="h-2.5 w-2.5" />
+                            Disetujui &amp; Diterbitkan Struk
+                            {quote.invoice_number ? ` (${quote.invoice_number})` : ""}
                           </Badge>
                         )}
                         {quote.status === "rejected" && (
@@ -711,7 +753,7 @@ export function QuotationsManagementTab({
                           <MessageCircle className="h-4 w-4" />
                         </Button>
 
-                        {quote.status !== "approved" && (
+                        {quote.status !== "approved" && !isInvoiced && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -724,27 +766,90 @@ export function QuotationsManagementTab({
                           </Button>
                         )}
 
-                        <select
-                          value={
-                            quote.status === "sent" && isQuotationExpired(quote)
-                              ? "expired"
-                              : quote.status
-                          }
-                          onChange={(e) =>
-                            handleManualStatusSelect(
-                              quote,
-                              e.target.value as "sent" | "approved" | "rejected" | "expired"
-                            )
-                          }
-                          aria-label="Ubah status penawaran"
-                          title="Ubah Status Penawaran Secara Manual"
-                          className="h-8 rounded-md border border-input bg-background px-2 text-xs font-medium cursor-pointer"
-                        >
-                          <option value="sent">Status: Pending</option>
-                          <option value="approved">Status: Disetujui</option>
-                          <option value="rejected">Status: Ditolak</option>
-                          <option value="expired">Status: Expired</option>
-                        </select>
+                        {/* Conversion Action: Approved -> Cetak Struk | Invoiced -> Lihat Struk | Others -> Disabled */}
+                        {isInvoiced ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            asChild
+                            className="h-8 text-xs gap-1 px-2.5 shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 font-semibold"
+                            title="Lihat Struk Nota yang telah diterbitkan (Anti-Double Invoice)"
+                          >
+                            <Link
+                              to={`/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(
+                                quote.invoice_id || quote.invoice_number || ""
+                              )}`}
+                            >
+                              <Receipt className="h-3.5 w-3.5" />
+                              <span>
+                                Lihat Struk {quote.invoice_number ? `#${quote.invoice_number}` : ""}
+                              </span>
+                              <ExternalLink className="h-3 w-3" />
+                            </Link>
+                          </Button>
+                        ) : isApprovedReady ? (
+                          <Button
+                            size="sm"
+                            asChild
+                            className="h-8 text-xs gap-1 px-2.5 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm font-semibold"
+                            title="Konversi penawaran ini menjadi Struk Nota (ZS/INV)"
+                          >
+                            <Link
+                              to={`/dashboard/finance/pos?tab=pos&quotationId=${encodeURIComponent(
+                                quote.id
+                              )}`}
+                            >
+                              <Receipt className="h-3.5 w-3.5" />
+                              <span>Cetak Struk / Buat Nota</span>
+                            </Link>
+                          </Button>
+                        ) : (
+                          <span
+                            className="inline-flex shrink-0"
+                            title="Hanya penawaran berstatus Disetujui yang dapat diterbitkan struknya"
+                          >
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled
+                              className="h-8 text-xs gap-1 px-2.5 opacity-50 pointer-events-none"
+                            >
+                              <Receipt className="h-3.5 w-3.5" />
+                              <span>Cetak Struk</span>
+                            </Button>
+                          </span>
+                        )}
+
+                        {isInvoiced ? (
+                          <span
+                            className="h-8 inline-flex items-center px-2.5 rounded-md border border-emerald-500/30 bg-emerald-500/5 text-[11px] font-medium text-emerald-500 shrink-0"
+                            title="Status terkunci karena Struk Nota telah diterbitkan"
+                          >
+                            Status: Invoiced
+                          </span>
+                        ) : (
+                          <select
+                            value={
+                              quote.status === "sent" && isQuotationExpired(quote)
+                                ? "expired"
+                                : quote.status
+                            }
+                            onChange={(e) =>
+                              handleManualStatusSelect(
+                                quote,
+                                e.target.value as "sent" | "approved" | "rejected" | "expired"
+                              )
+                            }
+                            aria-label="Ubah status penawaran"
+                            title="Ubah Status Penawaran Secara Manual"
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs font-medium cursor-pointer"
+                          >
+                            <option value="sent">Status: Pending</option>
+                            <option value="approved">Status: Disetujui</option>
+                            <option value="rejected">Status: Ditolak</option>
+                            <option value="expired">Status: Expired</option>
+                          </select>
+                        )}
 
                         <Button
                           variant="ghost"

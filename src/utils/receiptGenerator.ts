@@ -251,8 +251,17 @@ export async function renderReceiptToCanvas(
     "dd/MM/yyyy HH:mm"
   );
   drawMetaRow("Tanggal:", invoiceDateStr);
-  drawMetaRow("Pelanggan:", invoice.customer_name, true);
+  drawMetaRow(
+    "Pelanggan:",
+    invoice.customer_company
+      ? `${invoice.customer_name} (${invoice.customer_company})`
+      : invoice.customer_name,
+    true
+  );
 
+  if (invoice.quotation_number) {
+    drawMetaRow("Ref. Penawaran:", invoice.quotation_number, true);
+  }
   if (invoice.ticket_number) {
     drawMetaRow("Ref. Tiket Servis:", `#${invoice.ticket_number}`, true);
   }
@@ -343,6 +352,16 @@ export async function renderReceiptToCanvas(
   drawCalcRow("Subtotal:", formatRupiah(invoice.subtotal));
   if (invoice.total_discount > 0) {
     drawCalcRow("Diskon:", `-${formatRupiah(invoice.total_discount)}`, false, 11, "#b91c1c");
+  }
+  if (invoice.is_tax_active && (invoice.tax_amount || 0) > 0) {
+    const isDeductTax = invoice.tax_operation === "deduct";
+    drawCalcRow(
+      `${invoice.tax_type || "Pajak"} (${invoice.tax_rate || 0}%):`,
+      `${isDeductTax ? "-" : "+"}${formatRupiah(invoice.tax_amount || 0)}`,
+      false,
+      11,
+      isDeductTax ? "#b91c1c" : "#1d4ed8"
+    );
   }
 
   drawSolidLine(curY - 2, "#000000");
@@ -650,15 +669,25 @@ export function formatWhatsAppReceiptText(inv: FinanceInvoice): string {
       : "";
 
   const trackText = trackUrl ? `\n🔍 *Lacak Status Tiket Servis:* ${trackUrl}` : "";
+  const taxText =
+    inv.is_tax_active && (inv.tax_amount || 0) > 0
+      ? `🧾 *${inv.tax_type || "Pajak"} (${inv.tax_rate || 0}%):* ${
+          inv.tax_operation === "deduct" ? "-" : "+"
+        }${formatRupiah(inv.tax_amount || 0)}\n`
+      : "";
 
   return (
-    `Halo Bapak/Ibu *${inv.customer_name}*,\n\n` +
+    `Halo Bapak/Ibu *${inv.customer_name}*${
+      inv.customer_company ? ` (${inv.customer_company})` : ""
+    },\n\n` +
     `Terima kasih telah bertransaksi di *Zona Service Balikpapan*! 🙏\n\n` +
     `📄 *No. Nota:* ${inv.invoice_number}\n` +
     `📅 *Tanggal:* ${safeFormatDate(inv.date || inv.created_at, "dd/MM/yyyy HH:mm")}\n` +
+    (inv.quotation_number ? `📋 *Ref. Penawaran:* ${inv.quotation_number}\n` : "") +
     (inv.ticket_number ? `🔖 *Ref. Tiket:* #${inv.ticket_number}\n` : "") +
     (inv.device_info ? `💻 *Perangkat:* ${inv.device_info}\n` : "") +
     `\n*Rincian Pembelian / Servis:*\n${itemsText}\n\n` +
+    taxText +
     `💰 *Total:* ${formatRupiah(inv.grand_total)}\n` +
     `💳 *Pembayaran (${inv.payment_method}):* ${formatRupiah(inv.amount_paid)}\n` +
     (inv.change_amount > 0 ? `💵 *Kembalian:* ${formatRupiah(inv.change_amount)}\n` : "") +
