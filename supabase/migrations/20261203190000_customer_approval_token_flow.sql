@@ -1,12 +1,20 @@
 -- Migration: Customer Self-Approval Flow via Unique Token & WhatsApp Verification Link
 -- Date: 2026-12-03
 
--- 1. Extend service_orders with customer approval token & status tracking
+-- 1. Extend service_orders with lock/popup flags (idempotent) + customer approval token & status tracking
 ALTER TABLE public.service_orders
+  ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS show_acc_popup BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS approval_token TEXT,
   ADD COLUMN IF NOT EXISTS approval_token_created_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS approval_status TEXT DEFAULT 'pending',
   ADD COLUMN IF NOT EXISTS approval_decided_at TIMESTAMPTZ;
+
+-- Backfill is_locked for any active pending quotation if 20261203180000 was not run separately
+UPDATE public.service_orders
+SET is_locked = true
+WHERE is_locked = false
+  AND COALESCE(unit_checks->'_latest_quotation'->>'status', '') IN ('sent', 'draft');
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_service_orders_approval_token
   ON public.service_orders(approval_token)
