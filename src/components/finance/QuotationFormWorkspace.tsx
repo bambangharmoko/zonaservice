@@ -577,13 +577,14 @@ export function QuotationFormWorkspace({
     try {
       const resolvedCustomerName = customerName.trim() || customerCompany.trim();
 
-      if (quotationType === "goods" && saveNewCustomer) {
+      if (quotationType === "goods" && saveNewCustomer && user?.id) {
         try {
-          await financeService.upsertSavedCustomer({
+          await financeService.createSavedCustomer({
             customer_name: resolvedCustomerName,
             customer_phone: customerPhone.trim(),
             customer_email: customerEmail.trim() || null,
             nama_perusahaan: customerCompany.trim() || null,
+            created_by: user.id,
           });
           onCustomerSaved?.();
         } catch (err) {
