@@ -22,12 +22,27 @@ precacheAndRoute(self.__WB_MANIFEST);
 // Hapus cache dari versi lama
 cleanupOutdatedCaches();
 
+// ── Bypass WebSocket / Supabase Realtime completely in PWA Service Worker ──
+self.addEventListener("fetch", (event: FetchEvent) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (
+    request.headers.get("upgrade")?.toLowerCase() === "websocket" ||
+    url.protocol === "ws:" ||
+    url.protocol === "wss:" ||
+    url.pathname.includes("/realtime/")
+  ) {
+    // Let the browser handle WebSocket handshakes and Realtime traffic directly without SW interception
+    return;
+  }
+});
+
 // ── Navigation fallback (SPA routing) ──────────────────────────────────────
 // Semua navigasi ke URL yang tidak di-cache → sajikan index.html dari cache
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-    // Jangan intercept service worker itu sendiri atau asset Firebase
-    denylist: [/\/firebase-messaging-sw\.js/, /\/staff-notifications-sw\.js/],
+    // Jangan intercept service worker itu sendiri, endpoint realtime, atau asset Firebase
+    denylist: [/\/firebase-messaging-sw\.js/, /\/staff-notifications-sw\.js/, /\/realtime\//],
   })
 );
 
@@ -68,10 +83,13 @@ registerRoute(
   })
 );
 
-// 4. Supabase REST API — NetworkFirst (data real-time), fallback ke cache
+// 4. Supabase REST API — NetworkFirst (data real-time), fallback ke cache (skip realtime/ws)
 registerRoute(
-  ({ url }) =>
-    url.hostname.includes("supabase.co") && url.pathname.includes("/rest/"),
+  ({ url, request }) =>
+    request.method === "GET" &&
+    url.hostname.includes("supabase.co") &&
+    url.pathname.includes("/rest/") &&
+    !url.pathname.includes("/realtime/"),
   new NetworkFirst({
     cacheName: "supabase-api",
     networkTimeoutSeconds: 10,

@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   financeService,
   FinanceProduct,
@@ -39,7 +40,6 @@ import {
   AlertTriangle,
   CheckCircle,
   TrendingUp,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
@@ -77,8 +77,8 @@ export default function FinanceInventory() {
     description: "",
   });
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const results = await Promise.allSettled([
         financeService.getProducts(),
@@ -89,13 +89,20 @@ export default function FinanceInventory() {
     } catch (err) {
       console.error("Failed to load inventory:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useRealtimeSync(
+    ["finance_products", "finance_stock_logs", "finance_invoices", "service_orders"],
+    () => {
+      loadData(true);
+    }
+  );
 
   const categories = useMemo(() => {
     const set = new Set(products.map((p) => p.category));
@@ -264,18 +271,7 @@ export default function FinanceInventory() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={loadData}
-              disabled={loading}
-              className="gap-1.5 text-xs"
-              title="Muat ulang data stok barang"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              <span>Refresh Data</span>
-            </Button>
+          <div className="flex items-center gap-2">
             <Button
               size="sm"
               variant="outline"

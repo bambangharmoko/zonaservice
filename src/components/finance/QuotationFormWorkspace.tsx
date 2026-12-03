@@ -11,6 +11,7 @@ import {
   resolvePrimaryRole,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   formatRupiah,
   getQuotationPaymentTerms,
@@ -307,6 +308,18 @@ export function QuotationFormWorkspace({
       setLoadingOrders(false);
     }
   };
+
+  useRealtimeSync(
+    ["service_orders", "finance_quotations"],
+    () => {
+      if (!ticketSelectorOpen) return;
+      financeService
+        .getServiceOrdersForQuotation()
+        .then((orders) => setServiceOrders(orders))
+        .catch(() => {});
+    },
+    { enabled: ticketSelectorOpen }
+  );
 
   const handleSelectTicket = (
     order: any,

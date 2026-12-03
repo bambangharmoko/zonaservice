@@ -4,6 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { RealtimeProvider } from "@/contexts/RealtimeProvider";
 import { ProtectedRoute, OwnerRoute, AdminRoute, NonTechnicianRoute, FinanceRoute } from "@/components/ProtectedRoute";
 import { lazy, Suspense } from "react";
 import { AppLoading } from "@/components/AppLoading";
@@ -37,11 +38,9 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-      refetchInterval: false,
-      refetchIntervalInBackground: false,
-      staleTime: Infinity,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+      staleTime: 0,
     },
   },
 });
@@ -53,7 +52,8 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <AuthProvider>
-          {/* Banner "Buka di Aplikasi" — muncul jika PWA sudah terinstall tapi user buka di browser */}
+          <RealtimeProvider>
+            {/* Banner "Buka di Aplikasi" — muncul jika PWA sudah terinstall tapi user buka di browser */}
           <OpenInAppBanner />
           <BackButtonHandler />
           <ErrorBoundary>
@@ -87,6 +87,7 @@ const App = () => (
               </Routes>
             </Suspense>
           </ErrorBoundary>
+          </RealtimeProvider>
         </AuthProvider>
       </BrowserRouter>
       {/* PWA install prompt — muncul di semua halaman jika PWA belum terinstall */}

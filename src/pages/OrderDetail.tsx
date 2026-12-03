@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useParams, useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
+import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -839,6 +840,53 @@ export default function OrderDetailPage() {
     fetchNotes();
     fetchTechnicians();
   }, [ticketId]);
+
+  // ─── Realtime: auto-refresh when other devices make changes ───────────────
+  const buildOrderDetailChannel = useCallback(
+    () => {
+      const channel = supabase.channel(`order-detail-${ticketId}`);
+      // Listen to changes on the specific order
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => {
+        fetchData();
+      });
+      // Listen to status updates (timeline)
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "service_updates" }, () => {
+        fetchData();
+      });
+      // Listen to photo changes
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "service_photos" }, () => {
+        fetchData();
+      });
+      // Listen to internal notes changes
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "internal_notes" }, () => {
+        fetchNotes();
+      });
+      // Listen to quotation approval/rejection changes from Finance
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "finance_quotations" }, () => {
+        fetchData();
+      });
+      // Listen to invoice creation/void changes from Finance
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "finance_invoices" }, () => {
+        fetchData();
+      });
+      return channel;
+    },
+    [ticketId],
+  );
+
+  const isCameraActiveRef = useRef(false);
+
+  useReconnectableChannel(!!ticketId, buildOrderDetailChannel, () => {
+    if (isCameraActiveRef.current) {
+      // Prevent data fetch from resetting UI state right after camera closes
+      setTimeout(() => {
+        isCameraActiveRef.current = false;
+      }, 1000);
+      return;
+    }
+    fetchData();
+    fetchNotes();
+  });
 
   useEffect(() => {
     sessionStorage.setItem("draft_statusNote", statusNote);
@@ -2292,22 +2340,9 @@ export default function OrderDetailPage() {
             <StickyNote className="h-3 w-3 mr-1" /> Notepad
             {hasUnreadNotes && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-destructive" />}
           </Button>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                fetchData();
-                fetchNotes();
-              }}
-              title="Muat ulang data tiket"
-            >
-              <RefreshCw className="h-3 w-3 mr-1" /> Refresh Data
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => window.print()}>
-              <Printer className="h-3 w-3 mr-1" /> Cetak
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={() => window.print()}>
+            <Printer className="h-3 w-3 mr-1" /> Cetak
+          </Button>
         </div>
 
         {isTechnician && !isMyTicket && (

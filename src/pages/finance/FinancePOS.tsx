@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import { supabase } from "@/integrations/supabase/client";
 import {
   financeService,
@@ -52,7 +53,6 @@ import {
   PenTool,
   ExternalLink,
   Building2,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -134,10 +134,8 @@ export default function FinancePOS() {
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
   const [previewQuotation, setPreviewQuotation] = useState<FinanceQuotation | null>(null);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
-  const [refreshingData, setRefreshingData] = useState(false);
 
-  const loadData = async () => {
-    setRefreshingData(true);
+  const loadData = useCallback(async () => {
     try {
       const results = await Promise.allSettled([
         financeService.getProducts(),
@@ -145,20 +143,53 @@ export default function FinancePOS() {
         financeService.getSavedCustomers(),
         financeService.getFinanceSettings(),
       ]);
-      if (results[0].status === "fulfilled") setProducts(results[0].value);
+      if (results[0].status === "fulfilled") {
+        const nextProducts = results[0].value;
+        setProducts(nextProducts);
+        setCart((prevCart) =>
+          prevCart.map((item) => {
+            if (!item.product_id || item.is_from_ticket || item.is_service_labor) return item;
+            const updatedProd = nextProducts.find((p) => p.id === item.product_id);
+            if (!updatedProd) return item;
+            return {
+              ...item,
+              max_stock: updatedProd.stock,
+              product: updatedProd,
+            };
+          })
+        );
+      }
       if (results[1].status === "fulfilled") setQuotations(results[1].value);
       if (results[2].status === "fulfilled") setSavedCustomers(results[2].value);
       if (results[3].status === "fulfilled") setFinanceSettings(results[3].value);
     } catch (err) {
       console.warn("Partial load warning on POS data:", err);
-    } finally {
-      setRefreshingData(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useRealtimeSync(
+    [
+      "finance_products",
+      "finance_quotations",
+      "finance_invoices",
+      "saved_customers",
+      "finance_settings",
+      "service_orders",
+    ],
+    () => {
+      loadData();
+      if (ticketModalOpen) {
+        financeService
+          .getUnbilledServiceOrders()
+          .then((orders) => setUnbilledTickets(orders))
+          .catch(() => {});
+      }
+    }
+  );
 
   // React to URL query tab/ticketId/quotationId switches
   useEffect(() => {
@@ -755,18 +786,6 @@ export default function FinancePOS() {
                 <span>TTD Digital & Rekening</span>
               </Button>
             )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadData}
-              disabled={refreshingData}
-              className="text-xs h-9 gap-1.5"
-              title="Muat ulang data produk, penawaran, dan pelanggan"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshingData ? "animate-spin" : ""}`} />
-              <span>Refresh Data</span>
-            </Button>
 
             <Button
               variant="outline"

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
@@ -10,6 +10,7 @@ import {
   isQuotationExpired,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   QuotationPreviewDialog,
   printQuotationA4,
@@ -122,8 +123,8 @@ export function QuotationsManagementTab({
     useState<FinanceQuotation | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadAllData = async () => {
-    setLoading(true);
+  const loadAllData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const results = await Promise.allSettled([
         financeService.getQuotations(),
@@ -131,7 +132,13 @@ export function QuotationsManagementTab({
         financeService.getSavedCustomers(),
         financeService.getFinanceSettings(),
       ]);
-      if (results[0].status === "fulfilled") setQuotations(results[0].value);
+      if (results[0].status === "fulfilled") {
+        const nextQuotes = results[0].value;
+        setQuotations(nextQuotes);
+        setPreviewQuotation((curr) =>
+          curr ? nextQuotes.find((q) => q.id === curr.id) || curr : null
+        );
+      }
       if (results[1].status === "fulfilled") setProducts(results[1].value);
       if (results[2].status === "fulfilled") setSavedCustomers(results[2].value);
       if (results[3].status === "fulfilled") setFinanceSettings(results[3].value);
@@ -139,21 +146,35 @@ export function QuotationsManagementTab({
     } catch (err) {
       console.warn("Load quotations warning:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [onQuotationsUpdated]);
 
   useEffect(() => {
     loadAllData();
-  }, []);
+  }, [loadAllData]);
+
+  useRealtimeSync(
+    [
+      "finance_quotations",
+      "finance_quotation_items",
+      "finance_products",
+      "saved_customers",
+      "finance_invoices",
+      "service_orders",
+    ],
+    () => {
+      loadAllData(true);
+    }
+  );
 
   useEffect(() => {
     if (signatureSignal > 0) setSignatureModalOpen(true);
   }, [signatureSignal]);
 
   useEffect(() => {
-    if (refreshSignal > 0) loadAllData();
-  }, [refreshSignal]);
+    if (refreshSignal > 0) loadAllData(true);
+  }, [refreshSignal, loadAllData]);
 
   // Redirect ?ticketId=... to Transaksi & Penawaran Baru Tab 2
   useEffect(() => {

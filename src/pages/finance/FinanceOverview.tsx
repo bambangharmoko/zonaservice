@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   financeService,
   FinanceInvoice,
@@ -26,7 +27,6 @@ import {
   ShoppingBag,
   FileText,
   Users,
-  RefreshCw,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -51,8 +51,8 @@ export default function FinanceOverview() {
   const [period, setPeriod] = useState<PeriodFilter>("this_month");
   const [loading, setLoading] = useState(true);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const results = await Promise.allSettled([
         financeService.getInvoices(),
@@ -67,13 +67,20 @@ export default function FinanceOverview() {
     } catch (err) {
       console.error("Failed to load finance data:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useRealtimeSync(
+    ["finance_invoices", "finance_invoice_items", "finance_quotations", "finance_expenses", "finance_products", "service_orders"],
+    () => {
+      loadData(true);
+    }
+  );
 
   // Filter by selected period
   const { filteredInvoices, filteredExpenses, dateLabel } = useMemo(() => {
@@ -226,18 +233,6 @@ export default function FinanceOverview() {
                 Semua
               </button>
             </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadData}
-              disabled={loading}
-              className="gap-1.5"
-              title="Muat ulang data keuangan terbaru"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              <span>Refresh Data</span>
-            </Button>
 
             <Link to="/dashboard/finance/pos">
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm">

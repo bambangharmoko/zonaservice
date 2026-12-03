@@ -33,7 +33,21 @@ if ("serviceWorker" in navigator) {
 
         const updateSW = registerSW({
           immediate: true,
-          onRegisteredSW(swUrl) {
+          onRegisteredSW(swUrl, registration) {
+            if (registration) {
+              // Cek update segera saat tab/PWA dibuka kembali
+              document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "visible") {
+                  registration.update().catch(() => {});
+                }
+              });
+              // Cek update setiap 15 menit
+              setInterval(() => {
+                registration.update().catch((err) =>
+                  console.warn("[PWA] SW update check failed:", err)
+                );
+              }, 15 * 60 * 1000);
+            }
             console.info("[PWA] Service Worker terdaftar:", swUrl);
           },
           onOfflineReady() {

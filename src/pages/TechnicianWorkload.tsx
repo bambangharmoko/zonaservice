@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
+import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -108,6 +109,15 @@ export default function TechnicianWorkload() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const buildWorkloadChannel = useCallback(
+    () => supabase
+      .channel("workload-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, fetchData),
+    [fetchData],
+  );
+
+  useReconnectableChannel(true, buildWorkloadChannel, fetchData);
 
   // Kirim reminder untuk 1 tiket tertentu ke teknisi
   const sendSingleTicketReminder = async (e: React.MouseEvent, orderId: string, ticketNumber: string, techName: string) => {

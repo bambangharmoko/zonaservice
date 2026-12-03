@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { isRunningAsPWA, openInPWA } from "@/utils/pwa-redirect";
 import { supabase } from "@/integrations/supabase/client";
+import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -231,18 +232,57 @@ export default function TrackPage() {
     fetchData();
   }, [ticketId, fetchData]);
 
+  // ─── Realtime: auto-refresh when order status changes ─────────────────────
+  // The channel is keyed by the resolved order UUID (not ticketId string) so
+  // Supabase can apply row-level filters. This also means the channel only
+  // activates after the first fetch resolves — preventing a race where we
+  // subscribe before we know which row to watch.
+  const buildTrackChannel = useCallback(
+    () => {
+      // Use a stable callback via ref so channel builders never capture stale
+      // fetchData closures and don't need fetchData in their dependency array.
+      const onData = () => fetchDataRef.current();
+
+      const channel = supabase.channel(`track-order-${orderId}`);
+      // Use the proxy table that is not blocked by RLS for public users
+      // This will trigger a refetch whenever the order status is updated
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "public_service_updates", filter: `order_id=eq.${orderId}` },
+        onData,
+      );
+      return channel;
+    },
+    // Re-build the channel only when the resolved order UUID changes.
+    // fetchData is intentionally omitted — accessed via fetchDataRef instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orderId],
+  );
+
+  // Activate realtime only after the order UUID is known (i.e. after first fetch).
+  useReconnectableChannel(!!orderId, buildTrackChannel, fetchData);
+
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
+      fetchData();
+    };
+    const handleFocus = () => fetchData();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") fetchData();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, []);
+  }, [fetchData]);
 
   if (fetchError && !loading) {
     return (

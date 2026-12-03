@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   financeService,
   FinanceInvoice,
@@ -77,8 +78,8 @@ export default function FinanceDocuments({
   const [signatureSignal, setSignatureSignal] = useState(0);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
-  const loadDocumentsSummary = async () => {
-    setLoadingInvoices(true);
+  const loadDocumentsSummary = useCallback(async (silent = false) => {
+    if (!silent) setLoadingInvoices(true);
     try {
       const results = await Promise.allSettled([
         financeService.getInvoices(),
@@ -89,13 +90,26 @@ export default function FinanceDocuments({
     } catch (err) {
       console.warn("Partial load warning on finance documents:", err);
     } finally {
-      setLoadingInvoices(false);
+      if (!silent) setLoadingInvoices(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadDocumentsSummary();
-  }, []);
+  }, [loadDocumentsSummary]);
+
+  useRealtimeSync(
+    [
+      "finance_invoices",
+      "finance_invoice_items",
+      "finance_quotations",
+      "finance_quotation_items",
+      "service_orders",
+    ],
+    () => {
+      loadDocumentsSummary(true);
+    }
+  );
 
   // React to URL query changes
   useEffect(() => {
@@ -308,13 +322,11 @@ export default function FinanceDocuments({
               size="sm"
               onClick={handleRefreshAll}
               disabled={loadingInvoices}
-              className="gap-1.5"
               title="Muat ulang seluruh dokumen"
             >
               <RefreshCw
                 className={`h-4 w-4 ${loadingInvoices ? "animate-spin" : ""}`}
               />
-              <span>Refresh Data</span>
             </Button>
           </div>
         </div>

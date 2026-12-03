@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   financeService,
   FinanceInvoice,
@@ -21,7 +22,6 @@ import {
   ShoppingBag,
   Layers,
   ArrowUpRight,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -45,8 +45,8 @@ export default function FinanceReports() {
   const [period, setPeriod] = useState<ReportPeriod>("this_month");
   const [loading, setLoading] = useState(true);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const results = await Promise.allSettled([
         financeService.getInvoices(),
@@ -59,13 +59,20 @@ export default function FinanceReports() {
     } catch (err) {
       console.error("Failed to load reports data:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useRealtimeSync(
+    ["finance_invoices", "finance_invoice_items", "finance_expenses", "finance_products"],
+    () => {
+      loadData(true);
+    }
+  );
 
   // Filter by period
   const { filteredInvoices, filteredExpenses, periodTitle } = useMemo(() => {
@@ -299,17 +306,6 @@ export default function FinanceReports() {
               </button>
             </div>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={loadData}
-              disabled={loading}
-              className="gap-1.5 text-xs h-8"
-              title="Muat ulang data laporan"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              <span>Refresh Data</span>
-            </Button>
             <Button
               size="sm"
               variant="outline"

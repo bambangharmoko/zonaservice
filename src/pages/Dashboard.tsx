@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -117,9 +118,20 @@ export default function DashboardHome() {
     fetchData();
   }, [user, fetchData]);
 
+  const buildDashboardChannel = useCallback(
+    () => supabase
+      .channel("dashboard-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "finance_quotations" }, () => fetchData()),
+    [fetchData],
+  );
+
+  useReconnectableChannel(!!user, buildDashboardChannel, fetchData);
+
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
+      fetchData();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
@@ -128,7 +140,7 @@ export default function DashboardHome() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [fetchData]);
 
   const handleStatClick = (filter: string) => {
     navigate(`/dashboard/orders?filter=${filter}`);

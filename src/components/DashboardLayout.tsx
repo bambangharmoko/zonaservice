@@ -16,12 +16,14 @@ import {
   FileSpreadsheet,
   DollarSign,
   FileText,
+  Wifi,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { ProfileDialog } from "@/components/ProfileDialog";
 import { NotificationBell } from "@/components/NotificationBell";
 import { useStaffRealtimeNotifications } from "@/hooks/useStaffRealtimeNotifications";
+import { useRealtime } from "@/contexts/RealtimeProvider";
 import { AppLogo } from "./AppLogo";
 
 const adminNavItems = [
@@ -47,6 +49,15 @@ const financeNavItems = [
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
   useStaffRealtimeNotifications();
+  const { connectionStatus, lastEventAt, lastEventLabel } = useRealtime();
+  const [pulseSync, setPulseSync] = useState(false);
+
+  useEffect(() => {
+    if (!lastEventAt) return;
+    setPulseSync(true);
+    const id = window.setTimeout(() => setPulseSync(false), 1600);
+    return () => window.clearTimeout(id);
+  }, [lastEventAt]);
   const { profile, hasRole, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -252,6 +263,40 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           )}
 
           <div className="flex-1" />
+          <div
+            className={cn(
+              "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all",
+              connectionStatus === "connected"
+                ? pulseSync
+                  ? "border-emerald-500 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 shadow-sm"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+            )}
+            title={
+              connectionStatus === "connected"
+                ? `WebSocket Real-Time Aktif${lastEventLabel ? ` • Terakhir sinkron: ${lastEventLabel}` : ""}`
+                : "Menghubungkan ulang WebSocket Real-Time..."
+            }
+          >
+            <span className="relative flex h-2 w-2">
+              {connectionStatus === "connected" && (
+                <span
+                  className={cn(
+                    "absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75",
+                    pulseSync ? "animate-ping" : ""
+                  )}
+                />
+              )}
+              <span
+                className={cn(
+                  "relative inline-flex rounded-full h-2 w-2",
+                  connectionStatus === "connected" ? "bg-emerald-500" : "bg-amber-500 animate-pulse"
+                )}
+              />
+            </span>
+            <Wifi className="h-3 w-3" />
+            <span>{connectionStatus === "connected" ? (pulseSync ? "Synced" : "Live") : "Sync..."}</span>
+          </div>
           <NotificationBell />
         </header>
 

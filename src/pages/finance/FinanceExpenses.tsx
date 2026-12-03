@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import { financeService, FinanceExpense } from "@/services/financeService";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,6 @@ import {
   Edit,
   DollarSign,
   ReceiptText,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
@@ -69,21 +69,25 @@ export default function FinanceExpenses() {
   const [formNotes, setFormNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await financeService.getExpenses();
       setExpenses(data);
     } catch (err) {
       console.error("Failed to load expenses:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useRealtimeSync(["finance_expenses"], () => {
+    loadData(true);
+  });
 
   // Filter expenses
   const filteredExpenses = useMemo(() => {
@@ -210,27 +214,14 @@ export default function FinanceExpenses() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={loadData}
-              disabled={loading}
-              className="gap-1.5 text-xs"
-              title="Muat ulang data pengeluaran"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              <span>Refresh Data</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={openAddModal}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Catat Pengeluaran Baru</span>
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            onClick={openAddModal}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm self-start sm:self-auto"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Catat Pengeluaran Baru</span>
+          </Button>
         </div>
 
         {/* Metric Cards */}
