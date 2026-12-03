@@ -56,14 +56,10 @@ const OFFICIAL_TERMS = [
   },
 ];
 
-const GOODS_TERMS = [
-  {
-    title: "Pembayaran & Pemesanan",
-    desc: "Pemesanan / pengadaan barang diproses setelah surat penawaran disetujui (PO / konfirmasi tertulis) dan dilakukan pembayaran uang muka (DP) atau pelunasan ke rekening resmi yang tercantum di atas.",
-  },
+const GOODS_TERMS_BASE = [
   {
     title: "Ketersediaan Stok & Waktu Pengadaan",
-    desc: "Barang ready stock dikirim/diserahkan dalam 1–2 hari kerja setelah pembayaran dikonfirmasi. Untuk barang khusus/inden, estimasi waktu pengadaan akan diinformasikan terlebih dahulu.",
+    desc: "Barang ready stock dikirim/diserahkan dalam 1–2 hari kerja setelah pesanan dikonfirmasi. Untuk barang khusus/inden, estimasi waktu pengadaan akan diinformasikan terlebih dahulu.",
   },
   {
     title: "Ketentuan Garansi Barang",
@@ -74,6 +70,26 @@ const GOODS_TERMS = [
     desc: "Pelanggan atau perwakilan instansi wajib memeriksa kondisi dan kelengkapan barang saat serah terima. Klaim ketidaksesuaian jumlah atau cacat pabrik wajib dilaporkan maksimal 2×24 jam setelah barang diterima.",
   },
 ];
+
+export const QUOTATION_DP_THRESHOLD = 1000000;
+export const QUOTATION_DP_RATE = 0.2;
+
+export function getQuotationPaymentTerms(grandTotal: number) {
+  const total = Math.max(0, Number(grandTotal) || 0);
+  const requiresDp = total > QUOTATION_DP_THRESHOLD;
+  const dpAmount = requiresDp ? Math.round(total * QUOTATION_DP_RATE) : 0;
+
+  return {
+    requiresDp,
+    dpAmount,
+    title: requiresDp ? "Ketentuan Pembayaran (DP)" : "Ketentuan Pembayaran",
+    description: requiresDp
+      ? `Wajib melakukan Uang Muka / Down Payment (DP) sebesar 20% dari total nominal penawaran (sebesar ${formatRupiah(
+          dpAmount
+        )}), dan sisa pelunasan dilakukan saat pengambilan unit / penyerahan barang.`
+      : "Pembayaran dapat dilakukan secara penuh (100%) setelah pengerjaan selesai / saat penyerahan barang.",
+  };
+}
 
 export function formatRupiah(num: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -159,6 +175,11 @@ export function sendQuotationWhatsApp(
       }${formatRupiah(quote.tax_amount || 0)}\n`
     : "";
 
+  const paymentTerms = getQuotationPaymentTerms(quote.grand_total);
+  const dpWaNote = paymentTerms.requiresDp
+    ? `💳 *Ketentuan DP (20%):* Wajib DP ${formatRupiah(paymentTerms.dpAmount)}, sisa pelunasan saat pengambilan/penyerahan.\n`
+    : `💳 *Ketentuan Pembayaran:* Pembayaran penuh (100%) setelah pengerjaan selesai / saat penyerahan.\n`;
+
   const bodyMessage = isGoods
     ? `Yth. *${recipientLabel}*,\n\n` +
       `Bersama ini kami dari *Zona Service Balikpapan* mengirimkan *Surat Penawaran Harga Barang & Komponen*:\n\n` +
@@ -168,6 +189,7 @@ export function sendQuotationWhatsApp(
       `*Rincian Penawaran:*\n${itemsPreview}\n\n` +
       taxSummary +
       `💰 *Total Penawaran:* ${formatRupiah(quote.grand_total)}\n` +
+      dpWaNote +
       bankInfo +
       `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
@@ -180,6 +202,7 @@ export function sendQuotationWhatsApp(
       `⏳ *Masa Berlaku:* 14 Hari Kalender (s/d ${quote.valid_until})\n` +
       taxSummary +
       `💰 *Total Estimasi Biaya:* ${formatRupiah(quote.grand_total)}\n` +
+      dpWaNote +
       bankInfo +
       `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${window.location.origin}/track/${quote.ticket_number}\n\n` +
       `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
@@ -353,6 +376,11 @@ export function QuotationDocumentView({
     quote.signer_name || activeFullName || settings.signer_name || "Petugas";
   const signerRole =
     quote.signer_role || activeRole || settings.signer_title || "Staff";
+
+  const paymentTerms = getQuotationPaymentTerms(quote.grand_total);
+  const termsList = isGoods
+    ? [{ title: paymentTerms.title, desc: paymentTerms.description }, ...GOODS_TERMS_BASE]
+    : [{ title: paymentTerms.title, desc: paymentTerms.description }, ...OFFICIAL_TERMS];
 
   const rightQrValue =
     !isGoods && quote.ticket_number
@@ -648,13 +676,13 @@ export function QuotationDocumentView({
         </div>
       )}
 
-      {/* D. Informasi Pembayaran */}
+      {/* D. Informasi Pembayaran & Ketentuan DP */}
       <div
-        className="mb-2.5 p-2 border border-black bg-neutral-50 text-[9.5px]"
+        className="mb-2.5 p-2 border border-black bg-neutral-50 text-[9.5px] space-y-1.5"
         style={{ pageBreakInside: "avoid", breakInside: "avoid" }}
       >
-        <p className="font-bold uppercase text-[9px] border-b border-neutral-400 pb-0.5 mb-1">
-          INFORMASI PEMBAYARAN RESMI (TRANSFER BANK)
+        <p className="font-bold uppercase text-[9px] border-b border-neutral-400 pb-0.5">
+          INFORMASI & SYARAT PEMBAYARAN RESMI (TRANSFER BANK)
         </p>
         <div className="grid grid-cols-3 gap-2">
           <div>
@@ -676,6 +704,10 @@ export function QuotationDocumentView({
             </span>
           </div>
         </div>
+        <div className="pt-1 border-t border-neutral-300 text-[9px] leading-snug">
+          <span className="font-bold">{paymentTerms.title}: </span>
+          <span>{paymentTerms.description}</span>
+        </div>
       </div>
 
       {/* E. Masa Berlaku & Syarat Ketentuan */}
@@ -696,11 +728,11 @@ export function QuotationDocumentView({
       >
         <h3 className="font-bold text-[9px] uppercase border-b border-black pb-0.5 mb-1">
           {isGoods
-            ? "B. KETENTUAN GARANSI BARANG & PEMBAYARAN"
-            : "C. SYARAT DAN KETENTUAN LAYANAN SERVIS"}
+            ? "B. SYARAT & KETENTUAN PEMBAYARAN SERTA GARANSI BARANG"
+            : "C. SYARAT & KETENTUAN PEMBAYARAN SERTA LAYANAN SERVIS"}
         </h3>
         <ol className="list-decimal pl-3 space-y-0.5 text-neutral-800">
-          {(isGoods ? GOODS_TERMS : OFFICIAL_TERMS).map((term, tIdx) => (
+          {termsList.map((term, tIdx) => (
             <li key={tIdx}>
               <strong>{term.title}:</strong> {term.desc}
             </li>

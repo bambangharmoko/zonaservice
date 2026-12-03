@@ -11,7 +11,10 @@ import {
   resolvePrimaryRole,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
-import { formatRupiah } from "@/components/finance/QuotationPreviewDialog";
+import {
+  formatRupiah,
+  getQuotationPaymentTerms,
+} from "@/components/finance/QuotationPreviewDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -1436,6 +1439,31 @@ export function QuotationFormWorkspace({
                 {formatRupiah(formGrandTotal)}
               </span>
             </div>
+
+            {/* Kondisional Preview Ketentuan DP 20% (> Rp 1.000.000) */}
+            {(() => {
+              const dpInfo = getQuotationPaymentTerms(formGrandTotal);
+              if (dpInfo.requiresDp) {
+                return (
+                  <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-xs space-y-1">
+                    <div className="flex items-center justify-between font-bold text-amber-600 dark:text-amber-400">
+                      <span>Ketentuan DP 20% (Total &gt; Rp 1.000.000):</span>
+                      <span className="font-mono text-sm">
+                        {formatRupiah(dpInfo.dpAmount)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      {dpInfo.description}
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <div className="p-2 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-600 dark:text-emerald-400">
+                  ✓ <strong>Bebas DP (Total ≤ Rp 1.000.000):</strong> {dpInfo.description}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
