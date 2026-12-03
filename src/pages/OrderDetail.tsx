@@ -56,6 +56,7 @@ import {
   FileText,
   Lock,
   ShieldAlert,
+  PartyPopper,
 } from "lucide-react";
 import {
   financeService,
@@ -63,6 +64,7 @@ import {
   FinanceQuotation,
   TicketSparepart,
   getTicketPendingQuotation,
+  getTicketApprovedQuotation,
   parseQuotationLockError,
 } from "@/services/financeService";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -296,6 +298,10 @@ export default function OrderDetailPage() {
     id?: string;
     quotation_number: string;
   } | null>(null);
+  const [accAnnouncementOpen, setAccAnnouncementOpen] = useState(false);
+  const [accAnnouncementQuoteNo, setAccAnnouncementQuoteNo] = useState<string>("");
+  const [statusActionsHighlight, setStatusActionsHighlight] = useState(false);
+  const statusActionsRef = useRef<HTMLDivElement>(null);
   const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
   const [availableProducts, setAvailableProducts] = useState<FinanceProduct[]>([]);
   const [addPartModalOpen, setAddPartModalOpen] = useState(false);
@@ -402,11 +408,11 @@ export default function OrderDetailPage() {
   };
 
   const validateEstimateForApproval = (): boolean => {
-    const hasValidLabor = Number(techLaborCost) > 0;
-    const hasPartsOrPure = ticketSpareparts.length > 0 || isPureService;
-    if (!hasValidLabor || !hasPartsOrPure) {
+    const hasActionNote = Boolean(techActionNote.trim());
+    const hasValidEstimate = Number(techLaborCost) > 0;
+    if (!hasActionNote || !hasValidEstimate) {
       toast.error(
-        "Gagal mengubah status: Harap isi estimasi biaya jasa dan rincian sparepart (atau centang Jasa Murni) terlebih dahulu sebelum meminta persetujuan pelanggan."
+        "Gagal mengubah status: Harap isi Keterangan Tindakan Perbaikan dan Estimasi Total Biaya (> Rp 0) terlebih dahulu sebelum meminta persetujuan pelanggan."
       );
       setEstimateHighlight(true);
       window.setTimeout(() => setEstimateHighlight(false), 3500);
@@ -576,6 +582,22 @@ export default function OrderDetailPage() {
         setTechActionNote(checks._technician_action_note || orderRes.data.notes || "");
         setTechLaborCost(checks._service_labor_cost || orderRes.data.estimated_cost || 0);
         setIsPureService(Boolean(checks._is_pure_service));
+
+        // One-time ACC Announcement Popup trigger
+        const shouldShowAccPopup = Boolean(
+          (orderRes.data as any).show_acc_popup || checks._show_acc_popup
+        );
+        if (shouldShowAccPopup) {
+          const linkedQuotesArr = Array.isArray(linkedQuotesData) ? linkedQuotesData : [];
+          const approvedItem = getTicketApprovedQuotation(orderRes.data, linkedQuotesArr);
+          const accQuoteNo =
+            checks._acc_popup_quotation_number ||
+            approvedItem?.quotation_number ||
+            checks._latest_quotation?.quotation_number ||
+            "ZS/OFF-SVC";
+          setAccAnnouncementQuoteNo(accQuoteNo);
+          setAccAnnouncementOpen(true);
+        }
 
         const identityIds = [orderRes.data.created_by, orderRes.data.assigned_technician].filter(Boolean);
         const { profileMap: orderProfileMap, roleMap: orderRoleMap } = await fetchStaffIdentities(identityIds);
@@ -1011,6 +1033,28 @@ export default function OrderDetailPage() {
   const isAdminOrOwner = hasRole("admin") || hasRole("owner");
   const isFinanceOrAdmin = hasRole("finance") || isAdminOrOwner;
   const pendingQuotationLock = getTicketPendingQuotation(order, ticketQuotations);
+  const approvedQuotationBadge = getTicketApprovedQuotation(order, ticketQuotations);
+
+  const handleDismissAccAnnouncement = async (scrollToStatusActions: boolean) => {
+    setAccAnnouncementOpen(false);
+    if (!order?.id) return;
+    const prevChecks = (order.unit_checks || {}) as Record<string, any>;
+    setOrder((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            show_acc_popup: false,
+            unit_checks: { ...prevChecks, _show_acc_popup: false },
+          }
+        : prev
+    );
+    await financeService.dismissTicketAccPopup(order.id, prevChecks);
+    if (scrollToStatusActions) {
+      setStatusActionsHighlight(true);
+      window.setTimeout(() => setStatusActionsHighlight(false), 3200);
+      statusActionsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
 
   const openQuotationLockPopup = (quoteNum?: string, quoteId?: string) => {
     setLockedQuoteInfo({
@@ -1431,7 +1475,9 @@ export default function OrderDetailPage() {
                   `${p.product_name} (${p.quantity}x @ Rp ${p.selling_price.toLocaleString("id-ID")})`
               )
               .join(", ")
-          : "Jasa Murni (Tanpa Sparepart)";
+          : isPureService
+            ? "Jasa Murni (Tanpa Sparepart)"
+            : "Belum dipilih (opsional)";
       const actionPartText = techActionNote.trim()
         ? ` | Tindakan: ${techActionNote.trim()}`
         : "";
@@ -2099,7 +2145,7 @@ export default function OrderDetailPage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap justify-end">
             <StatusBadge status={order.status} />
-            {pendingQuotationLock && (
+            {pendingQuotationLock ? (
               <Badge
                 variant="outline"
                 className="text-[11px] font-semibold border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400 gap-1"
@@ -2108,7 +2154,16 @@ export default function OrderDetailPage() {
                 <Lock className="h-3 w-3 shrink-0" />
                 <span>Terkunci Penawaran</span>
               </Badge>
-            )}
+            ) : approvedQuotationBadge ? (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-semibold border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 gap-1"
+                title={`Penawaran Resmi ${approvedQuotationBadge.quotation_number} telah disetujui pelanggan`}
+              >
+                <CheckCircle className="h-3 w-3 shrink-0" />
+                <span>Penawaran Disetujui</span>
+              </Badge>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
@@ -2634,13 +2689,13 @@ export default function OrderDetailPage() {
             <div>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
                 <Wrench className="h-4 w-4 text-emerald-500" />
-                <span>Pemakaian Sparepart & Estimasi Jasa</span>
+                <span>Estimasi Pengerjaan & Pemakaian Sparepart</span>
                 {order.status === "Diagnosa" || order.status === "Menunggu Persetujuan Pelanggan" ? (
                   <Badge
                     variant="outline"
                     className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/10 text-amber-500"
                   >
-                    Wajib diisi sebelum "Menunggu Persetujuan Pelanggan"
+                    Wajib isi Tindakan &amp; Estimasi Biaya sebelum "Menunggu Persetujuan Pelanggan"
                   </Badge>
                 ) : (
                   <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
@@ -2650,8 +2705,8 @@ export default function OrderDetailPage() {
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {order.status === "Diagnosa"
-                  ? "Wajib menentukan sparepart (atau centang Jasa Murni) dan nominal Estimasi Biaya Jasa (> Rp 0) sebelum melanjutkan ke status Menunggu Persetujuan Pelanggan."
-                  : "Catat komponen/sparepart yang diganti serta estimasi biaya jasa perbaikan unit ini."}
+                  ? "Isi Keterangan Tindakan Perbaikan dan Estimasi Total Biaya (> Rp 0) sebelum melanjutkan ke status Menunggu Persetujuan Pelanggan. Pemilihan sparepart bersifat opsional pada tahap estimasi awal."
+                  : "Catat keterangan tindakan, estimasi biaya pengerjaan, dan sparepart terpakai (bila ada)."}
               </p>
             </div>
             {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
@@ -2671,7 +2726,7 @@ export default function OrderDetailPage() {
             {ticketSpareparts.length === 0 ? (
               <div className="space-y-2.5">
                 <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
-                  Belum ada sparepart yang dipilih. Pilih sparepart di atas, atau centang opsi <strong>Jasa Murni</strong> di bawah bila tanpa penggantian komponen.
+                  Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat menambahkan sparepart sekarang atau nanti saat pengerjaan.
                 </div>
                 <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
                   <Checkbox
@@ -2734,16 +2789,22 @@ export default function OrderDetailPage() {
               </div>
             )}
 
-            {/* Tindakan Perbaikan & Estimasi Jasa */}
+            {/* Tindakan Perbaikan & Estimasi Biaya */}
             <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2.5">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold">Keterangan Tindakan Perbaikan</Label>
+                <Label className="text-xs font-semibold">
+                  Keterangan Tindakan Perbaikan <span className="text-destructive">*</span>
+                </Label>
                 <Textarea
-                  placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau ganti thermal paste"
+                  placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau penggantian SSD & install ulang"
                   value={techActionNote}
                   onChange={(e) => setTechActionNote(e.target.value)}
                   disabled={!canUpdateStatus || order.status === "Close"}
-                  className="text-xs min-h-[50px]"
+                  className={`text-xs min-h-[50px] ${
+                    estimateHighlight && !techActionNote.trim()
+                      ? "border-destructive ring-1 ring-destructive"
+                      : ""
+                  }`}
                 />
               </div>
 
@@ -2751,7 +2812,7 @@ export default function OrderDetailPage() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Label className="text-xs font-semibold whitespace-nowrap">
-                      Estimasi Biaya Jasa (Rp){" "}
+                      Estimasi Total Biaya (Rp){" "}
                       <span className="text-destructive">*</span>
                     </Label>
                     <Input
@@ -2774,7 +2835,7 @@ export default function OrderDetailPage() {
                     )}
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Wajib diisi (nominal &gt; Rp 0) sebelum mengubah status menjadi <strong>Menunggu Persetujuan Pelanggan</strong>.
+                    Keterangan tindakan &amp; estimasi biaya (&gt; Rp 0) wajib diisi sebelum status <strong>Menunggu Persetujuan Pelanggan</strong>.
                   </p>
                 </div>
 
@@ -2786,7 +2847,7 @@ export default function OrderDetailPage() {
                     className="text-xs h-8 gap-1.5 self-end sm:self-auto gradient-primary"
                   >
                     <CheckCircle className="h-3.5 w-3.5" />
-                    <span>{savingActionLoading ? "Menyimpan..." : "Simpan Tindakan & Jasa"}</span>
+                    <span>{savingActionLoading ? "Menyimpan..." : "Simpan Tindakan & Estimasi"}</span>
                   </Button>
                 )}
               </div>
@@ -2908,12 +2969,23 @@ export default function OrderDetailPage() {
                     <span className="font-mono text-primary font-bold">
                       {(order.unit_checks as any)._latest_quotation.quotation_number}
                     </span>
-                    <Badge variant="outline" className="text-[10px] font-normal">
-                      {(order.unit_checks as any)._latest_quotation.status === "approved"
-                        ? "Disetujui"
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-normal ${
+                        (order.unit_checks as any)._latest_quotation.status === "approved" ||
+                        (order.unit_checks as any)._latest_quotation.status === "invoiced"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500 font-semibold"
+                          : (order.unit_checks as any)._latest_quotation.status === "rejected"
+                            ? "border-destructive/40 text-destructive"
+                            : "border-amber-500/40 text-amber-500"
+                      }`}
+                    >
+                      {(order.unit_checks as any)._latest_quotation.status === "approved" ||
+                      (order.unit_checks as any)._latest_quotation.status === "invoiced"
+                        ? "Disetujui (Kunci Dibuka)"
                         : (order.unit_checks as any)._latest_quotation.status === "rejected"
-                        ? "Ditolak"
-                        : "Terkirim"}
+                          ? "Ditolak"
+                          : "Pending"}
                     </Badge>
                   </p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -2944,7 +3016,14 @@ export default function OrderDetailPage() {
 
         {/* Status Actions */}
         {order.status !== "Close" && order.status !== "Cancelled" && canUpdateStatus && (
-          <Card className="print:hidden">
+          <Card
+            ref={statusActionsRef}
+            className={`print:hidden transition-all ${
+              statusActionsHighlight
+                ? "border-emerald-500 ring-2 ring-emerald-500/60 shadow-md"
+                : ""
+            }`}
+          >
             <CardContent className="p-4 flex flex-wrap gap-2">
               {/* Confirmation button for Admin/Owner on Menunggu Konfirmasi */}
               {order.status === "Menunggu Persetujuan Pelanggan" && isAdminOrOwner && (
@@ -3238,7 +3317,12 @@ export default function OrderDetailPage() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="pl-2 font-medium text-foreground">• Jasa Murni (Tanpa Sparepart)</p>
+                      <p className="pl-2 font-medium text-foreground">
+                        •{" "}
+                        {isPureService
+                          ? "Jasa Murni (Tanpa Sparepart)"
+                          : "Tidak ada sparepart dipilih (opsional pada estimasi awal)"}
+                      </p>
                     )}
                   </div>
                   <div className="flex justify-between text-muted-foreground pt-1 border-t border-emerald-500/20">
@@ -4397,6 +4481,56 @@ export default function OrderDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* One-Time Pop-up Modal Announcement: Penawaran Disetujui (ACC) */}
+      <Dialog
+        open={accAnnouncementOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            handleDismissAccAnnouncement(false);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md border-emerald-500/50">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-500">
+              <PartyPopper className="h-5 w-5 shrink-0" />
+              <span>🎉 Penawaran Telah Disetujui Pelanggan!</span>
+            </DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-3 pt-2 text-xs sm:text-sm text-foreground">
+                <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-foreground leading-relaxed">
+                  Pelanggan telah menyetujui Penawaran Resmi (
+                  <span className="font-mono font-bold text-primary">
+                    {accAnnouncementQuoteNo || "ZS/OFF-SVC"}
+                  </span>
+                  ). Pengerjaan unit sudah dapat dilanjutkan. Silakan perbarui status tiket ke tahap pengerjaan berikutnya.
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Kunci mutlak status tiket telah dibuka kembali dan Anda bebas memperbarui progres pengerjaan unit.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleDismissAccAnnouncement(false)}
+            >
+              Tutup
+            </Button>
+            <Button
+              type="button"
+              onClick={() => handleDismissAccAnnouncement(true)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 font-semibold"
+            >
+              <CheckCircle className="h-4 w-4" />
+              <span>Pilih Status Pengerjaan</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Pop-up Modal Error Peringatan: Absolute Lock Pending Penawaran Resmi */}
       <AlertDialog
         open={quotationLockModalOpen}

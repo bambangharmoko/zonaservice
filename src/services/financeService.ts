@@ -519,6 +519,37 @@ export function parseQuotationLockError(
   return null;
 }
 
+export function getTicketApprovedQuotation(
+  order: { unit_checks?: any } | null | undefined,
+  ticketQuotations?: FinanceQuotation[] | null
+): { id?: string; quotation_number: string; status: string; grand_total?: number } | null {
+  if (Array.isArray(ticketQuotations) && ticketQuotations.length > 0) {
+    const approvedFromList = ticketQuotations.find(
+      (q) => q.status === "approved" || q.status === "invoiced" || Boolean(q.is_invoiced)
+    );
+    if (approvedFromList) {
+      return {
+        id: approvedFromList.id,
+        quotation_number: approvedFromList.quotation_number,
+        status: approvedFromList.status,
+        grand_total: approvedFromList.grand_total,
+      };
+    }
+  }
+
+  const latest = (order?.unit_checks as any)?._latest_quotation;
+  if (latest && (latest.status === "approved" || latest.status === "invoiced")) {
+    return {
+      id: latest.id,
+      quotation_number: latest.quotation_number || "ZS/OFF-SVC",
+      status: latest.status,
+      grand_total: latest.grand_total,
+    };
+  }
+
+  return null;
+}
+
 const DEFAULT_PRODUCTS: FinanceProduct[] = [
   {
     id: "prod-1",
@@ -2491,22 +2522,34 @@ export const financeService = {
           .single();
 
         const currentChecks = (ticketData?.unit_checks || {}) as Record<string, any>;
-        await supabase
+        const nextChecks = {
+          ...currentChecks,
+          _is_quotation_locked: true,
+          _show_acc_popup: false,
+          _latest_quotation: {
+            id: quotationRecord.id,
+            quotation_number,
+            grand_total,
+            date: dateStr,
+            valid_until,
+            status: "sent",
+          },
+        };
+        const { error: lockSyncErr } = await supabase
           .from("service_orders")
           .update({
-            unit_checks: {
-              ...currentChecks,
-              _latest_quotation: {
-                id: quotationRecord.id,
-                quotation_number,
-                grand_total,
-                date: dateStr,
-                valid_until,
-                status: "sent",
-              },
-            } as any,
-          })
+            is_locked: true,
+            show_acc_popup: false,
+            unit_checks: nextChecks as any,
+          } as any)
           .eq("id", payload.ticket_id);
+
+        if (lockSyncErr) {
+          await supabase
+            .from("service_orders")
+            .update({ unit_checks: nextChecks as any })
+            .eq("id", payload.ticket_id);
+        }
       } catch (err) {
         console.warn("Failed to attach quotation update to ticket:", err);
       }
@@ -2589,23 +2632,40 @@ export const financeService = {
             .eq("id", updatedQuote.ticket_id)
             .single();
           const currentChecks = (ticketData?.unit_checks || {}) as Record<string, any>;
+          const nextChecks = {
+            ...currentChecks,
+            _is_quotation_locked: false,
+            _show_acc_popup: true,
+            _acc_popup_quotation_number: updatedQuote.quotation_number,
+            _acc_popup_quotation_id: updatedQuote.id,
+            _latest_quotation: {
+              ...(currentChecks._latest_quotation || {}),
+              id: updatedQuote.id,
+              quotation_number: updatedQuote.quotation_number,
+              grand_total: updatedQuote.grand_total,
+              status: "approved",
+            },
+          };
 
-          await supabase
+          const { error: accErr } = await supabase
             .from("service_orders")
             .update({
               status: nextStatus as any,
-              unit_checks: {
-                ...currentChecks,
-                _latest_quotation: {
-                  ...(currentChecks._latest_quotation || {}),
-                  id: updatedQuote.id,
-                  quotation_number: updatedQuote.quotation_number,
-                  grand_total: updatedQuote.grand_total,
-                  status: "approved",
-                },
-              } as any,
-            })
+              is_locked: false,
+              show_acc_popup: true,
+              unit_checks: nextChecks as any,
+            } as any)
             .eq("id", updatedQuote.ticket_id);
+
+          if (accErr) {
+            await supabase
+              .from("service_orders")
+              .update({
+                status: nextStatus as any,
+                unit_checks: nextChecks as any,
+              })
+              .eq("id", updatedQuote.ticket_id);
+          }
 
           await supabase.from("service_updates").insert({
             order_id: updatedQuote.ticket_id,
@@ -2628,22 +2688,37 @@ export const financeService = {
             }
 
             const currentChecks = (ticketData.unit_checks || {}) as Record<string, any>;
-            await supabase
+            const nextChecks = {
+              ...currentChecks,
+              _is_quotation_locked: false,
+              _show_acc_popup: false,
+              _latest_quotation: {
+                ...(currentChecks._latest_quotation || {}),
+                id: updatedQuote.id,
+                quotation_number: updatedQuote.quotation_number,
+                grand_total: updatedQuote.grand_total,
+                status: "rejected",
+              },
+            };
+            const { error: rejErr } = await supabase
               .from("service_orders")
               .update({
                 status: "Cancelled" as any,
-                unit_checks: {
-                  ...currentChecks,
-                  _latest_quotation: {
-                    ...(currentChecks._latest_quotation || {}),
-                    id: updatedQuote.id,
-                    quotation_number: updatedQuote.quotation_number,
-                    grand_total: updatedQuote.grand_total,
-                    status: "rejected",
-                  },
-                } as any,
-              })
+                is_locked: false,
+                show_acc_popup: false,
+                unit_checks: nextChecks as any,
+              } as any)
               .eq("id", updatedQuote.ticket_id);
+
+            if (rejErr) {
+              await supabase
+                .from("service_orders")
+                .update({
+                  status: "Cancelled" as any,
+                  unit_checks: nextChecks as any,
+                })
+                .eq("id", updatedQuote.ticket_id);
+            }
           } else {
             await supabase
               .from("service_orders")
@@ -2658,6 +2733,41 @@ export const financeService = {
             description: `[PENAWARAN DITOLAK] Pelanggan menolak Surat Penawaran ${updatedQuote.quotation_number} (Rp ${updatedQuote.grand_total.toLocaleString("id-ID")}). Status tiket otomatis diubah menjadi Cancel by Customer oleh ${author}.`,
             updated_by: options?.userId,
           });
+        } else if (newStatus === "sent" || newStatus === "expired") {
+          const { data: ticketData } = await supabase
+            .from("service_orders")
+            .select("unit_checks")
+            .eq("id", updatedQuote.ticket_id)
+            .single();
+          const currentChecks = (ticketData?.unit_checks || {}) as Record<string, any>;
+          const isSent = newStatus === "sent";
+          const nextChecks = {
+            ...currentChecks,
+            _is_quotation_locked: isSent,
+            _show_acc_popup: false,
+            _latest_quotation: {
+              ...(currentChecks._latest_quotation || {}),
+              id: updatedQuote.id,
+              quotation_number: updatedQuote.quotation_number,
+              grand_total: updatedQuote.grand_total,
+              status: newStatus,
+            },
+          };
+          const { error: syncErr } = await supabase
+            .from("service_orders")
+            .update({
+              is_locked: isSent,
+              show_acc_popup: false,
+              unit_checks: nextChecks as any,
+            } as any)
+            .eq("id", updatedQuote.ticket_id);
+
+          if (syncErr) {
+            await supabase
+              .from("service_orders")
+              .update({ unit_checks: nextChecks as any })
+              .eq("id", updatedQuote.ticket_id);
+          }
         }
       } catch (err) {
         console.warn("Failed to sync quotation status to service ticket:", err);
@@ -2860,6 +2970,35 @@ export const financeService = {
     return updatedRecord;
   },
 
+  async dismissTicketAccPopup(
+    orderId: string,
+    currentChecks?: Record<string, any> | null
+  ): Promise<Record<string, any>> {
+    const nextChecks = {
+      ...(currentChecks || {}),
+      _show_acc_popup: false,
+    };
+    try {
+      const { error } = await supabase
+        .from("service_orders")
+        .update({
+          show_acc_popup: false,
+          unit_checks: nextChecks as any,
+        } as any)
+        .eq("id", orderId);
+
+      if (error) {
+        await supabase
+          .from("service_orders")
+          .update({ unit_checks: nextChecks as any })
+          .eq("id", orderId);
+      }
+    } catch (err) {
+      console.warn("Failed to dismiss ticket ACC popup flag:", err);
+    }
+    return nextChecks;
+  },
+
   async deleteQuotation(id: string): Promise<void> {
     const existing = await this.getQuotationById(id);
 
@@ -2879,10 +3018,22 @@ export const financeService = {
           if (currentChecks._latest_quotation?.id === id) {
             const nextChecks = { ...currentChecks };
             delete nextChecks._latest_quotation;
-            await supabase
+            nextChecks._is_quotation_locked = false;
+            nextChecks._show_acc_popup = false;
+            const { error: delSyncErr } = await supabase
               .from("service_orders")
-              .update({ unit_checks: nextChecks as any })
+              .update({
+                is_locked: false,
+                show_acc_popup: false,
+                unit_checks: nextChecks as any,
+              } as any)
               .eq("id", existing.ticket_id);
+            if (delSyncErr) {
+              await supabase
+                .from("service_orders")
+                .update({ unit_checks: nextChecks as any })
+                .eq("id", existing.ticket_id);
+            }
           }
         }
       }
