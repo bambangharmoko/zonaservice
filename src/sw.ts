@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {
   cleanupOutdatedCaches,
-  createHandlerBoundToURL,
+  matchPrecache,
   precacheAndRoute,
 } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
@@ -12,6 +12,7 @@ import {
 } from "workbox-strategies";
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
 import { ExpirationPlugin } from "workbox-expiration";
+import type { WorkboxPlugin } from "workbox-core";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -37,13 +38,52 @@ self.addEventListener("fetch", (event: FetchEvent) => {
   }
 });
 
+// Prevent HTML SPA fallback pages (e.g. missing old chunk 200/404 text/html) from being cached as JS/CSS
+const rejectHtmlResponsePlugin: WorkboxPlugin = {
+  cacheWillUpdate: async ({ response }) => {
+    if (!response || response.status !== 200) return null;
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("text/html")) {
+      return null;
+    }
+    return response;
+  },
+};
+
 // ── Navigation fallback (SPA routing) ──────────────────────────────────────
-// Semua navigasi ke URL yang tidak di-cache → sajikan index.html dari cache
+// Gunakan NetworkFirst untuk dokumen HTML agar PWA selalu mendapat index.html terbaru (chunk hash valid),
+// dan fallback ke precache /index.html HANYA saat offline/jaringan gagal.
+const navigationNetworkFirst = new NetworkFirst({
+  cacheName: "html-navigation-cache",
+  networkTimeoutSeconds: 4,
+  plugins: [
+    new CacheableResponsePlugin({ statuses: [200] }),
+    new ExpirationPlugin({ maxAgeSeconds: 60 * 60 * 24, maxEntries: 10 }),
+  ],
+});
+
 registerRoute(
-  new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-    // Jangan intercept service worker itu sendiri, endpoint realtime, atau asset Firebase
-    denylist: [/\/firebase-messaging-sw\.js/, /\/staff-notifications-sw\.js/, /\/realtime\//],
-  })
+  new NavigationRoute(
+    async (options) => {
+      try {
+        const response = await navigationNetworkFirst.handle(options);
+        if (response) return response;
+      } catch {
+        // Fallback offline di bawah
+      }
+      const precached = await matchPrecache("/index.html");
+      return precached || Response.error();
+    },
+    {
+      // Jangan intercept service worker, endpoint realtime, atau file aset statis
+      denylist: [
+        /\/firebase-messaging-sw\.js/,
+        /\/staff-notifications-sw\.js/,
+        /\/realtime\//,
+        /\/assets\//,
+      ],
+    }
+  )
 );
 
 // ── Runtime Caching ────────────────────────────────────────────────────────
@@ -111,18 +151,20 @@ registerRoute(
   })
 );
 
-// 6. Dynamic Assets (JS/CSS dari Code Splitting yang tidak di-precache)
+// 6. Dynamic Assets (JS/CSS dari Code Splitting) — NetworkFirst agar chunk baru selalu diambil & tidak mismatched
 registerRoute(
   ({ request, url }) =>
     request.destination === "script" ||
     request.destination === "style" ||
     url.pathname.endsWith(".js") ||
     url.pathname.endsWith(".css"),
-  new StaleWhileRevalidate({
+  new NetworkFirst({
     cacheName: "dynamic-assets",
+    networkTimeoutSeconds: 5,
     plugins: [
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-      new ExpirationPlugin({ maxAgeSeconds: 60 * 60 * 24 * 30, maxEntries: 100 }), // 30 hari
+      rejectHtmlResponsePlugin,
+      new CacheableResponsePlugin({ statuses: [200] }),
+      new ExpirationPlugin({ maxAgeSeconds: 60 * 60 * 24 * 7, maxEntries: 100 }),
     ],
   })
 );

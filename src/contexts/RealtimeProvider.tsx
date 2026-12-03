@@ -94,7 +94,7 @@ const RealtimeContext = createContext<RealtimeContextType>({
 });
 
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { user, loading: authLoading, isApproved, hasRole } = useAuth();
+  const { user, session, loading: authLoading, isAuthInitialized, isApproved, hasRole } = useAuth();
   const queryClient = useQueryClient();
 
   const [connectionStatus, setConnectionStatus] =
@@ -257,7 +257,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const enabled = !authLoading && !!user && isApproved;
+    // Wait until auth hydration completes and valid access_token is loaded before opening WebSocket
+    const enabled =
+      isAuthInitialized &&
+      !authLoading &&
+      !!user &&
+      !!session?.access_token &&
+      isApproved;
     if (!enabled) {
       setConnectionStatus("disconnected");
       return;
@@ -277,91 +283,124 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const safeRemoveChannel = (ch: RealtimeChannel | null) => {
+      if (!ch) return;
+      try {
+        void supabase.removeChannel(ch);
+      } catch (err) {
+        console.warn("[Realtime] Non-fatal removeChannel warning:", err);
+      }
+    };
+
+    const scheduleBackoffRetry = () => {
+      if (disposed) return;
+      setConnectionStatus("reconnecting");
+      retryAttempt += 1;
+      const delayMs = Math.min(2000 * Math.pow(2, Math.min(retryAttempt - 1, 4)), 30000);
+      if (retryRef.current) window.clearTimeout(retryRef.current);
+      retryRef.current = window.setTimeout(() => connect(true), delayMs);
+    };
+
+    const broadcastSoftSync = () => {
+      queryClient.invalidateQueries();
+      subscribersRef.current.forEach((entry) => {
+        try {
+          entry.callback({
+            table: "service_orders",
+            eventType: "UPDATE",
+            newRow: null,
+            oldRow: null,
+            timestamp: Date.now(),
+          });
+        } catch {
+          // ignore reconnect sync errors
+        }
+      });
+    };
+
     const connect = (isReconnect = false) => {
       if (disposed) return;
       clearTimers();
 
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      safeRemoveChannel(channelRef.current);
+      channelRef.current = null;
 
       setConnectionStatus(isReconnect ? "reconnecting" : "connecting");
 
-      const channel = supabase.channel(`global-ws-sync-${user.id}`);
+      try {
+        const channel = supabase.channel(`global-ws-sync-${user.id}`);
 
-      WATCHED_TABLES.forEach((tableName) => {
-        channel.on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: tableName,
-          },
-          (payload: RealtimePostgresChangesPayload<Record<string, any>>) => {
-            const event: RealtimeEvent = {
+        WATCHED_TABLES.forEach((tableName) => {
+          channel.on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
               table: tableName,
-              eventType: payload.eventType as "INSERT" | "UPDATE" | "DELETE",
-              newRow:
-                payload.new && Object.keys(payload.new).length > 0
-                  ? (payload.new as Record<string, any>)
-                  : null,
-              oldRow:
-                payload.old && Object.keys(payload.old).length > 0
-                  ? (payload.old as Record<string, any>)
-                  : null,
-              timestamp: Date.now(),
-            };
-            notifySubscribers(event);
-            emitRealtimeToast(event);
-          }
-        );
-      });
+            },
+            (payload: RealtimePostgresChangesPayload<Record<string, any>>) => {
+              const event: RealtimeEvent = {
+                table: tableName,
+                eventType: payload.eventType as "INSERT" | "UPDATE" | "DELETE",
+                newRow:
+                  payload.new && Object.keys(payload.new).length > 0
+                    ? (payload.new as Record<string, any>)
+                    : null,
+                oldRow:
+                  payload.old && Object.keys(payload.old).length > 0
+                    ? (payload.old as Record<string, any>)
+                    : null,
+                timestamp: Date.now(),
+              };
+              notifySubscribers(event);
+              emitRealtimeToast(event);
+            }
+          );
+        });
 
-      channelRef.current = channel;
+        channelRef.current = channel;
 
-      channel.subscribe((status) => {
-        if (disposed) return;
-        if (status === "SUBSCRIBED") {
-          retryAttempt = 0;
-          setConnectionStatus("connected");
-          if (isReconnect) {
-            queryClient.invalidateQueries();
-            subscribersRef.current.forEach((entry) => {
-              try {
-                entry.callback({
-                  table: "service_orders",
-                  eventType: "UPDATE",
-                  newRow: null,
-                  oldRow: null,
-                  timestamp: Date.now(),
-                });
-              } catch {
-                // ignore reconnect sync errors
-              }
-            });
+        channel.subscribe((status, err) => {
+          if (disposed) return;
+          if (err) {
+            console.warn("[Realtime] Socket warning (swallowed):", status, err);
           }
-          return;
-        }
-        if (
-          status === "CHANNEL_ERROR" ||
-          status === "TIMED_OUT" ||
-          status === "CLOSED"
-        ) {
-          setConnectionStatus("reconnecting");
-          retryAttempt += 1;
-          const delayMs = Math.min(2000 * retryAttempt, 8000);
-          if (retryRef.current) window.clearTimeout(retryRef.current);
-          retryRef.current = window.setTimeout(() => connect(true), delayMs);
-        }
-      });
+          if (status === "SUBSCRIBED") {
+            retryAttempt = 0;
+            setConnectionStatus("connected");
+            if (isReconnect) {
+              broadcastSoftSync();
+            }
+            return;
+          }
+          if (
+            status === "CHANNEL_ERROR" ||
+            status === "TIMED_OUT" ||
+            status === "CLOSED"
+          ) {
+            scheduleBackoffRetry();
+          }
+        });
+      } catch (err) {
+        console.warn("[Realtime] Socket init failed cleanly (no crash):", err);
+        scheduleBackoffRetry();
+      }
     };
 
     const scheduleReconnect = () => {
       if (disposed) return;
       const now = Date.now();
-      if (now - lastReconnectAtRef.current < 1500) return;
+      if (now - lastReconnectAtRef.current < 2000) return;
       lastReconnectAtRef.current = now;
+
+      const currentState = (channelRef.current as unknown as { state?: string } | null)?.state;
+      // Preserve live WebSocket if still joined; only perform soft cache sync
+      if (currentState === "joined" || currentState === "joining") {
+        setConnectionStatus("connected");
+        broadcastSoftSync();
+        return;
+      }
+
       if (debounceReconnectRef.current) {
         window.clearTimeout(debounceReconnectRef.current);
       }
@@ -389,13 +428,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", scheduleReconnect);
       window.removeEventListener("online", scheduleReconnect);
       document.removeEventListener("visibilitychange", handleVisibility);
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      safeRemoveChannel(channelRef.current);
+      channelRef.current = null;
       setConnectionStatus("disconnected");
     };
-  }, [authLoading, emitRealtimeToast, isApproved, notifySubscribers, queryClient, user]);
+  }, [authLoading, emitRealtimeToast, isApproved, isAuthInitialized, notifySubscribers, queryClient, session?.access_token, user]);
 
   const value = useMemo(
     () => ({

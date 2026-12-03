@@ -1,6 +1,20 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import { isChunkLoadError, recoverFromChunkError } from "./lib/chunkRecovery";
+
+// Auto-recover ONCE when Vite/PWA fails to preload a stale dynamic chunk
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  void recoverFromChunkError(false);
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  if (isChunkLoadError(event.reason)) {
+    event.preventDefault();
+    void recoverFromChunkError(false);
+  }
+});
 
 createRoot(document.getElementById("root")!).render(<App />);
 

@@ -1,5 +1,10 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import {
+  clearAppCachesAndServiceWorkers,
+  isChunkLoadError,
+  recoverFromChunkError,
+} from "@/lib/chunkRecovery";
 
 interface Props {
   children?: ReactNode;
@@ -9,42 +14,54 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+  reloading: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
     error: null,
+    reloading: false,
   };
 
-  public static getDerivedStateFromError(error: Error): State {
+  public static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    
-    // Chunk load error detection (Vite/Rollup dynamic import failure)
-    const isChunkLoadError = 
-      error.name === 'ChunkLoadError' ||
-      (error.message && error.message.toLowerCase().includes('failed to fetch dynamically imported module')) ||
-      (error.message && error.message.toLowerCase().includes('importing a module script failed'));
 
-    if (isChunkLoadError) {
-      const reloadCount = parseInt(sessionStorage.getItem('chunk_failed_reload') || '0', 10);
-      
-      // Auto reload ONCE to try fetching the new chunks
-      if (reloadCount < 1) {
-        sessionStorage.setItem('chunk_failed_reload', (reloadCount + 1).toString());
-        window.location.reload();
-        return;
-      }
+    const msg = (error?.message || "").toLowerCase();
+    const isNetworkOrChunkFailure =
+      isChunkLoadError(error) ||
+      msg.includes("failed to fetch") ||
+      msg.includes("load failed") ||
+      msg.includes("networkerror");
+
+    if (isNetworkOrChunkFailure) {
+      // Clear stale SW/Cache Storage and reload ONCE automatically without trapping the user
+      void recoverFromChunkError(false);
     }
   }
 
-  private handleReload = () => {
-    sessionStorage.removeItem('chunk_failed_reload');
-    window.location.reload();
+  private handleReload = async () => {
+    this.setState({ reloading: true });
+    try {
+      await clearAppCachesAndServiceWorkers();
+      try {
+        sessionStorage.removeItem("zs_chunk_reload_at");
+        sessionStorage.removeItem("chunk_failed_reload");
+      } catch {
+        // ignore storage errors
+      }
+      try {
+        (window.location as unknown as { reload: (forceGet?: boolean) => void }).reload(true);
+      } catch {
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
   };
 
   public render() {
@@ -63,16 +80,19 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-muted-foreground mb-6">
               Aplikasi mengalami masalah saat memuat halaman ini. Hal ini mungkin karena koneksi terputus atau ada pembaruan sistem.
             </p>
-            
+
             <button
               onClick={this.handleReload}
-              className="flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+              disabled={this.state.reloading}
+              className="flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
             >
-              <RefreshCw className="h-4 w-4" />
-              Muat Ulang Aplikasi
+              <RefreshCw className={`h-4 w-4 ${this.state.reloading ? "animate-spin" : ""}`} />
+              {this.state.reloading
+                ? "Membersihkan cache & memuat ulang..."
+                : "Muat Ulang Aplikasi"}
             </button>
-            
-            {process.env.NODE_ENV === 'development' && this.state.error && (
+
+            {process.env.NODE_ENV === "development" && this.state.error && (
               <div className="mt-6 w-full rounded-md bg-muted p-4 text-left text-xs font-mono overflow-auto max-h-32 text-muted-foreground">
                 {this.state.error.toString()}
               </div>

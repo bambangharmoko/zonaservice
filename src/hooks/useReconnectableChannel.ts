@@ -1,19 +1,23 @@
 import { useEffect, useRef } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 
 type BuildChannel = () => RealtimeChannel;
 
 /**
  * Resilient Supabase Realtime WebSocket channel hook.
- * Automatically retries dropped connections, reconnects on focus/online/visibility,
- * and triggers an optional sync callback so views stay live across devices and PWA.
+ * Uses exponential backoff on errors/timeouts, guards against throwing socket errors to ErrorBoundary,
+ * and checks channel liveness before reconnecting on tab visibility/focus/online events.
  */
 export function useReconnectableChannel(
   enabled: boolean,
   buildChannel: BuildChannel,
   onReconnect?: () => void
 ) {
+  const { isAuthInitialized, user } = useAuth();
+  const isReady = enabled && (!user || isAuthInitialized);
+
   const channelRef = useRef<RealtimeChannel | null>(null);
   const retryRef = useRef<number | null>(null);
   const debounceRef = useRef<number | null>(null);
@@ -30,7 +34,7 @@ export function useReconnectableChannel(
   }, [onReconnect]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!isReady) return;
 
     let disposed = false;
     let retryAttempt = 0;
@@ -49,74 +53,109 @@ export function useReconnectableChannel(
       }
     };
 
+    const safeRemoveChannel = (ch: RealtimeChannel | null) => {
+      if (!ch) return;
+      try {
+        void supabase.removeChannel(ch);
+      } catch (err) {
+        console.warn("[RealtimeChannel] Safe removeChannel warning:", err);
+      }
+    };
+
+    const scheduleBackoffRetry = () => {
+      if (disposed) return;
+      retryAttempt += 1;
+      const delayMs = Math.min(2000 * Math.pow(2, Math.min(retryAttempt - 1, 4)), 30000);
+      clearRetry();
+      retryRef.current = window.setTimeout(() => {
+        connect(true);
+      }, delayMs);
+    };
+
     const connect = (isReconnect = false) => {
       if (disposed) return;
       clearRetry();
 
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      safeRemoveChannel(channelRef.current);
+      channelRef.current = null;
 
-      const channel = buildChannelRef.current();
-      channelRef.current = channel;
+      try {
+        const channel = buildChannelRef.current();
+        channelRef.current = channel;
 
-      channel.subscribe((status) => {
-        if (disposed) return;
-        if (status === "SUBSCRIBED") {
-          retryAttempt = 0;
-          if (isReconnect) {
-            onReconnectRef.current?.();
+        channel.subscribe((status, err) => {
+          if (disposed) return;
+          if (err) {
+            console.warn("[RealtimeChannel] Socket subscription warning:", status, err);
           }
-          return;
-        }
-        if (
-          status === "CHANNEL_ERROR" ||
-          status === "TIMED_OUT" ||
-          status === "CLOSED"
-        ) {
-          retryAttempt += 1;
-          const delayMs = Math.min(2000 * retryAttempt, 8000);
-          clearRetry();
-          retryRef.current = window.setTimeout(() => connect(true), delayMs);
-        }
-      });
+          if (status === "SUBSCRIBED") {
+            retryAttempt = 0;
+            if (isReconnect) {
+              try {
+                onReconnectRef.current?.();
+              } catch {
+                // ignore reconnect callback error
+              }
+            }
+            return;
+          }
+          if (
+            status === "CHANNEL_ERROR" ||
+            status === "TIMED_OUT" ||
+            status === "CLOSED"
+          ) {
+            scheduleBackoffRetry();
+          }
+        });
+      } catch (err) {
+        console.warn("[RealtimeChannel] Non-fatal WebSocket connect failure:", err);
+        scheduleBackoffRetry();
+      }
     };
 
-    const scheduleReconnect = () => {
+    const handleResumeCheck = () => {
       if (disposed) return;
       const now = Date.now();
-      if (now - lastReconnectAtRef.current < 1500) return;
+      if (now - lastReconnectAtRef.current < 2000) return;
       lastReconnectAtRef.current = now;
+
+      const currentState = (channelRef.current as unknown as { state?: string } | null)?.state;
+      // Only tear down & reconnect if socket is not alive/joining
+      if (currentState === "joined" || currentState === "joining") {
+        try {
+          onReconnectRef.current?.();
+        } catch {
+          // ignore silent refresh error
+        }
+        return;
+      }
+
       clearDebounce();
       debounceRef.current = window.setTimeout(() => {
         connect(true);
-        onReconnectRef.current?.();
-      }, 250);
+      }, 300);
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        scheduleReconnect();
+        handleResumeCheck();
       }
     };
 
     connect(false);
-    window.addEventListener("focus", scheduleReconnect);
-    window.addEventListener("online", scheduleReconnect);
+    window.addEventListener("focus", handleResumeCheck);
+    window.addEventListener("online", handleResumeCheck);
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       disposed = true;
       clearRetry();
       clearDebounce();
-      window.removeEventListener("focus", scheduleReconnect);
-      window.removeEventListener("online", scheduleReconnect);
+      window.removeEventListener("focus", handleResumeCheck);
+      window.removeEventListener("online", handleResumeCheck);
       document.removeEventListener("visibilitychange", handleVisibility);
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      safeRemoveChannel(channelRef.current);
+      channelRef.current = null;
     };
-  }, [enabled, buildChannel]);
+  }, [isReady, buildChannel]);
 }

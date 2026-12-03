@@ -18,6 +18,7 @@ interface AuthContextType {
   } | null;
   roles: AppRole[];
   loading: boolean;
+  isAuthInitialized: boolean;
   signOut: () => Promise<void>;
   hasRole: (role: AppRole) => boolean;
   isApproved: boolean;
@@ -116,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<AuthContextType["profile"]>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isAuthInitialized, setIsAuthInitialized] = useState(false);
   const initializedRef = useRef(false);
   const userRef = useRef<User | null>(null);
   const sessionRef = useRef<Session | null>(null);
@@ -327,6 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } finally {
         if (mounted) {
           setLoading(false);
+          setIsAuthInitialized(true);
           initializedRef.current = true;
         }
       }
@@ -378,41 +381,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasRole = useCallback((role: AppRole) => roles.includes(role), [roles]);
   const isApproved = profile?.is_approved === true;
 
-  // Realtime subscription for account deletion or revocation
+  // Realtime subscription for account deletion or revocation (deferred until auth hydration completes)
   useEffect(() => {
-    if (!user?.id) return;
+    if (!isAuthInitialized || !user?.id || !session?.access_token) return;
 
+    let disposed = false;
     const uid = user.id;
-    const channel = supabase.channel(`auth-user-enforcement-${uid}`);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "profiles", filter: `id=eq.${uid}` },
-      (payload) => {
-        if (payload.eventType === "DELETE" || (payload.eventType === "UPDATE" && payload.new.is_approved === false)) {
+    try {
+      channel = supabase.channel(`auth-user-enforcement-${uid}`);
+
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${uid}` },
+        (payload) => {
+          if (payload.eventType === "DELETE" || (payload.eventType === "UPDATE" && payload.new.is_approved === false)) {
+            void signOut();
+          }
+        }
+      );
+
+      channel.on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "user_roles", filter: `user_id=eq.${uid}` },
+        () => {
           void signOut();
         }
-      }
-    );
+      );
 
-    channel.on(
-      "postgres_changes",
-      { event: "DELETE", schema: "public", table: "user_roles", filter: `user_id=eq.${uid}` },
-      () => {
-        void signOut();
-      }
-    );
-
-    channel.subscribe();
+      channel.subscribe((status, err) => {
+        if (disposed) return;
+        if (err || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn("[AuthRealtime] Enforcement channel non-fatal status:", status, err);
+        }
+      });
+    } catch (err) {
+      console.warn("[AuthRealtime] Failed to subscribe enforcement channel safely:", err);
+    }
 
     return () => {
-      void supabase.removeChannel(channel);
+      disposed = true;
+      if (channel) {
+        try {
+          void supabase.removeChannel(channel);
+        } catch {
+          // ignore cleanup error
+        }
+      }
     };
-  }, [user?.id, signOut]);
+  }, [isAuthInitialized, session?.access_token, user?.id, signOut]);
 
   return (
     <AuthContext.Provider
-      value={{ user, session, profile, roles, loading, signOut, hasRole, isApproved }}
+      value={{ user, session, profile, roles, loading, isAuthInitialized, signOut, hasRole, isApproved }}
     >
       {children}
     </AuthContext.Provider>

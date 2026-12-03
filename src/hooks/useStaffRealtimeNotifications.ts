@@ -21,12 +21,12 @@ const canUseNotifications = () =>
   !isInIframe();
 
 export function useStaffRealtimeNotifications() {
-  const { user, roles, loading, isApproved } = useAuth();
+  const { user, session, roles, loading, isAuthInitialized, isApproved } = useAuth();
   // Simpan timestamp terakhir registrasi token untuk rate-limit re-registration
   const lastTokenRegRef = useRef<number>(0);
 
   useEffect(() => {
-    if (loading || !user || !isApproved) return;
+    if (loading || !isAuthInitialized || !user || !session?.access_token || !isApproved) return;
     if (!canUseNotifications()) return;
 
     const registerStaffPushToken = async () => {
@@ -103,54 +103,101 @@ export function useStaffRealtimeNotifications() {
       window.removeEventListener("focus", handleFocusRegister);
       document.removeEventListener("visibilitychange", handleVisibilityRegister);
     };
-  }, [isApproved, loading, user]);
+  }, [isApproved, isAuthInitialized, loading, session?.access_token, user]);
 
   useEffect(() => {
-    if (loading || !user || !isApproved || roles.length === 0) return;
+    if (loading || !isAuthInitialized || !user || !session?.access_token || !isApproved || roles.length === 0) return;
 
     let disposed = false;
+    let retryAttempt = 0;
     let retryId: number | null = null;
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
-    const connect = () => {
-      if (disposed) return;
-      if (retryId) window.clearTimeout(retryId);
-      if (channel) supabase.removeChannel(channel);
-
-      channel = supabase
-        .channel(`staff-push-${user.id}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "service_updates" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        })
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "internal_notes" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        })
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "internal_notes" }, (payload) => {
-          window.dispatchEvent(new Event("staff-data-refresh"));
-        });
-
-      channel.subscribe((status) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          if (!disposed) retryId = window.setTimeout(connect, 3000);
-        }
-      });
+    const clearRetry = () => {
+      if (retryId) {
+        window.clearTimeout(retryId);
+        retryId = null;
+      }
     };
 
-    const handleFocus = () => connect();
+    const safeRemove = (ch: ReturnType<typeof supabase.channel> | null) => {
+      if (!ch) return;
+      try {
+        void supabase.removeChannel(ch);
+      } catch {
+        // ignore cleanup error
+      }
+    };
+
+    const scheduleRetry = () => {
+      if (disposed) return;
+      retryAttempt += 1;
+      const delayMs = Math.min(2000 * Math.pow(2, Math.min(retryAttempt - 1, 4)), 30000);
+      clearRetry();
+      retryId = window.setTimeout(connect, delayMs);
+    };
+
+    const connect = () => {
+      if (disposed) return;
+      clearRetry();
+      safeRemove(channel);
+      channel = null;
+
+      try {
+        channel = supabase
+          .channel(`staff-push-${user.id}`)
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "service_updates" }, () => {
+            window.dispatchEvent(new Event("staff-data-refresh"));
+          })
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "internal_notes" }, () => {
+            window.dispatchEvent(new Event("staff-data-refresh"));
+          })
+          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "internal_notes" }, () => {
+            window.dispatchEvent(new Event("staff-data-refresh"));
+          });
+
+        channel.subscribe((status, err) => {
+          if (disposed) return;
+          if (err) {
+            console.warn("[StaffRealtime] Non-fatal channel warning:", status, err);
+          }
+          if (status === "SUBSCRIBED") {
+            retryAttempt = 0;
+            return;
+          }
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            scheduleRetry();
+          }
+        });
+      } catch (err) {
+        console.warn("[StaffRealtime] Failed to connect push socket cleanly:", err);
+        scheduleRetry();
+      }
+    };
+
+    const handleResumeCheck = () => {
+      if (disposed) return;
+      const state = (channel as unknown as { state?: string } | null)?.state;
+      if (state === "joined" || state === "joining") return;
+      connect();
+    };
+
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") connect();
+      if (document.visibilityState === "visible") handleResumeCheck();
     };
 
     connect();
-    window.addEventListener("focus", handleFocus);
+    window.addEventListener("focus", handleResumeCheck);
+    window.addEventListener("online", handleResumeCheck);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       disposed = true;
-      if (retryId) window.clearTimeout(retryId);
-      window.removeEventListener("focus", handleFocus);
+      clearRetry();
+      window.removeEventListener("focus", handleResumeCheck);
+      window.removeEventListener("online", handleResumeCheck);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (channel) supabase.removeChannel(channel);
+      safeRemove(channel);
     };
-  }, [isApproved, loading, roles, user]);
+  }, [isApproved, isAuthInitialized, loading, roles, session?.access_token, user]);
 }
