@@ -261,8 +261,8 @@ export async function renderReceiptToCanvas(
   }
   const cashierName =
     (invoice as FinanceInvoice & { author_name?: string | null }).author_name ||
-    "Finance";
-  drawMetaRow("Kasir / Admin:", cashierName);
+    "Petugas";
+  drawMetaRow("Kasir / Petugas:", cashierName);
 
   if (invoice.status === "void") {
     curY += 4;

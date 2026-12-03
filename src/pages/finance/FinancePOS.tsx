@@ -69,7 +69,7 @@ interface CartItem {
 
 export default function FinancePOS() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryInvoiceId = searchParams.get("invoiceId");
   const queryTab = searchParams.get("tab");
@@ -389,6 +389,12 @@ export default function FinancePOS() {
             .join(" ")
         : null;
 
+      const activeUsername =
+        profile?.username?.trim() ||
+        profile?.full_name?.trim() ||
+        user?.email?.split("@")[0] ||
+        "Petugas";
+
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
         customer_phone: customerPhone,
@@ -410,6 +416,8 @@ export default function FinancePOS() {
         payment_method: paymentMethod,
         amount_paid: paymentMethod === "Tunai" ? amountPaid : grandTotal,
         notes: notes || (selectedTicket ? `Tiket Servis #${selectedTicket.ticket_number}` : undefined),
+        created_by: user?.id || null,
+        author_name: activeUsername,
       });
 
       toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);

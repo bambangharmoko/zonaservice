@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { FinanceQuotation, FinanceSettings } from "@/services/financeService";
+import { FinanceQuotation, FinanceSettings, resolvePrimaryRole } from "@/services/financeService";
+import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -328,6 +329,7 @@ export function QuotationDocumentView({
   quote: FinanceQuotation;
   settings: FinanceSettings;
 }) {
+  const { user, profile, roles } = useAuth();
   const isGoods =
     quote.quotation_type === "goods" ||
     (!quote.ticket_id && !quote.ticket_number);
@@ -337,10 +339,20 @@ export function QuotationDocumentView({
     : quote.customer_name;
 
   const signatureUrl =
-    quote.digital_signature_url ?? settings.digital_signature_url ?? null;
+    (quote.digital_signature_url ?? settings.digital_signature_url ?? "").trim() ||
+    null;
+
+  const activeFullName =
+    profile?.full_name?.trim() ||
+    profile?.username?.trim() ||
+    user?.email?.split("@")[0] ||
+    "";
+  const activeRole = resolvePrimaryRole(roles, profile?.requested_role);
+
   const signerName =
-    quote.signer_name || settings.signer_name || "Bambang Harmoko";
-  const signerTitle = settings.signer_title || "Finance";
+    quote.signer_name || activeFullName || settings.signer_name || "Petugas";
+  const signerRole =
+    quote.signer_role || activeRole || settings.signer_title || "Staff";
 
   const rightQrValue =
     !isGoods && quote.ticket_number
@@ -723,11 +735,7 @@ export function QuotationDocumentView({
                       alt="Tanda Tangan Digital Zona Service"
                       className="max-h-14 max-w-[160px] object-contain mx-auto"
                     />
-                  ) : (
-                    <div className="border border-dashed border-neutral-300 rounded px-3 py-1.5 text-[8.5px] text-neutral-400 italic">
-                      Slot Tanda Tangan Digital
-                    </div>
-                  )}
+                  ) : null}
                 </div>
               </td>
             </tr>
@@ -740,9 +748,7 @@ export function QuotationDocumentView({
               </td>
               <td>
                 <p className="font-bold underline">( {signerName} )</p>
-                <p className="text-[9px] text-neutral-600">
-                  {signerTitle} — Zona Service Balikpapan
-                </p>
+                <p className="text-[9px] text-neutral-600">{signerRole}</p>
               </td>
             </tr>
           </tbody>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FinanceInvoice } from "@/services/financeService";
+import { useAuth } from "@/contexts/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -124,8 +125,10 @@ export function ReceiptDocumentViewA6({ invoice }: { invoice: FinanceInvoice }) 
           </div>
         )}
         <div className="flex justify-between">
-          <span className="text-neutral-600">Kasir / Admin:</span>
-          <span>{invoice.author_name || "Finance"}</span>
+          <span className="text-neutral-600">Kasir / Petugas:</span>
+          <span className="font-semibold text-black">
+            {invoice.author_name || "Petugas"}
+          </span>
         </div>
         {invoice.status === "void" && (
           <div className="p-0.5 text-center font-bold text-red-600 border border-red-600 mt-1">
@@ -252,14 +255,28 @@ export function ReceiptPreviewDialog({
   onClose,
   showManagementLink = false,
 }: ReceiptPreviewDialogProps) {
+  const { user, profile } = useAuth();
   const printAreaRef = useRef<HTMLDivElement>(null);
   const [exportingType, setExportingType] = useState<"pdf" | "photo" | "whatsapp" | null>(null);
 
+  const activeUsername =
+    profile?.username?.trim() ||
+    profile?.full_name?.trim() ||
+    user?.email?.split("@")[0] ||
+    "Petugas";
+
+  const effectiveInvoice: FinanceInvoice | null = invoice
+    ? {
+        ...invoice,
+        author_name: invoice.author_name || activeUsername,
+      }
+    : null;
+
   // Print A6 Receipt using isolated hidden iframe (guarantees A6 paper size & avoids modal traps)
   const handlePrint = () => {
-    if (!invoice) return;
+    if (!effectiveInvoice) return;
 
-    const safeTitle = `Nota-${sanitizeFilename(invoice.invoice_number)}`;
+    const safeTitle = `Nota-${sanitizeFilename(effectiveInvoice.invoice_number)}`;
     const prevTitle = document.title;
     document.title = safeTitle;
 
@@ -370,11 +387,11 @@ export function ReceiptPreviewDialog({
 
   // Direct download A6 PDF (105mm x 148mm)
   const handleDownloadA6Pdf = async () => {
-    if (!invoice) return;
+    if (!effectiveInvoice) return;
     setExportingType("pdf");
     try {
-      const pdfBlob = await generateReceiptA6PdfBlob(invoice, printAreaRef.current);
-      downloadBlob(pdfBlob, `Nota-${sanitizeFilename(invoice.invoice_number)}-A6.pdf`);
+      const pdfBlob = await generateReceiptA6PdfBlob(effectiveInvoice, printAreaRef.current);
+      downloadBlob(pdfBlob, `Nota-${sanitizeFilename(effectiveInvoice.invoice_number)}-A6.pdf`);
       toast.success("PDF Nota ukuran A6 (105×148mm) berhasil diunduh!");
     } catch (err) {
       console.error("Failed to generate A6 PDF:", err);
@@ -386,11 +403,11 @@ export function ReceiptPreviewDialog({
 
   // Direct download PNG Receipt Photo
   const handleDownloadReceiptPhoto = async () => {
-    if (!invoice) return;
+    if (!effectiveInvoice) return;
     setExportingType("photo");
     try {
-      const pngBlob = await generateReceiptPngBlob(invoice, printAreaRef.current);
-      downloadBlob(pngBlob, `Struk-${sanitizeFilename(invoice.invoice_number)}.png`);
+      const pngBlob = await generateReceiptPngBlob(effectiveInvoice, printAreaRef.current);
+      downloadBlob(pngBlob, `Struk-${sanitizeFilename(effectiveInvoice.invoice_number)}.png`);
       toast.success("Foto struk berhasil diunduh!");
     } catch (err) {
       console.error("Failed to generate receipt photo:", err);
@@ -402,15 +419,15 @@ export function ReceiptPreviewDialog({
 
   // WhatsApp receipt share WITH receipt photo attachment
   const sendInvoiceWhatsApp = async () => {
-    if (!invoice) return;
+    if (!effectiveInvoice) return;
     setExportingType("whatsapp");
     try {
-      const pngBlob = await generateReceiptPngBlob(invoice, printAreaRef.current);
-      const waText = formatWhatsAppReceiptText(invoice);
-      const fileName = `Struk-${sanitizeFilename(invoice.invoice_number)}.png`;
+      const pngBlob = await generateReceiptPngBlob(effectiveInvoice, printAreaRef.current);
+      const waText = formatWhatsAppReceiptText(effectiveInvoice);
+      const fileName = `Struk-${sanitizeFilename(effectiveInvoice.invoice_number)}.png`;
       const receiptFile = new File([pngBlob], fileName, { type: "image/png" });
 
-      const cleanPhone = (invoice.customer_phone || "").replace(/\D/g, "");
+      const cleanPhone = (effectiveInvoice.customer_phone || "").replace(/\D/g, "");
       const formattedPhone = cleanPhone.startsWith("0")
         ? `62${cleanPhone.slice(1)}`
         : cleanPhone;
@@ -475,18 +492,18 @@ export function ReceiptPreviewDialog({
 
   return (
     <>
-      {invoice && (
+      {effectiveInvoice && (
         <>
           <style type="text/css" media="print">
             {`@page { size: 105mm 148mm; margin: 4mm 5mm; }`}
           </style>
           <div className="hidden print:block text-black bg-white w-full p-0 m-0">
-            <ReceiptDocumentViewA6 invoice={invoice} />
+            <ReceiptDocumentViewA6 invoice={effectiveInvoice} />
           </div>
         </>
       )}
 
-      <Dialog open={!!invoice} onOpenChange={(open) => !open && onClose()}>
+      <Dialog open={!!effectiveInvoice} onOpenChange={(open) => !open && onClose()}>
         <DialogContent className="w-[96vw] max-w-lg max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background">
           <DialogHeader className="p-3.5 sm:p-4 pr-10 border-b bg-muted/20">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
@@ -511,13 +528,13 @@ export function ReceiptPreviewDialog({
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/30 flex justify-center">
-            {invoice && (
+            {effectiveInvoice && (
               <div
                 id="printable-receipt-a6"
                 ref={printAreaRef}
                 className="bg-white text-black w-full max-w-[360px] shadow-md rounded border border-neutral-300 p-3.5 sm:p-4 font-mono text-xs h-fit"
               >
-                <ReceiptDocumentViewA6 invoice={invoice} />
+                <ReceiptDocumentViewA6 invoice={effectiveInvoice} />
               </div>
             )}
           </div>

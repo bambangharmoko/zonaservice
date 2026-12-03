@@ -8,6 +8,7 @@ import {
   FinanceSettings,
   TicketSparepart,
   isQuotationActive,
+  resolvePrimaryRole,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatRupiah } from "@/components/finance/QuotationPreviewDialog";
@@ -84,7 +85,7 @@ export function QuotationFormWorkspace({
   onCancel,
   onCustomerSaved,
 }: QuotationFormWorkspaceProps) {
-  const { user, profile } = useAuth();
+  const { user, profile, roles } = useAuth();
   const isEdit = mode === "edit" && Boolean(editingQuotation);
 
   const [quotationType, setQuotationType] = useState<"service" | "goods">("service");
@@ -635,6 +636,14 @@ export function QuotationFormWorkspace({
           `Surat Penawaran ${savedQuote.quotation_number} berhasil diperbarui!`
         );
       } else {
+        const activeFullName =
+          profile?.full_name?.trim() ||
+          profile?.username?.trim() ||
+          user?.email?.split("@")[0] ||
+          financeSettings.signer_name ||
+          "Petugas";
+        const activeRole = resolvePrimaryRole(roles, profile?.requested_role);
+
         savedQuote = await financeService.createQuotation({
           quotation_type: quotationType,
           ticket_id: quotationType === "service" ? selectedTicket?.id : null,
@@ -657,7 +666,8 @@ export function QuotationFormWorkspace({
           technician_diagnosis:
             quotationType === "service" ? techDiagnosis.trim() || null : null,
           digital_signature_url: financeSettings.digital_signature_url || null,
-          signer_name: financeSettings.signer_name || "Bambang Harmoko",
+          signer_name: activeFullName,
+          signer_role: activeRole,
           items: mappedItems,
           discount_type: discountType,
           discount_value: Number(discountValue) || 0,
@@ -668,7 +678,7 @@ export function QuotationFormWorkspace({
           tax_operation: taxOperation,
           notes: notes.trim() || null,
           created_by: user?.id,
-          author_name: profile?.full_name || "Finance",
+          author_name: activeFullName,
         });
         toast.success(
           `Surat Penawaran ${savedQuote.quotation_number} berhasil diterbitkan!`

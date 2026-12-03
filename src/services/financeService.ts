@@ -82,6 +82,8 @@ export interface FinanceInvoice {
   edited_at?: string | null;
   edited_by?: string | null;
   notes?: string | null;
+  created_by?: string | null;
+  author_name?: string | null;
   created_at: string;
   updated_at: string;
   items?: FinanceInvoiceItem[];
@@ -131,6 +133,7 @@ export interface FinanceQuotation {
   technician_diagnosis?: string | null;
   digital_signature_url?: string | null;
   signer_name?: string | null;
+  signer_role?: string | null;
   items: FinanceQuotationItem[];
   subtotal: number;
   discount_type: "fixed" | "percent";
@@ -201,6 +204,63 @@ function formatDateDDMMYYYY(date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const year = date.getFullYear();
   return `${day}${month}${year}`;
+}
+
+export function formatRoleLabel(role?: string | null): string {
+  const r = (role || "").toLowerCase().trim();
+  if (r === "owner") return "Owner";
+  if (r === "finance") return "Finance";
+  if (r === "admin") return "Admin";
+  if (r === "technician") return "Teknisi";
+  return r ? r.charAt(0).toUpperCase() + r.slice(1) : "Staff";
+}
+
+export function resolvePrimaryRole(roles?: string[] | null, fallbackRole?: string | null): string {
+  const list = roles || [];
+  if (list.includes("owner")) return "Owner";
+  if (list.includes("finance")) return "Finance";
+  if (list.includes("admin")) return "Admin";
+  if (list.includes("technician")) return "Teknisi";
+  return formatRoleLabel(list[0] || fallbackRole);
+}
+
+async function resolveActorIdentities(
+  userIds: Array<string | null | undefined>
+): Promise<Record<string, { username: string; full_name: string; role: string }>> {
+  const uniqueIds = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  const map: Record<string, { username: string; full_name: string; role: string }> = {};
+  if (uniqueIds.length === 0) return map;
+
+  try {
+    const [profilesRes, rolesRes] = await Promise.allSettled([
+      supabase.from("profiles").select("id, full_name, username, requested_role").in("id", uniqueIds),
+      supabase.from("user_roles").select("user_id, role").in("user_id", uniqueIds),
+    ]);
+
+    const roleByUser: Record<string, string[]> = {};
+    if (rolesRes.status === "fulfilled" && Array.isArray(rolesRes.value.data)) {
+      rolesRes.value.data.forEach((r: any) => {
+        if (!roleByUser[r.user_id]) roleByUser[r.user_id] = [];
+        roleByUser[r.user_id].push(r.role);
+      });
+    }
+
+    if (profilesRes.status === "fulfilled" && Array.isArray(profilesRes.value.data)) {
+      profilesRes.value.data.forEach((p: any) => {
+        const uName = (p.username || "").trim();
+        const fName = (p.full_name || "").trim();
+        map[p.id] = {
+          username: uName || fName || "Petugas",
+          full_name: fName || uName || "Petugas",
+          role: resolvePrimaryRole(roleByUser[p.id], p.requested_role),
+        };
+      });
+    }
+  } catch {
+    // Abaikan jika gagal resolve identitas akun tambahan
+  }
+
+  return map;
 }
 
 function getNextSequenceForPrefix(codes: Array<string | null | undefined>, prefix: string): string {
@@ -527,10 +587,25 @@ export const financeService = {
           return acc;
         }, {});
 
-        const mapped = (invoices as unknown as FinanceInvoice[]).map((inv) => ({
-          ...inv,
-          items: itemsMap[inv.id] || inv.items || [],
-        }));
+        const localCached = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
+        const localById = new Map(localCached.map((l) => [l.id, l]));
+        const actorMap = await resolveActorIdentities(
+          (invoices as any[]).map((inv) => inv.created_by)
+        );
+
+        const mapped = (invoices as unknown as FinanceInvoice[]).map((inv) => {
+          const cached = localById.get(inv.id);
+          const actor = inv.created_by ? actorMap[inv.created_by] : undefined;
+          return {
+            ...inv,
+            author_name:
+              inv.author_name ||
+              actor?.username ||
+              cached?.author_name ||
+              null,
+            items: itemsMap[inv.id] || inv.items || cached?.items || [],
+          };
+        });
         setLocal(STORAGE_KEYS.INVOICES, mapped);
         return mapped;
       }
@@ -586,6 +661,8 @@ export const financeService = {
     payment_method: "Tunai" | "Transfer" | "QRIS";
     amount_paid: number;
     notes?: string;
+    created_by?: string | null;
+    author_name?: string | null;
   }): Promise<FinanceInvoice> {
     // 1. Calculate totals
     const subtotal = payload.items.reduce((sum, item) => sum + item.selling_price * item.quantity, 0);
@@ -605,6 +682,14 @@ export const financeService = {
     // 2. Generate unique invoice number: ZS/INV/DDMMYYYY/XXXX
     const now = new Date();
     const invoice_number = await this.generateInvoiceNumber();
+
+    let resolvedCreatorId = payload.created_by || null;
+    if (!resolvedCreatorId) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        resolvedCreatorId = authData?.user?.id || null;
+      } catch {}
+    }
 
     const invoiceId = `inv-${Date.now()}`;
     const invoiceRecord: FinanceInvoice = {
@@ -629,6 +714,8 @@ export const financeService = {
       change_amount,
       status: "paid",
       notes: payload.notes || null,
+      created_by: resolvedCreatorId,
+      author_name: payload.author_name?.trim() || null,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     };
@@ -667,6 +754,7 @@ export const financeService = {
           change_amount,
           status: "paid",
           notes: invoiceRecord.notes,
+          created_by: resolvedCreatorId,
         }])
         .select()
         .single();
@@ -1492,11 +1580,23 @@ export const financeService = {
           return acc;
         }, {});
 
-        const dbList = (quotes as unknown as FinanceQuotation[]).map((q) => ({
-          ...q,
-          quotation_type: q.quotation_type || (q.ticket_id || q.ticket_number ? "service" : "goods"),
-          items: itemsMap[q.id] || q.items || [],
-        }));
+        const localCached = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+        const localById = new Map(localCached.map((l) => [l.id, l]));
+        const actorMap = await resolveActorIdentities(
+          (quotes as any[]).map((q) => q.created_by)
+        );
+
+        const dbList = (quotes as unknown as FinanceQuotation[]).map((q) => {
+          const cached = localById.get(q.id);
+          const actor = q.created_by ? actorMap[q.created_by] : undefined;
+          return {
+            ...q,
+            signer_name: q.signer_name || actor?.full_name || cached?.signer_name || null,
+            signer_role: q.signer_role || cached?.signer_role || actor?.role || null,
+            quotation_type: q.quotation_type || (q.ticket_id || q.ticket_number ? "service" : "goods"),
+            items: itemsMap[q.id] || q.items || cached?.items || [],
+          };
+        });
         setLocal(STORAGE_KEYS.QUOTATIONS, dbList);
         return dbList;
       }
@@ -1600,6 +1700,7 @@ export const financeService = {
     technician_diagnosis?: string | null;
     digital_signature_url?: string | null;
     signer_name?: string | null;
+    signer_role?: string | null;
     items: {
       product_id?: string | null;
       description: string;
@@ -1708,7 +1809,8 @@ export const financeService = {
       damage_description: payload.damage_description || null,
       technician_diagnosis: payload.technician_diagnosis || null,
       digital_signature_url: payload.digital_signature_url ?? settings.digital_signature_url ?? null,
-      signer_name: payload.signer_name || settings.signer_name || "Bambang Harmoko",
+      signer_name: payload.signer_name || settings.signer_name || "Petugas",
+      signer_role: payload.signer_role || settings.signer_title || "Staff",
       items: quotationItems,
       subtotal,
       discount_type: payload.discount_type,
