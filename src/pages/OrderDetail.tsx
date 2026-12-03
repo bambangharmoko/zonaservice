@@ -54,8 +54,17 @@ import {
   Wrench,
   Boxes,
   FileText,
+  Lock,
+  ShieldAlert,
 } from "lucide-react";
-import { financeService, FinanceProduct, TicketSparepart } from "@/services/financeService";
+import {
+  financeService,
+  FinanceProduct,
+  FinanceQuotation,
+  TicketSparepart,
+  getTicketPendingQuotation,
+  parseQuotationLockError,
+} from "@/services/financeService";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { openDirectWhatsApp } from "@/lib/whatsapp";
@@ -282,6 +291,13 @@ export default function OrderDetailPage() {
 
   // Ticket Spareparts & Service Action Note State (Dashboard Teknisi & Finance Sync)
   const [ticketSpareparts, setTicketSpareparts] = useState<TicketSparepart[]>([]);
+  const [ticketQuotations, setTicketQuotations] = useState<FinanceQuotation[]>([]);
+  const [quotationLockModalOpen, setQuotationLockModalOpen] = useState(false);
+  const [lockedQuoteInfo, setLockedQuoteInfo] = useState<{
+    id?: string;
+    quotation_number: string;
+  } | null>(null);
+  const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
   const [availableProducts, setAvailableProducts] = useState<FinanceProduct[]>([]);
   const [addPartModalOpen, setAddPartModalOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
@@ -526,7 +542,7 @@ export default function OrderDetailPage() {
       const oid = orderData?.id;
       if (!oid) throw new Error("Tiket tidak ditemukan");
 
-      const [updatesData, photosData] = await Promise.all([
+      const [updatesData, photosData, linkedQuotesData] = await Promise.all([
         runSupabaseQuery(
           () =>
             supabase
@@ -544,11 +560,13 @@ export default function OrderDetailPage() {
               .eq("order_id", oid),
           { retries: 2, delayMs: 450 }
         ),
+        financeService.getQuotationsByTicketId(oid).catch(() => [] as FinanceQuotation[]),
       ]);
       const orderRes = { data: orderData };
       const updatesRes = { data: updatesData };
       const photosRes = { data: photosData };
       if (fetchRun !== fetchRunRef.current) return;
+      setTicketQuotations(Array.isArray(linkedQuotesData) ? linkedQuotesData : []);
       if (orderRes.data) {
         setOrder(orderRes.data);
         setDelayReason((orderRes.data as any).update_delay_reason || "");
@@ -810,6 +828,10 @@ export default function OrderDetailPage() {
       channel.on("postgres_changes", { event: "*", schema: "public", table: "internal_notes" }, () => {
         fetchNotes();
       });
+      // Listen to quotation approval/rejection changes from Finance
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "finance_quotations" }, () => {
+        fetchData();
+      });
       return channel;
     },
     [ticketId],
@@ -917,7 +939,85 @@ export default function OrderDetailPage() {
         ) : (
           <div className="p-8 text-center text-muted-foreground">Loading...</div>
         )}
-      </DashboardLayout>
+        {/* Pop-up Modal Error Peringatan: Absolute Lock Pending Penawaran Resmi */}
+      <AlertDialog
+        open={quotationLockModalOpen}
+        onOpenChange={(open) => {
+          setQuotationLockModalOpen(open);
+          if (!open) {
+            setOwnerSelectValue("");
+            setPendingStatus("");
+            setOwnerRollbackTarget("");
+          }
+        }}
+      >
+        <AlertDialogContent className="max-w-md border-rose-500/50">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-rose-500">
+              <ShieldAlert className="h-5 w-5 shrink-0" />
+              <span>🔒 Aksi Ditolak: Tiket Terkunci Mutlak</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 pt-2 text-xs sm:text-sm text-foreground">
+                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-foreground leading-relaxed">
+                  Status tiket servis ini{" "}
+                  <strong>tidak dapat diubah ke alur mana pun</strong> (termasuk
+                  pembatalan/cancel) karena sedang dalam tahap{" "}
+                  <strong>Pending Penawaran Resmi</strong> (
+                  <span className="font-mono font-bold text-primary">
+                    {lockedQuoteInfo?.quotation_number || "ZS/OFF-SVC"}
+                  </span>
+                  ).
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Seluruh persetujuan pengerjaan maupun pembatalan tiket{" "}
+                  <strong className="text-foreground">
+                    hanya dapat diproses melalui Sub-Dashboard Finance
+                  </strong>{" "}
+                  (atau respon resmi dokumen penawaran oleh pelanggan).
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
+            {isFinanceOrAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                onClick={() => {
+                  const previewTarget =
+                    lockedQuoteInfo?.id || lockedQuoteInfo?.quotation_number || "";
+                  setQuotationLockModalOpen(false);
+                  setOwnerSelectValue("");
+                  navigate(
+                    `/dashboard/finance/documents?tab=quotations${
+                      previewTarget
+                        ? `&previewId=${encodeURIComponent(previewTarget)}`
+                        : ""
+                    }`
+                  );
+                }}
+              >
+                <FileText className="h-4 w-4" />
+                <span>Lihat Penawaran di Finance</span>
+              </Button>
+            )}
+            <AlertDialogAction
+              onClick={() => {
+                setQuotationLockModalOpen(false);
+                setOwnerSelectValue("");
+                setPendingStatus("");
+                setOwnerRollbackTarget("");
+              }}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Mengerti / Tutup
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </DashboardLayout>
     );
   }
 
@@ -989,6 +1089,39 @@ export default function OrderDetailPage() {
   const unitChecks = (order.unit_checks || {}) as Record<string, boolean>;
 
   const isAdminOrOwner = hasRole("admin") || hasRole("owner");
+  const isFinanceOrAdmin = hasRole("finance") || isAdminOrOwner;
+  const pendingQuotationLock = getTicketPendingQuotation(order, ticketQuotations);
+
+  const openQuotationLockPopup = (quoteNum?: string, quoteId?: string) => {
+    setLockedQuoteInfo({
+      id: quoteId ?? pendingQuotationLock?.id,
+      quotation_number: quoteNum || pendingQuotationLock?.quotation_number || "ZS/OFF-SVC",
+    });
+    setOwnerSelectValue("");
+    setStatusDialogOpen(false);
+    setCancelDialogOpen(false);
+    setOwnerRollbackOpen(false);
+    setQcDialogOpen(false);
+    setInvoiceOpen(false);
+    setRollbackToPerbaikanOpen(false);
+    setQuotationLockModalOpen(true);
+  };
+
+  const triggerQuotationLockIfNeeded = (): boolean => {
+    if (!pendingQuotationLock) return false;
+    openQuotationLockPopup(pendingQuotationLock.quotation_number, pendingQuotationLock.id);
+    return true;
+  };
+
+  const handleSupabaseStatusError = (err: any, fallbackPrefix = "Gagal update status"): boolean => {
+    const lockErr = parseQuotationLockError(err);
+    if (lockErr) {
+      openQuotationLockPopup(lockErr.quotationNumber, pendingQuotationLock?.id);
+      return true;
+    }
+    toast.error(`${fallbackPrefix}: ${err?.message || "Terjadi kesalahan"}`);
+    return false;
+  };
 
   // Owner regressive rollback: valid targets based on the active status flow for this service type.
   // "Cancelled" dikecualikan dari sini karena cancel dilakukan via tombol Cancel tersendiri,
@@ -1005,6 +1138,8 @@ export default function OrderDetailPage() {
   const handleNextStatus = (targetStatus?: string) => {
     const ns = targetStatus || nextStatus;
     if (!ns) return;
+
+    if (triggerQuotationLockIfNeeded()) return;
 
     // VALIDATION: Block Admin/Owner from Diterima -> Diagnosa
     if (order.status === "Diterima" && ns === "Diagnosa") {
@@ -1177,10 +1312,15 @@ export default function OrderDetailPage() {
   };
 
   const handleDirectCloseNoWarranty = async () => {
-    await supabase
+    if (triggerQuotationLockIfNeeded()) return;
+    const { error } = await supabase
       .from("service_orders")
       .update({ status: "Close" as any })
       .eq("id", order.id);
+    if (error) {
+      handleSupabaseStatusError(error, "Gagal menutup tiket");
+      return;
+    }
     await insertServiceUpdate({
       order_id: order.id,
       status: "Close" as any,
@@ -1193,11 +1333,12 @@ export default function OrderDetailPage() {
 
   // All roles (except Owner) rollback: Siap diAmbil → Perbaikan (mandatory note)
   const rollbackSiapToPerbaikan = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (!rollbackNote.trim()) {
       toast.error("Catatan alasan perbaikan ulang wajib diisi!");
       return;
     }
-    await supabase
+    const { error } = await supabase
       .from("service_orders")
       .update({
         status: "Perbaikan" as any,
@@ -1206,6 +1347,10 @@ export default function OrderDetailPage() {
         final_cost: null,
       })
       .eq("id", order.id);
+    if (error) {
+      handleSupabaseStatusError(error, "Gagal rollback status");
+      return;
+    }
     await insertServiceUpdate({
       order_id: order.id,
       status: "Perbaikan" as any,
@@ -1219,6 +1364,7 @@ export default function OrderDetailPage() {
   };
 
   const confirmOwnerRollback = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (!ownerRollbackNote.trim()) {
       toast.error("Catatan wajib diisi!");
       return;
@@ -1267,7 +1413,14 @@ export default function OrderDetailPage() {
       updateData.assigned_technician = reassignTechId;
     }
 
-    await supabase.from("service_orders").update(updateData).eq("id", order.id);
+    const { error: ownerUpdateErr } = await supabase
+      .from("service_orders")
+      .update(updateData)
+      .eq("id", order.id);
+    if (ownerUpdateErr) {
+      handleSupabaseStatusError(ownerUpdateErr);
+      return;
+    }
     await insertServiceUpdate({
       order_id: order.id,
       status: ownerRollbackTarget as any,
@@ -1279,11 +1432,13 @@ export default function OrderDetailPage() {
     setOwnerRollbackOpen(false);
     setOwnerRollbackNote("");
     setOwnerRollbackTarget("");
+    setOwnerSelectValue("");
     setReassignTechId("");
     fetchData();
   };
 
   const confirmQcAndComplete = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (!qcNote.trim()) {
       toast.error("Keterangan QC wajib diisi!");
       return;
@@ -1296,13 +1451,17 @@ export default function OrderDetailPage() {
       (newUnitChecks as any)["qc_note_text"] = qcNote.trim();
     }
 
-    await supabase
+    const { error: qcUpdateErr } = await supabase
       .from("service_orders")
       .update({
         unit_checks: newUnitChecks as any,
         status: "Selesai" as any,
       })
       .eq("id", order.id);
+    if (qcUpdateErr) {
+      handleSupabaseStatusError(qcUpdateErr);
+      return;
+    }
 
     const failedComponents = Object.entries(qcChecks)
       .filter(([, ok]) => !ok)
@@ -1328,6 +1487,7 @@ export default function OrderDetailPage() {
   const isDiagnosaToKonfirmasi = order.status === "Diagnosa" && pendingStatus === "Menunggu Persetujuan Pelanggan";
 
   const confirmStatusUpdate = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (order.status === "Diterima" && pendingStatus === "Diagnosa") {
       if (isAdminOrOwner) {
         const roleName = hasRole("owner") ? "Owner" : "Admin";
@@ -1395,7 +1555,7 @@ export default function OrderDetailPage() {
         .eq("id", order.id);
 
       if (updateError) {
-        toast.error(`Gagal update status: ${updateError.message}`);
+        handleSupabaseStatusError(updateError);
         return;
       }
 
@@ -1439,7 +1599,7 @@ export default function OrderDetailPage() {
       updateData.warranty_expiry = expiryDate.toISOString();
       const { error: updateError } = await supabase.from("service_orders").update(updateData).eq("id", order.id);
       if (updateError) {
-        toast.error(`Gagal update status (Close): ${updateError.message}`);
+        handleSupabaseStatusError(updateError, "Gagal update status (Close)");
         return;
       }
       await insertServiceUpdate({
@@ -1486,7 +1646,7 @@ export default function OrderDetailPage() {
       .eq("id", order.id);
 
     if (updateError) {
-      toast.error(`Gagal update status: ${updateError.message}`);
+      handleSupabaseStatusError(updateError);
       return;
     }
 
@@ -1505,8 +1665,19 @@ export default function OrderDetailPage() {
   };
 
   const confirmCancel = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (!cancelReason.trim()) {
       toast.error("Alasan pembatalan wajib diisi!");
+      return;
+    }
+
+    const { error: cancelErr } = await supabase
+      .from("service_orders")
+      .update({ status: "Cancelled" })
+      .eq("id", order.id);
+
+    if (cancelErr) {
+      handleSupabaseStatusError(cancelErr, "Gagal membatalkan tiket");
       return;
     }
 
@@ -1524,7 +1695,6 @@ export default function OrderDetailPage() {
       cancel_type: cancelType,
       updated_by: user!.id,
     });
-    await supabase.from("service_orders").update({ status: "Cancelled" }).eq("id", order.id);
     toast.success("Pesanan dibatalkan & stok sparepart (jika ada) telah dikembalikan");
     setCancelDialogOpen(false);
     setCancelReason("");
@@ -1532,8 +1702,17 @@ export default function OrderDetailPage() {
   };
 
   const confirmReactivate = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     if (!reactivateReason.trim()) {
       toast.error("Alasan reaktivasi wajib diisi!");
+      return;
+    }
+    const { error: reactErr } = await supabase
+      .from("service_orders")
+      .update({ status: "Diterima" as any, assigned_technician: null })
+      .eq("id", order.id);
+    if (reactErr) {
+      handleSupabaseStatusError(reactErr, "Gagal mengaktifkan ulang tiket");
       return;
     }
     await insertServiceUpdate({
@@ -1542,10 +1721,6 @@ export default function OrderDetailPage() {
       description: `[REAKTIVASI oleh Owner] ${reactivateReason}`,
       updated_by: user!.id,
     });
-    await supabase
-      .from("service_orders")
-      .update({ status: "Diterima" as any, assigned_technician: null })
-      .eq("id", order.id);
     toast.success("Tiket berhasil diaktifkan kembali ke status Diterima");
     setReactivateOpen(false);
     setReactivateReason("");
@@ -1555,10 +1730,15 @@ export default function OrderDetailPage() {
   // Close setelah Cancel: Owner menandai bahwa unit dari tiket yang dibatalkan
   // sudah diambil kembali oleh pelanggan → status Close (unit tidak ada lagi di toko)
   const handleCancelledToClose = async () => {
-    await supabase
+    if (triggerQuotationLockIfNeeded()) return;
+    const { error: closeErr } = await supabase
       .from("service_orders")
       .update({ status: "Close" as any })
       .eq("id", order.id);
+    if (closeErr) {
+      handleSupabaseStatusError(closeErr, "Gagal menutup tiket");
+      return;
+    }
     await insertServiceUpdate({
       order_id: order.id,
       status: "Close" as any,
@@ -1570,6 +1750,7 @@ export default function OrderDetailPage() {
   };
 
   const saveInvoice = async () => {
+    if (triggerQuotationLockIfNeeded()) return;
     const validItems = invoiceItems
       .filter((i) => i.description.trim() && i.amount !== null && Number.isFinite(i.amount) && i.amount >= 0)
       .map((i) => ({ description: i.description.trim(), amount: i.amount as number }));
@@ -1592,7 +1773,7 @@ export default function OrderDetailPage() {
       _ready_at: new Date().toISOString(),
     };
 
-    await supabase
+    const { error: invSaveErr } = await supabase
       .from("service_orders")
       .update({
         invoice_items: validItems as any,
@@ -1605,6 +1786,10 @@ export default function OrderDetailPage() {
         unit_checks: updatedChecks as any,
       })
       .eq("id", order.id);
+    if (invSaveErr) {
+      handleSupabaseStatusError(invSaveErr, "Gagal menyimpan rincian servis");
+      return;
+    }
 
     await insertServiceUpdate({
       order_id: order.id,
@@ -1983,8 +2168,18 @@ export default function OrderDetailPage() {
               <p className="text-sm text-muted-foreground">{order.customer_name}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             <StatusBadge status={order.status} />
+            {pendingQuotationLock && (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-semibold border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400 gap-1"
+                title={`Tiket terkunci mutlak selama Penawaran Resmi ${pendingQuotationLock.quotation_number} berstatus Pending`}
+              >
+                <Lock className="h-3 w-3 shrink-0" />
+                <span>Terkunci Penawaran</span>
+              </Badge>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
@@ -2871,7 +3066,7 @@ export default function OrderDetailPage() {
                     <Button
                       key={ns}
                       onClick={() => handleNextStatus(ns)}
-                      disabled={shouldLockStatusForDelayReason}
+                      disabled={shouldLockStatusForDelayReason && !pendingQuotationLock}
                       className="gradient-primary"
                     >
                       {label}
@@ -2882,9 +3077,25 @@ export default function OrderDetailPage() {
                 <p className="w-full text-xs text-destructive">Update status terkunci sampai alasan terlambat disimpan.</p>
               )}
               {canCancelOrder && (
-                <Button variant="destructive" onClick={() => setCancelDialogOpen(true)}>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    if (triggerQuotationLockIfNeeded()) return;
+                    setCancelDialogOpen(true);
+                  }}
+                >
                   Cancel
                 </Button>
+              )}
+              {pendingQuotationLock && (
+                <p className="w-full text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5 pt-1">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span>
+                    Status terkunci oleh Penawaran Resmi{" "}
+                    <strong className="font-mono">{pendingQuotationLock.quotation_number}</strong>{" "}
+                    (Pending). Tombol ubah status tetap aktif namun akan ditolak hingga ada keputusan di Finance.
+                  </span>
+                </p>
               )}
             </CardContent>
           </Card>
@@ -2921,10 +3132,15 @@ export default function OrderDetailPage() {
                 Sebagai Owner, Anda dapat mengubah status tiket ke tahap manapun secara dinamis.
               </p>
               <Select
-                value=""
+                value={ownerSelectValue}
                 onValueChange={(target) => {
+                  setOwnerSelectValue(target);
+                  if (triggerQuotationLockIfNeeded()) return;
                   if (target === "Menunggu Persetujuan Pelanggan") {
-                    if (!validateEstimateForApproval()) return;
+                    if (!validateEstimateForApproval()) {
+                      setOwnerSelectValue("");
+                      return;
+                    }
                   }
                   setOwnerRollbackTarget(target);
                   setOwnerRollbackNote("");
@@ -2955,7 +3171,14 @@ export default function OrderDetailPage() {
               <p className="text-xs text-muted-foreground mb-2">
                 Sebagai Owner, Anda dapat membatalkan tiket meskipun sudah selesai.
               </p>
-              <Button variant="destructive" size="sm" onClick={() => setCancelDialogOpen(true)}>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  if (triggerQuotationLockIfNeeded()) return;
+                  setCancelDialogOpen(true);
+                }}
+              >
                 Cancel Tiket (Owner Override)
               </Button>
             </CardContent>
@@ -3301,7 +3524,13 @@ export default function OrderDetailPage() {
       </Dialog>
 
       {/* Owner Dynamic Status Change Dialog */}
-      <Dialog open={ownerRollbackOpen} onOpenChange={setOwnerRollbackOpen}>
+      <Dialog
+        open={ownerRollbackOpen}
+        onOpenChange={(open) => {
+          setOwnerRollbackOpen(open);
+          if (!open) setOwnerSelectValue("");
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -3355,7 +3584,13 @@ export default function OrderDetailPage() {
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOwnerRollbackOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOwnerRollbackOpen(false);
+                setOwnerSelectValue("");
+              }}
+            >
               Batal
             </Button>
             <Button onClick={confirmOwnerRollback} className="gradient-primary">
@@ -4211,6 +4446,84 @@ export default function OrderDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Pop-up Modal Error Peringatan: Absolute Lock Pending Penawaran Resmi */}
+      <AlertDialog
+        open={quotationLockModalOpen}
+        onOpenChange={(open) => {
+          setQuotationLockModalOpen(open);
+          if (!open) {
+            setOwnerSelectValue("");
+            setPendingStatus("");
+            setOwnerRollbackTarget("");
+          }
+        }}
+      >
+        <AlertDialogContent className="max-w-md border-rose-500/50">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-rose-500">
+              <ShieldAlert className="h-5 w-5 shrink-0" />
+              <span>🔒 Aksi Ditolak: Tiket Terkunci Mutlak</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 pt-2 text-xs sm:text-sm text-foreground">
+                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-foreground leading-relaxed">
+                  Status tiket servis ini{" "}
+                  <strong>tidak dapat diubah ke alur mana pun</strong> (termasuk
+                  pembatalan/cancel) karena sedang dalam tahap{" "}
+                  <strong>Pending Penawaran Resmi</strong> (
+                  <span className="font-mono font-bold text-primary">
+                    {lockedQuoteInfo?.quotation_number || "ZS/OFF-SVC"}
+                  </span>
+                  ).
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Seluruh persetujuan pengerjaan maupun pembatalan tiket{" "}
+                  <strong className="text-foreground">
+                    hanya dapat diproses melalui Sub-Dashboard Finance
+                  </strong>{" "}
+                  (atau respon resmi dokumen penawaran oleh pelanggan).
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
+            {isFinanceOrAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                onClick={() => {
+                  const previewTarget =
+                    lockedQuoteInfo?.id || lockedQuoteInfo?.quotation_number || "";
+                  setQuotationLockModalOpen(false);
+                  setOwnerSelectValue("");
+                  navigate(
+                    `/dashboard/finance/documents?tab=quotations${
+                      previewTarget
+                        ? `&previewId=${encodeURIComponent(previewTarget)}`
+                        : ""
+                    }`
+                  );
+                }}
+              >
+                <FileText className="h-4 w-4" />
+                <span>Lihat Penawaran di Finance</span>
+              </Button>
+            )}
+            <AlertDialogAction
+              onClick={() => {
+                setQuotationLockModalOpen(false);
+                setOwnerSelectValue("");
+                setPendingStatus("");
+                setOwnerRollbackTarget("");
+              }}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Mengerti / Tutup
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DashboardLayout>
   );
 }

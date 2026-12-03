@@ -424,6 +424,80 @@ export function isQuotationActive(q: Pick<FinanceQuotation, "status" | "valid_un
   return !isQuotationExpired(q);
 }
 
+export interface PendingTicketQuotationLock {
+  id?: string;
+  quotation_number: string;
+  status: string;
+  valid_until?: string;
+}
+
+export function getTicketPendingQuotation(
+  order: { unit_checks?: any } | null | undefined,
+  ticketQuotations?: FinanceQuotation[] | null
+): PendingTicketQuotationLock | null {
+  const latest = (order?.unit_checks as any)?._latest_quotation;
+
+  if (Array.isArray(ticketQuotations) && ticketQuotations.length > 0) {
+    const activeFromList = ticketQuotations.find(
+      (q) => !q.is_invoiced && isQuotationActive(q)
+    );
+    if (activeFromList) {
+      return {
+        id: activeFromList.id,
+        quotation_number: activeFromList.quotation_number,
+        status: activeFromList.status,
+        valid_until: activeFromList.valid_until,
+      };
+    }
+
+    // If the latest quotation on ticket is resolved in authoritative table, do not lock from stale unit_checks
+    if (latest?.id || latest?.quotation_number) {
+      const resolvedMatch = ticketQuotations.find(
+        (q) =>
+          (latest.id && q.id === latest.id) ||
+          (latest.quotation_number && q.quotation_number === latest.quotation_number)
+      );
+      if (resolvedMatch) return null;
+    }
+  }
+
+  if (
+    latest &&
+    (latest.status === "sent" || latest.status === "draft") &&
+    latest.status !== "expired"
+  ) {
+    const todayStr = new Date().toISOString().split("T")[0];
+    if (!latest.valid_until || latest.valid_until >= todayStr) {
+      return {
+        id: latest.id,
+        quotation_number: latest.quotation_number || "ZS/OFF-SVC",
+        status: latest.status,
+        valid_until: latest.valid_until,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function parseQuotationLockError(
+  err: any
+): { quotationNumber: string; message: string } | null {
+  const raw = String(err?.message || err?.details || err?.hint || err || "");
+  const match = raw.match(/\[QUOTATION_LOCK:([^\]]+)\]/i);
+  if (match) {
+    return { quotationNumber: match[1].trim(), message: raw };
+  }
+  if (/QUOTATION_LOCK/i.test(raw) || /Pending Penawaran Resmi/i.test(raw)) {
+    const numMatch = raw.match(/(ZS\/OFF-(?:SVC|BRG)\/[0-9]+\/[0-9]+)/i);
+    return {
+      quotationNumber: numMatch?.[1] || "ZS/OFF-SVC",
+      message: raw,
+    };
+  }
+  return null;
+}
+
 const DEFAULT_PRODUCTS: FinanceProduct[] = [
   {
     id: "prod-1",

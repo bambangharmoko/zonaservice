@@ -20,7 +20,7 @@ import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogFooter, AlertDialogAction, AlertDialogCancel, AlertDialogDescription,
 } from "@/components/ui/alert-dialog";
-import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench } from "lucide-react";
+import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { openDirectWhatsApp } from "@/lib/whatsapp";
@@ -405,6 +405,16 @@ export default function OrdersPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold text-sm">{o.ticket_number}</p>
                   <StatusBadge status={o.status} />
+                  {((o as any).unit_checks?._latest_quotation?.status === "sent" ||
+                    (o as any).unit_checks?._latest_quotation?.status === "draft") && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400 gap-1"
+                      title="Terkunci selama Penawaran Resmi berstatus Pending"
+                    >
+                      <Lock className="h-2.5 w-2.5 shrink-0" /> Terkunci Penawaran
+                    </Badge>
+                  )}
                   {isTechnician && o.status === "Diterima" && o.assigned_technician === user?.id && (
                     <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 text-[11px] font-semibold">
                       Baru Ditugaskan
