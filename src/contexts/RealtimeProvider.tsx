@@ -26,6 +26,7 @@ export type RealtimeTable =
   | "finance_stock_logs"
   | "finance_expenses"
   | "finance_settings"
+  | "finance_delivery_orders"
   | "saved_customers";
 
 export type RealtimeConnectionStatus =
@@ -68,6 +69,7 @@ const WATCHED_TABLES: RealtimeTable[] = [
   "finance_stock_logs",
   "finance_expenses",
   "finance_settings",
+  "finance_delivery_orders",
   "saved_customers",
 ];
 
@@ -83,6 +85,7 @@ const TABLE_LABELS: Record<RealtimeTable, string> = {
   finance_stock_logs: "Mutasi Stok",
   finance_expenses: "Pengeluaran",
   finance_settings: "Pengaturan Finance",
+  finance_delivery_orders: "Surat Jalan",
   saved_customers: "Pelanggan",
 };
 

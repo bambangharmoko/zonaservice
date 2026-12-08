@@ -14,7 +14,7 @@ import {
   InvoiceTransactionType,
   TicketSparepart,
 } from "@/services/financeService";
-import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
+import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
 import { QuotationFormWorkspace } from "@/components/finance/QuotationFormWorkspace";
 import { QuotationPreviewDialog } from "@/components/finance/QuotationPreviewDialog";
 import { SignaturePadDialog } from "@/components/finance/SignaturePadDialog";
@@ -53,7 +53,10 @@ import {
   PenTool,
   ExternalLink,
   Building2,
+  MapPin,
+  Truck,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 
 interface CartItem {
@@ -118,6 +121,8 @@ export default function FinancePOS() {
   const [customerName, setCustomerName] = useState("Umum");
   const [customerCompany, setCustomerCompany] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [includeDeliveryOrder, setIncludeDeliveryOrder] = useState(false);
   const [discountType, setDiscountType] = useState<"fixed" | "percent">("fixed");
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [isTaxActive, setIsTaxActive] = useState(false);
@@ -132,6 +137,7 @@ export default function FinancePOS() {
 
   // Post-creation previews & signature settings
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
+  const [printedDocMode, setPrintedDocMode] = useState<InvoicePrintDocMode>("struk_a6");
   const [previewQuotation, setPreviewQuotation] = useState<FinanceQuotation | null>(null);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
@@ -591,6 +597,8 @@ export default function FinancePOS() {
     setCustomerName("Umum");
     setCustomerCompany("");
     setCustomerPhone("");
+    setCustomerAddress("");
+    setIncludeDeliveryOrder(false);
     setDiscountValue(0);
     setIsTaxActive(false);
     setTaxType("PPN");
@@ -676,6 +684,9 @@ export default function FinancePOS() {
           ? "jasa"
           : "penjualan";
 
+      const shouldCreateSj = includeDeliveryOrder;
+      const resolvedAddress = customerAddress.trim() || null;
+
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
         customer_company:
@@ -684,6 +695,7 @@ export default function FinancePOS() {
           (selectedTicket?.unit_checks as any)?._customer_company ||
           null,
         customer_phone: customerPhone,
+        customer_address: resolvedAddress,
         invoice_type: resolvedInvoiceType,
         quotation_id: selectedQuotation ? selectedQuotation.id : null,
         quotation_number: selectedQuotation ? selectedQuotation.quotation_number : null,
@@ -695,7 +707,13 @@ export default function FinancePOS() {
         warranty_notes: selectedTicket ? selectedTicketWarranty.notes : null,
         items: cart.map((item) => ({
           product_id: item.product_id || null,
+          sku: item.sku || null,
           product_name: item.product_name,
+          unit: item.unit || (item.is_service_labor ? "Jasa" : "Pcs"),
+          serial_number:
+            item.is_service_labor && selectedTicket?.serial_number
+              ? selectedTicket.serial_number
+              : null,
           purchase_price: item.purchase_price,
           selling_price: item.selling_price,
           quantity: item.quantity,
@@ -721,7 +739,38 @@ export default function FinancePOS() {
         author_name: activeUsername,
       });
 
-      toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);
+      if (shouldCreateSj) {
+        try {
+          const sjItems = financeService.buildDefaultDeliveryItemsFromInvoice(
+            newInvoice,
+            products
+          );
+          await financeService.saveDeliveryOrder({
+            invoice_id: newInvoice.id,
+            invoice_number: newInvoice.invoice_number,
+            recipient_name: newInvoice.customer_name,
+            recipient_company: newInvoice.customer_company,
+            delivery_address: resolvedAddress,
+            contact_person: newInvoice.customer_name,
+            contact_phone: newInvoice.customer_phone,
+            items: sjItems,
+            created_by: user?.id || null,
+            author_name: activeUsername,
+          });
+          toast.success(
+            `Nota ${newInvoice.invoice_number} & Surat Jalan (A4) berhasil dibuat!`
+          );
+        } catch (sjErr) {
+          console.warn("Auto delivery order creation warning:", sjErr);
+          toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);
+        }
+      } else {
+        toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);
+      }
+
+      setPrintedDocMode(
+        newInvoice.customer_company ? "invoice_a4" : "struk_a6"
+      );
       setPrintedInvoice(newInvoice);
       clearCart();
       await loadData();
@@ -1193,6 +1242,17 @@ export default function FinancePOS() {
                         className="h-8 text-xs"
                       />
                     </div>
+                    <div>
+                      <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                        <MapPin className="h-3 w-3" /> Alamat Pelanggan / Instansi (Untuk Invoice &amp; Surat Jalan A4)
+                      </label>
+                      <Input
+                        placeholder="Alamat lengkap pengiriman / penagihan..."
+                        value={customerAddress}
+                        onChange={(e) => setCustomerAddress(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
                   </div>
 
                   {/* Discount & Payment Method */}
@@ -1370,6 +1430,17 @@ export default function FinancePOS() {
                     )}
                   </div>
 
+                  <label className="flex items-center gap-2 p-2.5 rounded-lg border border-blue-500/30 bg-blue-500/5 cursor-pointer select-none text-xs">
+                    <Checkbox
+                      checked={includeDeliveryOrder}
+                      onCheckedChange={(v) => setIncludeDeliveryOrder(Boolean(v))}
+                    />
+                    <Truck className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                    <span className="font-medium text-foreground">
+                      Tambah / Cetak Surat Jalan (A4)
+                    </span>
+                  </label>
+
                   <Button
                     onClick={handleCheckout}
                     disabled={cart.length === 0 || submitting || (paymentMethod === "Tunai" && amountPaid < grandTotal)}
@@ -1530,11 +1601,13 @@ export default function FinancePOS() {
           </DialogContent>
         </Dialog>
 
-        {/* DIALOG: CETAK STRUK / NOTA FORMAT A6 (SHARED COMPONENT) */}
+        {/* DIALOG: CETAK STRUK A6 / INVOICE A4 / SURAT JALAN A4 */}
         <ReceiptPreviewDialog
           invoice={printedInvoice}
           onClose={() => setPrintedInvoice(null)}
           showManagementLink
+          initialDocMode={printedDocMode}
+          financeSettings={financeSettings}
         />
 
         {/* DIALOG: PREVIEW & CETAK SURAT PENAWARAN A4 */}

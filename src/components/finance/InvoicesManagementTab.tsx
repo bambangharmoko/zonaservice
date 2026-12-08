@@ -11,7 +11,7 @@ import {
   getInvoiceTransactionType,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
-import { ReceiptPreviewDialog } from "@/components/finance/ReceiptPreviewDialog";
+import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +55,8 @@ import {
   Filter,
   X,
   ExternalLink,
+  FileText,
+  Truck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO, startOfMonth, endOfMonth } from "date-fns";
@@ -155,6 +157,16 @@ export function InvoicesManagementTab({
   const [localEndDate, setLocalEndDate] = useState("");
 
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
+  const [printedDocMode, setPrintedDocMode] =
+    useState<InvoicePrintDocMode>("struk_a6");
+
+  const openPrintPreview = (
+    inv: FinanceInvoice,
+    mode: InvoicePrintDocMode
+  ) => {
+    setPrintedDocMode(mode);
+    setPrintedInvoice(inv);
+  };
 
   // Void Modal State
   const [voidTarget, setVoidTarget] = useState<FinanceInvoice | null>(null);
@@ -805,12 +817,34 @@ export function InvoicesManagementTab({
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => setPrintedInvoice(inv)}
+                            onClick={() => openPrintPreview(inv, "struk_a6")}
                             className="h-7 px-2 text-xs gap-1"
-                            title="Lihat Struk, Simpan PDF A6 & Kirim WhatsApp"
+                            title="Cetak Struk Nota Biasa (A6)"
                           >
                             <Printer className="h-3.5 w-3.5" />
-                            <span>Struk / PDF</span>
+                            <span>Struk (A6)</span>
+                          </Button>
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openPrintPreview(inv, "invoice_a4")}
+                            className="h-7 px-2 text-xs gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                            title="Cetak Invoice Resmi (A4)"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>Invoice (A4)</span>
+                          </Button>
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openPrintPreview(inv, "surat_jalan_a4")}
+                            className="h-7 px-2 text-xs gap-1 border-blue-500/40 text-blue-500 hover:bg-blue-500/10"
+                            title="Cetak / Buat Surat Jalan (A4)"
+                          >
+                            <Truck className="h-3.5 w-3.5" />
+                            <span>Surat Jalan (A4)</span>
                           </Button>
 
                           {isOwner && (
@@ -850,9 +884,10 @@ export function InvoicesManagementTab({
         </CardContent>
       </Card>
 
-      {/* SHARED A6 RECEIPT PREVIEW / DOWNLOAD PDF / WA + PHOTO MODAL */}
+      {/* SHARED RECEIPT (A6), INVOICE (A4) & SURAT JALAN (A4) PREVIEW DIALOG */}
       <ReceiptPreviewDialog
         invoice={printedInvoice}
+        initialDocMode={printedDocMode}
         onClose={() => setPrintedInvoice(null)}
       />
 

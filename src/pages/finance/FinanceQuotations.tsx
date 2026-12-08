@@ -761,7 +761,7 @@ export function QuotationsManagementTab({
                           title="Cetak / Download PDF Format A4"
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          <span>Cetak PDF</span>
+                          <span>Cetak Penawaran (A4)</span>
                         </Button>
 
                         <Button

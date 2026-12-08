@@ -44,13 +44,45 @@ export interface FinanceInvoiceItem {
   id: string;
   invoice_id: string;
   product_id?: string | null;
+  sku?: string | null;
   product_name: string;
+  unit?: string | null;
+  serial_number?: string | null;
   purchase_price: number;
   selling_price: number;
   quantity: number;
   subtotal: number;
   is_from_ticket?: boolean;
   created_at?: string;
+}
+
+export interface FinanceDeliveryOrderItem {
+  sku?: string | null;
+  description: string;
+  quantity: number;
+  unit?: string;
+  serial_number?: string | null;
+  notes?: string | null;
+}
+
+export interface FinanceDeliveryOrder {
+  id: string;
+  delivery_number: string;
+  invoice_id?: string | null;
+  invoice_number: string;
+  delivery_date: string;
+  recipient_name: string;
+  recipient_company?: string | null;
+  delivery_address?: string | null;
+  contact_person?: string | null;
+  contact_phone?: string | null;
+  courier_name?: string | null;
+  notes?: string | null;
+  items: FinanceDeliveryOrderItem[];
+  created_by?: string | null;
+  author_name?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface FinanceInvoice {
@@ -66,6 +98,7 @@ export interface FinanceInvoice {
   customer_name: string;
   customer_company?: string | null;
   customer_phone?: string | null;
+  customer_address?: string | null;
   warranty_duration?: number | null;
   warranty_start_date?: string | null;
   warranty_end_date?: string | null;
@@ -197,6 +230,7 @@ const STORAGE_KEYS = {
   STOCK_LOGS: `${STORAGE_PREFIX}stock_logs`,
   EXPENSES: `${STORAGE_PREFIX}expenses`,
   QUOTATIONS: `${STORAGE_PREFIX}quotations`,
+  DELIVERY_ORDERS: `${STORAGE_PREFIX}delivery_orders`,
   SETTINGS: `${STORAGE_PREFIX}settings`,
   SAVED_CUSTOMERS: `${STORAGE_PREFIX}saved_customers`,
   SERVICE_ORDERS: `${STORAGE_PREFIX}service_orders_quotation`,
@@ -886,6 +920,8 @@ export const financeService = {
             device_info: inv.device_info || cached?.device_info || null,
             customer_company:
               inv.customer_company || cached?.customer_company || null,
+            customer_address:
+              inv.customer_address || cached?.customer_address || null,
             is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
             tax_type: inv.tax_type || cached?.tax_type || null,
             tax_rate: inv.tax_rate ?? cached?.tax_rate ?? null,
@@ -951,6 +987,7 @@ export const financeService = {
     customer_name: string;
     customer_company?: string | null;
     customer_phone?: string;
+    customer_address?: string | null;
     invoice_type?: InvoiceTransactionType | null;
     quotation_id?: string | null;
     quotation_number?: string | null;
@@ -961,7 +998,10 @@ export const financeService = {
     warranty_notes?: string | null;
     items: {
       product_id?: string | null;
+      sku?: string | null;
       product_name: string;
+      unit?: string | null;
+      serial_number?: string | null;
       purchase_price: number;
       selling_price: number;
       quantity: number;
@@ -1092,6 +1132,7 @@ export const financeService = {
       customer_name: payload.customer_name?.trim() || "Umum",
       customer_company: payload.customer_company?.trim() || null,
       customer_phone: payload.customer_phone?.trim() || null,
+      customer_address: payload.customer_address?.trim() || null,
       subtotal,
       discount_type: payload.discount_type,
       discount_value: payload.discount_value,
@@ -1118,7 +1159,10 @@ export const financeService = {
       id: `item-${invoiceId}-${idx}`,
       invoice_id: invoiceId,
       product_id: item.product_id || null,
+      sku: item.sku || null,
       product_name: item.product_name,
+      unit: item.unit || null,
+      serial_number: item.serial_number || null,
       purchase_price: item.purchase_price,
       selling_price: item.selling_price,
       quantity: item.quantity,
@@ -1142,6 +1186,7 @@ export const financeService = {
         customer_name: invoiceRecord.customer_name,
         customer_company: invoiceRecord.customer_company,
         customer_phone: invoiceRecord.customer_phone,
+        customer_address: invoiceRecord.customer_address,
         subtotal,
         discount_type: invoiceRecord.discount_type,
         discount_value: invoiceRecord.discount_value,
@@ -1199,16 +1244,33 @@ export const financeService = {
       if (!invErr && dbInv) {
         const dbId = (dbInv as any).id;
         invoiceRecord.id = dbId;
-        const itemsToInsert = invoiceItems.map((it) => ({
+        const fullItemsToInsert = invoiceItems.map((it) => ({
           invoice_id: dbId,
           product_id: it.product_id,
+          sku: it.sku,
           product_name: it.product_name,
+          unit: it.unit,
+          serial_number: it.serial_number,
           purchase_price: it.purchase_price,
           selling_price: it.selling_price,
           quantity: it.quantity,
           subtotal: it.subtotal,
         }));
-        await supabase.from("finance_invoice_items" as any).insert(itemsToInsert);
+        const { error: itemInsertErr } = await supabase
+          .from("finance_invoice_items" as any)
+          .insert(fullItemsToInsert);
+        if (itemInsertErr) {
+          const legacyItems = invoiceItems.map((it) => ({
+            invoice_id: dbId,
+            product_id: it.product_id,
+            product_name: it.product_name,
+            purchase_price: it.purchase_price,
+            selling_price: it.selling_price,
+            quantity: it.quantity,
+            subtotal: it.subtotal,
+          }));
+          await supabase.from("finance_invoice_items" as any).insert(legacyItems);
+        }
       }
     } catch {
       // Local fallback continues smoothly
@@ -3162,5 +3224,204 @@ export const financeService = {
       STORAGE_KEYS.QUOTATIONS,
       localQuotes.filter((q) => q.id !== id)
     );
+  },
+
+  // ─── Surat Jalan / Delivery Orders (A4) ───
+  async generateDeliveryOrderNumber(): Promise<string> {
+    const ddmmyyyy = formatDateDDMMYYYY(new Date());
+    const prefix = `ZS/SJ/${ddmmyyyy}/`;
+    const codes: Array<string | null | undefined> = [];
+
+    try {
+      const { data } = await supabase
+        .from("finance_delivery_orders" as any)
+        .select("delivery_number")
+        .ilike("delivery_number", `${prefix}%`);
+      if (Array.isArray(data)) {
+        data.forEach((row: any) => codes.push(row?.delivery_number));
+      }
+    } catch {
+      // ignore and rely on local fallback
+    }
+
+    const local = getLocal<FinanceDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, []);
+    local.forEach((d) => codes.push(d.delivery_number));
+
+    const seq = getNextSequenceForPrefix(codes, prefix);
+    return `${prefix}${seq}`;
+  },
+
+  async getDeliveryOrders(): Promise<FinanceDeliveryOrder[]> {
+    try {
+      const rows = await runSupabaseQuery(async () =>
+        supabase
+          .from("finance_delivery_orders" as any)
+          .select("*")
+          .order("created_at", { ascending: false })
+      );
+
+      if (rows && Array.isArray(rows) && rows.length > 0) {
+        const mapped = (rows as unknown as FinanceDeliveryOrder[]).map((r) => ({
+          ...r,
+          items: Array.isArray(r.items) ? r.items : [],
+        }));
+        setLocal(STORAGE_KEYS.DELIVERY_ORDERS, mapped);
+        return mapped;
+      }
+      return getLocal<FinanceDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, []);
+    } catch {
+      return getLocal<FinanceDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, []);
+    }
+  },
+
+  async getDeliveryOrderByInvoice(
+    invoiceIdOrNumber: { invoiceId?: string | null; invoiceNumber?: string | null }
+  ): Promise<FinanceDeliveryOrder | null> {
+    const { invoiceId, invoiceNumber } = invoiceIdOrNumber;
+    if (!invoiceId && !invoiceNumber) return null;
+    const all = await this.getDeliveryOrders();
+    return (
+      all.find(
+        (d) =>
+          (invoiceId && d.invoice_id === invoiceId) ||
+          (invoiceNumber && d.invoice_number === invoiceNumber)
+      ) || null
+    );
+  },
+
+  buildDefaultDeliveryItemsFromInvoice(
+    invoice: FinanceInvoice,
+    productsPool: FinanceProduct[] = []
+  ): FinanceDeliveryOrderItem[] {
+    const prodById = new Map(productsPool.map((p) => [p.id, p]));
+    const prodByName = new Map(
+      productsPool.map((p) => [p.name.toLowerCase().trim(), p])
+    );
+
+    return (invoice.items || []).map((item) => {
+      const matchedProd =
+        (item.product_id && prodById.get(item.product_id)) ||
+        prodByName.get((item.product_name || "").toLowerCase().trim());
+
+      const isServiceLine = /^Jasa\s+(Servis|Perbaikan)/i.test(item.product_name || "");
+      return {
+        sku: item.sku || matchedProd?.sku || (isServiceLine ? "SVC" : "-"),
+        description: item.product_name,
+        quantity: Math.max(1, Number(item.quantity) || 1),
+        unit: item.unit || matchedProd?.unit || (isServiceLine ? "Jasa" : "Pcs"),
+        serial_number: item.serial_number || (isServiceLine && invoice.device_info ? invoice.device_info : ""),
+        notes: item.is_from_ticket
+          ? "Sparepart Terpasang (Servis)"
+          : isServiceLine && invoice.ticket_number
+          ? `Tiket #${invoice.ticket_number}`
+          : "",
+      };
+    });
+  },
+
+  async saveDeliveryOrder(payload: {
+    id?: string;
+    invoice_id?: string | null;
+    invoice_number: string;
+    delivery_date?: string;
+    recipient_name: string;
+    recipient_company?: string | null;
+    delivery_address?: string | null;
+    contact_person?: string | null;
+    contact_phone?: string | null;
+    courier_name?: string | null;
+    notes?: string | null;
+    items: FinanceDeliveryOrderItem[];
+    created_by?: string | null;
+    author_name?: string | null;
+  }): Promise<FinanceDeliveryOrder> {
+    const now = new Date().toISOString();
+    const existing = payload.id
+      ? (await this.getDeliveryOrders()).find((d) => d.id === payload.id) || null
+      : await this.getDeliveryOrderByInvoice({
+          invoiceId: payload.invoice_id,
+          invoiceNumber: payload.invoice_number,
+        });
+
+    const delivery_number =
+      existing?.delivery_number || (await this.generateDeliveryOrderNumber());
+
+    const record: FinanceDeliveryOrder = {
+      id: existing?.id || `sj-${Date.now()}`,
+      delivery_number,
+      invoice_id: payload.invoice_id ?? existing?.invoice_id ?? null,
+      invoice_number: payload.invoice_number,
+      delivery_date: payload.delivery_date || existing?.delivery_date || now,
+      recipient_name: payload.recipient_name.trim() || "Pelanggan",
+      recipient_company: payload.recipient_company?.trim() || null,
+      delivery_address: payload.delivery_address?.trim() || null,
+      contact_person: payload.contact_person?.trim() || payload.recipient_name.trim() || null,
+      contact_phone: payload.contact_phone?.trim() || null,
+      courier_name: payload.courier_name?.trim() || null,
+      notes: payload.notes?.trim() || null,
+      items: payload.items || [],
+      created_by: payload.created_by ?? existing?.created_by ?? null,
+      author_name: payload.author_name?.trim() || existing?.author_name || null,
+      created_at: existing?.created_at || now,
+      updated_at: now,
+    };
+
+    try {
+      const dbPayload = {
+        delivery_number: record.delivery_number,
+        invoice_id:
+          record.invoice_id && !record.invoice_id.startsWith("inv-")
+            ? record.invoice_id
+            : null,
+        invoice_number: record.invoice_number,
+        delivery_date: record.delivery_date,
+        recipient_name: record.recipient_name,
+        recipient_company: record.recipient_company,
+        delivery_address: record.delivery_address,
+        contact_person: record.contact_person,
+        contact_phone: record.contact_phone,
+        courier_name: record.courier_name,
+        notes: record.notes,
+        items: record.items as any,
+        created_by: record.created_by,
+        author_name: record.author_name,
+        updated_at: now,
+      };
+
+      if (existing && !existing.id.startsWith("sj-")) {
+        const { data: updated, error } = await supabase
+          .from("finance_delivery_orders" as any)
+          .update(dbPayload)
+          .eq("id", existing.id)
+          .select()
+          .single();
+        if (!error && updated) {
+          record.id = (updated as any).id;
+        }
+      } else {
+        const { data: inserted, error } = await supabase
+          .from("finance_delivery_orders" as any)
+          .insert([dbPayload])
+          .select()
+          .single();
+        if (!error && inserted) {
+          record.id = (inserted as any).id;
+        }
+      }
+    } catch (err) {
+      console.warn("Supabase saveDeliveryOrder fallback to localStorage:", err);
+    }
+
+    const local = getLocal<FinanceDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, []);
+    const existsIdx = local.findIndex(
+      (d) => d.id === record.id || d.delivery_number === record.delivery_number
+    );
+    const updatedLocal =
+      existsIdx >= 0
+        ? local.map((d, i) => (i === existsIdx ? record : d))
+        : [record, ...local];
+    setLocal(STORAGE_KEYS.DELIVERY_ORDERS, updatedLocal);
+
+    return record;
   },
 };

@@ -750,13 +750,8 @@ export function QuotationDocumentView({
           <tbody>
             <tr>
               <td className="w-1/2 align-top">
-                <p className="font-bold">Disetujui Oleh,</p>
-                <p className="text-neutral-700">Pelanggan / Perwakilan Instansi</p>
-                <div className="h-16 flex items-center justify-center">
-                  <span className="text-[8.5px] text-neutral-400 italic">
-                    (Tanda Tangan & Stempel Perusahaan/Instansi)
-                  </span>
-                </div>
+                <p className="font-bold">Disetujui Oleh</p>
+                <div className="h-16" />
               </td>
               <td className="w-1/2 align-top">
                 <p className="font-bold">Hormat Kami,</p>
@@ -774,10 +769,7 @@ export function QuotationDocumentView({
             </tr>
             <tr>
               <td>
-                <p className="font-bold underline">
-                  ( {primaryRecipient || "................................................."} )
-                </p>
-                <p className="text-[9px] text-neutral-600">Perusahaan / Instansi</p>
+                <p className="font-bold underline">( Nama / Stempel Instansi )</p>
               </td>
               <td>
                 <p className="font-bold underline">( {signerName} )</p>

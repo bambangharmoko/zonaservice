@@ -1,6 +1,10 @@
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
-import { FinanceInvoice } from "@/services/financeService";
+import { FinanceInvoice, FinanceInvoiceItem } from "@/services/financeService";
+import {
+  STORE_INFO,
+  paginateStrukA6Items,
+} from "@/components/finance/print/PrintStrukA6Helper";
 
 const MONO_FONT =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
@@ -24,7 +28,9 @@ function safeFormatDate(dateStr?: string | null, pattern = "dd/MM/yyyy HH:mm"): 
     if (!Number.isNaN(d.getTime())) {
       return format(d, pattern, { locale: idLocale });
     }
-  } catch {}
+  } catch {
+    // ignore parse failure
+  }
   return dateStr;
 }
 
@@ -97,17 +103,57 @@ function canvasToBlob(
   });
 }
 
+async function resolveQrImages(containerElement?: HTMLElement | null) {
+  const container =
+    containerElement ||
+    document.getElementById("printable-struk-a6") ||
+    document.getElementById("printable-receipt-a6");
+  let leftQrImg: HTMLImageElement | null = null;
+  let rightQrImg: HTMLImageElement | null = null;
+
+  if (container) {
+    const svgs = container.querySelectorAll("svg");
+    if (svgs.length >= 2) {
+      try {
+        leftQrImg = await svgToImage(svgs[0] as SVGElement);
+        rightQrImg = await svgToImage(svgs[1] as SVGElement);
+      } catch (err) {
+        console.warn("Could not convert QR SVGs to images, drawing fallback", err);
+      }
+    }
+  }
+  return { leftQrImg, rightQrImg };
+}
+
 /**
- * Render the official A6 receipt directly onto an HTML5 canvas element.
- * Draws onto an expandable workspace canvas, then crops cleanly to exact content height
- * with minimum A6 proportion (600 x 848 px) so nothing is ever clipped.
+ * Renders a single A6 page canvas (used both for paginated PDF A6 and single PNG receipt).
+ * No signature slots are drawn (Struk A6 rule).
  */
-export async function renderReceiptToCanvas(
-  invoice: FinanceInvoice,
-  containerElement?: HTMLElement | null
-): Promise<HTMLCanvasElement> {
+async function renderA6PageCanvas(options: {
+  invoice: FinanceInvoice;
+  items: FinanceInvoiceItem[];
+  pageNumber: number;
+  totalPages: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+  leftQrImg: HTMLImageElement | null;
+  rightQrImg: HTMLImageElement | null;
+  fixedA6Height?: boolean;
+}): Promise<HTMLCanvasElement> {
+  const {
+    invoice,
+    items,
+    pageNumber,
+    totalPages,
+    isFirstPage,
+    isLastPage,
+    leftQrImg,
+    rightQrImg,
+    fixedA6Height = false,
+  } = options;
+
   const width = 600;
-  const maxHeight = 2800;
+  const maxHeight = fixedA6Height ? 848 : 2800;
   const paddingX = 28;
   const usableWidth = width - paddingX * 2;
   const leftX = paddingX;
@@ -119,11 +165,8 @@ export async function renderReceiptToCanvas(
   workCanvas.height = maxHeight;
 
   const ctx = workCanvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Canvas 2D context not available");
-  }
+  if (!ctx) throw new Error("Canvas 2D context not available");
 
-  // Pure white background
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, maxHeight);
 
@@ -150,146 +193,137 @@ export async function renderReceiptToCanvas(
     ctx.restore();
   };
 
-  let curY = 24;
+  let curY = 22;
 
-  // 1. KOP TOKO RESMI & QR CODES
-  const container = containerElement || document.getElementById("printable-receipt-a6");
-  let leftQrImg: HTMLImageElement | null = null;
-  let rightQrImg: HTMLImageElement | null = null;
-
-  if (container) {
-    const svgs = container.querySelectorAll("svg");
-    if (svgs.length >= 2) {
-      try {
-        leftQrImg = await svgToImage(svgs[0] as SVGElement);
-        rightQrImg = await svgToImage(svgs[1] as SVGElement);
-      } catch (err) {
-        console.warn("Could not convert QR SVGs to images, drawing fallback", err);
-      }
+  if (isFirstPage) {
+    const qrSize = 68;
+    if (leftQrImg) {
+      ctx.drawImage(leftQrImg, leftX, curY, qrSize, qrSize);
+    } else {
+      ctx.strokeStyle = "#888888";
+      ctx.strokeRect(leftX, curY, qrSize, qrSize);
+      ctx.font = `9px ${MONO_FONT}`;
+      ctx.fillStyle = "#555555";
+      ctx.textAlign = "center";
+      ctx.fillText("QR WA", leftX + qrSize / 2, curY + qrSize / 2 + 3);
     }
-  }
 
-  const qrSize = 72;
-  if (leftQrImg) {
-    ctx.drawImage(leftQrImg, leftX, curY, qrSize, qrSize);
-  } else {
-    ctx.strokeStyle = "#888888";
-    ctx.strokeRect(leftX, curY, qrSize, qrSize);
-    ctx.font = `9px ${MONO_FONT}`;
-    ctx.fillStyle = "#555555";
+    if (rightQrImg) {
+      ctx.drawImage(rightQrImg, rightX - qrSize, curY, qrSize, qrSize);
+    } else {
+      ctx.strokeStyle = "#888888";
+      ctx.strokeRect(rightX - qrSize, curY, qrSize, qrSize);
+      ctx.font = `9px ${MONO_FONT}`;
+      ctx.fillStyle = "#555555";
+      ctx.textAlign = "center";
+      ctx.fillText("QR TIKET", rightX - qrSize / 2, curY + qrSize / 2 + 3);
+    }
+
     ctx.textAlign = "center";
-    ctx.fillText("QR WA", leftX + qrSize / 2, curY + qrSize / 2 + 3);
-  }
-
-  if (rightQrImg) {
-    ctx.drawImage(rightQrImg, rightX - qrSize, curY, qrSize, qrSize);
-  } else {
-    ctx.strokeStyle = "#888888";
-    ctx.strokeRect(rightX - qrSize, curY, qrSize, qrSize);
-    ctx.font = `9px ${MONO_FONT}`;
-    ctx.fillStyle = "#555555";
-    ctx.textAlign = "center";
-    ctx.fillText("QR TIKET", rightX - qrSize / 2, curY + qrSize / 2 + 3);
-  }
-
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#000000";
-  ctx.font = `bold 20px ${MONO_FONT}`;
-  ctx.fillText("ZONA SERVICE", centerX, curY + 18);
-
-  ctx.font = `11px ${MONO_FONT}`;
-  ctx.fillStyle = "#222222";
-  ctx.fillText("Spesialis Laptop, Komputer & Suku Cadang", centerX, curY + 36);
-
-  ctx.font = `10px ${MONO_FONT}`;
-  ctx.fillStyle = "#444444";
-  ctx.fillText("Jl. Karya Mukti II No 28 RT 26, Balikpapan", centerX, curY + 52);
-
-  ctx.font = `bold 10px ${MONO_FONT}`;
-  ctx.fillStyle = "#000000";
-  ctx.fillText("Telp / WA: 0851-1708-1297", centerX, curY + 68);
-
-  curY += 84;
-  drawDashedLine(curY);
-  curY += 16;
-
-  // 2. JUDUL NOTA & NOMOR
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#000000";
-  ctx.font = `bold 13px ${MONO_FONT}`;
-  ctx.fillText("NOTA TRANSAKSI / STRUK PEMBAYARAN", centerX, curY);
-  curY += 18;
-  ctx.font = `bold 14px ${MONO_FONT}`;
-  ctx.fillText(`NO: ${invoice.invoice_number}`, centerX, curY);
-
-  curY += 12;
-  drawDashedLine(curY);
-  curY += 16;
-
-  // 3. METADATA TRANSAKSI
-  const drawMetaRow = (label: string, value: string, isBold = false) => {
-    ctx.textAlign = "left";
-    ctx.font = `11px ${MONO_FONT}`;
-    ctx.fillStyle = "#555555";
-    ctx.fillText(label, leftX, curY);
-
-    ctx.textAlign = "right";
-    ctx.font = `${isBold ? "bold " : ""}11px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
+    ctx.font = `bold 17px ${MONO_FONT}`;
+    ctx.fillText(STORE_INFO.name, centerX, curY + 16);
 
-    let displayVal = value || "-";
-    const maxValWidth = usableWidth - 140;
-    while (ctx.measureText(displayVal).width > maxValWidth && displayVal.length > 5) {
-      displayVal = displayVal.slice(0, -4) + "...";
-    }
-    ctx.fillText(displayVal, rightX, curY);
-    curY += 18;
-  };
+    ctx.font = `10px ${MONO_FONT}`;
+    ctx.fillStyle = "#333333";
+    ctx.fillText(STORE_INFO.address, centerX, curY + 34);
 
-  const invoiceDateStr = safeFormatDate(
-    invoice.date || invoice.created_at,
-    "dd/MM/yyyy HH:mm"
-  );
-  drawMetaRow("Tanggal:", invoiceDateStr);
-  drawMetaRow(
-    "Pelanggan:",
-    invoice.customer_company
-      ? `${invoice.customer_name} (${invoice.customer_company})`
-      : invoice.customer_name,
-    true
-  );
+    ctx.font = `bold 10px ${MONO_FONT}`;
+    ctx.fillStyle = "#000000";
+    ctx.fillText(`WA: ${STORE_INFO.phone}`, centerX, curY + 49);
 
-  if (invoice.quotation_number) {
-    drawMetaRow("Ref. Penawaran:", invoice.quotation_number, true);
-  }
-  if (invoice.ticket_number) {
-    drawMetaRow("Ref. Tiket Servis:", `#${invoice.ticket_number}`, true);
-  }
-  if (invoice.device_info) {
-    drawMetaRow("Perangkat:", invoice.device_info);
-  }
-  const cashierName =
-    (invoice as FinanceInvoice & { author_name?: string | null }).author_name ||
-    "Petugas";
-  drawMetaRow("Kasir / Petugas:", cashierName);
+    ctx.font = `9.5px ${MONO_FONT}`;
+    ctx.fillStyle = "#555555";
+    ctx.fillText(STORE_INFO.email, centerX, curY + 64);
 
-  if (invoice.status === "void") {
-    curY += 4;
-    ctx.fillStyle = "#fff1f2";
-    ctx.fillRect(leftX, curY - 12, usableWidth, 24);
-    ctx.strokeStyle = "#e11d48";
-    ctx.strokeRect(leftX, curY - 12, usableWidth, 24);
-    ctx.fillStyle = "#e11d48";
-    ctx.font = `bold 11px ${MONO_FONT}`;
+    curY += 78;
+    drawDashedLine(curY);
+    curY += 15;
+
     ctx.textAlign = "center";
-    ctx.fillText("*** NOTA TELAH DIBATALKAN (VOID) ***", centerX, curY + 4);
-    curY += 24;
+    ctx.fillStyle = "#000000";
+    ctx.font = `bold 13px ${MONO_FONT}`;
+    ctx.fillText("STRUK NOTA TRANSAKSI", centerX, curY);
+    curY += 17;
+    ctx.font = `bold 14px ${MONO_FONT}`;
+    ctx.fillText(`NO: ${invoice.invoice_number}`, centerX, curY);
+
+    curY += 11;
+    drawDashedLine(curY);
+    curY += 15;
+
+    const drawMetaRow = (label: string, value: string, isBold = false) => {
+      ctx.textAlign = "left";
+      ctx.font = `11px ${MONO_FONT}`;
+      ctx.fillStyle = "#555555";
+      ctx.fillText(label, leftX, curY);
+
+      ctx.textAlign = "right";
+      ctx.font = `${isBold ? "bold " : ""}11px ${MONO_FONT}`;
+      ctx.fillStyle = "#000000";
+
+      let displayVal = value || "-";
+      const maxValWidth = usableWidth - 135;
+      while (ctx.measureText(displayVal).width > maxValWidth && displayVal.length > 5) {
+        displayVal = displayVal.slice(0, -4) + "...";
+      }
+      ctx.fillText(displayVal, rightX, curY);
+      curY += 17;
+    };
+
+    drawMetaRow(
+      "Tanggal:",
+      safeFormatDate(invoice.date || invoice.created_at, "dd/MM/yyyy HH:mm")
+    );
+    drawMetaRow(
+      "Pelanggan:",
+      invoice.customer_company
+        ? `${invoice.customer_name} (${invoice.customer_company})`
+        : invoice.customer_name,
+      true
+    );
+    if (invoice.customer_phone) {
+      drawMetaRow("No. HP/WA:", invoice.customer_phone);
+    }
+    if (invoice.quotation_number) {
+      drawMetaRow("Ref. Penawaran:", invoice.quotation_number, true);
+    }
+    if (invoice.ticket_number) {
+      drawMetaRow("Ref. Tiket Servis:", `#${invoice.ticket_number}`, true);
+    }
+    if (invoice.device_info) {
+      drawMetaRow("Perangkat:", invoice.device_info);
+    }
+    drawMetaRow("Kasir / Petugas:", invoice.author_name || "Petugas");
+
+    if (invoice.status === "void") {
+      curY += 4;
+      ctx.fillStyle = "#fff1f2";
+      ctx.fillRect(leftX, curY - 12, usableWidth, 24);
+      ctx.strokeStyle = "#e11d48";
+      ctx.strokeRect(leftX, curY - 12, usableWidth, 24);
+      ctx.fillStyle = "#e11d48";
+      ctx.font = `bold 11px ${MONO_FONT}`;
+      ctx.textAlign = "center";
+      ctx.fillText("*** NOTA TELAH DIBATALKAN (VOID) ***", centerX, curY + 4);
+      curY += 24;
+    }
+
+    drawDashedLine(curY);
+    curY += 15;
+  } else {
+    ctx.textAlign = "left";
+    ctx.font = `bold 11px ${MONO_FONT}`;
+    ctx.fillStyle = "#000000";
+    ctx.fillText(STORE_INFO.name, leftX, curY + 8);
+    ctx.textAlign = "right";
+    ctx.fillText(`${invoice.invoice_number} (Lanjutan)`, rightX, curY + 8);
+    curY += 18;
+    drawDashedLine(curY);
+    curY += 15;
   }
 
-  drawDashedLine(curY);
-  curY += 16;
-
-  // 4. RINCIAN ITEM
+  // RINCIAN ITEM
   ctx.textAlign = "left";
   ctx.font = `bold 10px ${MONO_FONT}`;
   ctx.fillStyle = "#000000";
@@ -300,12 +334,12 @@ export async function renderReceiptToCanvas(
   drawSolidLine(curY, "#dddddd");
   curY += 14;
 
-  (invoice.items || []).forEach((item) => {
+  items.forEach((item) => {
     ctx.textAlign = "left";
     ctx.font = `bold 11px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
     const nameLine = item.is_from_ticket
-      ? `${item.product_name} [Sparepart Servis]`
+      ? `${item.product_name} [Servis]`
       : item.product_name;
 
     const wrappedNames = wrapText(ctx, nameLine, usableWidth - 12);
@@ -317,186 +351,138 @@ export async function renderReceiptToCanvas(
     ctx.textAlign = "left";
     ctx.font = `10px ${MONO_FONT}`;
     ctx.fillStyle = "#555555";
-    ctx.fillText(`${item.quantity} x ${formatRupiah(item.selling_price)}`, leftX, curY);
+    ctx.fillText(
+      `${item.quantity} ${item.unit || ""} x ${formatRupiah(item.selling_price)}`,
+      leftX,
+      curY
+    );
 
     ctx.textAlign = "right";
     ctx.font = `bold 11px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
     ctx.fillText(formatRupiah(item.subtotal), rightX, curY);
-    curY += 18;
+    curY += 17;
   });
 
-  drawDashedLine(curY);
-  curY += 16;
-
-  // 5. PERHITUNGAN PEMBAYARAN
-  const drawCalcRow = (
-    label: string,
-    value: string,
-    isBold = false,
-    fontSize = 11,
-    color = "#000000"
-  ) => {
-    ctx.textAlign = "left";
-    ctx.font = `${isBold ? "bold " : ""}${fontSize}px ${MONO_FONT}`;
-    ctx.fillStyle = isBold ? "#000000" : "#555555";
-    ctx.fillText(label, leftX, curY);
-
+  if (!isLastPage) {
     ctx.textAlign = "right";
-    ctx.font = `${isBold ? "bold " : ""}${fontSize}px ${MONO_FONT}`;
-    ctx.fillStyle = color;
-    ctx.fillText(value, rightX, curY);
-    curY += fontSize + 8;
-  };
-
-  drawCalcRow("Subtotal:", formatRupiah(invoice.subtotal));
-  if (invoice.total_discount > 0) {
-    drawCalcRow("Diskon:", `-${formatRupiah(invoice.total_discount)}`, false, 11, "#b91c1c");
-  }
-  if (invoice.is_tax_active && (invoice.tax_amount || 0) > 0) {
-    const isDeductTax = invoice.tax_operation === "deduct";
-    drawCalcRow(
-      `${invoice.tax_type || "Pajak"} (${invoice.tax_rate || 0}%):`,
-      `${isDeductTax ? "-" : "+"}${formatRupiah(invoice.tax_amount || 0)}`,
-      false,
-      11,
-      isDeductTax ? "#b91c1c" : "#1d4ed8"
-    );
+    ctx.font = `italic 10px ${MONO_FONT}`;
+    ctx.fillStyle = "#555555";
+    ctx.fillText(`...bersambung ke halaman ${pageNumber + 1}...`, rightX, curY + 6);
+    curY += 20;
   }
 
-  drawSolidLine(curY - 2, "#000000");
-  curY += 14;
-  drawCalcRow("TOTAL AKHIR:", formatRupiah(invoice.grand_total), true, 15);
-  drawCalcRow(`Bayar (${invoice.payment_method}):`, formatRupiah(invoice.amount_paid));
-  if (invoice.change_amount > 0) {
-    drawCalcRow("Kembalian:", formatRupiah(invoice.change_amount), true);
-  }
+  if (isLastPage) {
+    drawDashedLine(curY);
+    curY += 15;
 
-  drawDashedLine(curY);
-  curY += 16;
+    const drawCalcRow = (
+      label: string,
+      value: string,
+      isBold = false,
+      fontSize = 11,
+      color = "#000000"
+    ) => {
+      ctx.textAlign = "left";
+      ctx.font = `${isBold ? "bold " : ""}${fontSize}px ${MONO_FONT}`;
+      ctx.fillStyle = isBold ? "#000000" : "#555555";
+      ctx.fillText(label, leftX, curY);
 
-  // 6. MASA GARANSI SERVIS
-  const warrantyDuration = invoice.warranty_duration ?? 0;
-  const warrantyText =
-    warrantyDuration > 0 ? `${warrantyDuration} Hari Kalender` : "Tanpa Garansi";
+      ctx.textAlign = "right";
+      ctx.font = `${isBold ? "bold " : ""}${fontSize}px ${MONO_FONT}`;
+      ctx.fillStyle = color;
+      ctx.fillText(value, rightX, curY);
+      curY += fontSize + 7;
+    };
 
-  ctx.font = `italic 9.5px ${MONO_FONT}`;
-  const wrappedWarrantyNotes = invoice.warranty_notes
-    ? wrapText(ctx, `Ketentuan: ${invoice.warranty_notes}`, usableWidth - 16)
-    : [];
+    drawCalcRow("Subtotal:", formatRupiah(invoice.subtotal));
+    if (invoice.total_discount > 0) {
+      drawCalcRow("Diskon:", `-${formatRupiah(invoice.total_discount)}`, false, 11, "#b91c1c");
+    }
+    if (invoice.is_tax_active && (invoice.tax_amount || 0) > 0) {
+      const isDeductTax = invoice.tax_operation === "deduct";
+      drawCalcRow(
+        `${invoice.tax_type || "Pajak"} (${invoice.tax_rate || 0}%):`,
+        `${isDeductTax ? "-" : "+"}${formatRupiah(invoice.tax_amount || 0)}`,
+        false,
+        11,
+        isDeductTax ? "#b91c1c" : "#1d4ed8"
+      );
+    }
 
-  let warrantyBoxHeight = 32;
-  if (warrantyDuration > 0 && invoice.warranty_end_date) warrantyBoxHeight += 18;
-  if (wrappedWarrantyNotes.length > 0) warrantyBoxHeight += wrappedWarrantyNotes.length * 13 + 6;
+    drawSolidLine(curY - 2, "#000000");
+    curY += 13;
+    drawCalcRow("TOTAL PEMBAYARAN:", formatRupiah(invoice.grand_total), true, 14);
+    drawCalcRow(`Metode (${invoice.payment_method}):`, formatRupiah(invoice.amount_paid));
+    if (invoice.change_amount > 0) {
+      drawCalcRow("Kembalian:", formatRupiah(invoice.change_amount), true);
+    }
 
-  const warrantyBoxTop = curY - 8;
-  ctx.fillStyle = "#f8fafc";
-  ctx.fillRect(leftX, warrantyBoxTop, usableWidth, warrantyBoxHeight);
-  ctx.strokeStyle = "#e2e8f0";
-  ctx.strokeRect(leftX, warrantyBoxTop, usableWidth, warrantyBoxHeight);
+    drawDashedLine(curY);
+    curY += 14;
 
-  ctx.textAlign = "left";
-  ctx.font = `bold 10.5px ${MONO_FONT}`;
-  ctx.fillStyle = "#000000";
-  ctx.fillText("Masa Garansi Servis:", leftX + 8, curY + 6);
-
-  ctx.textAlign = "right";
-  ctx.fillText(warrantyText, rightX - 8, curY + 6);
-  curY += 20;
-
-  if (warrantyDuration > 0 && invoice.warranty_end_date) {
+    // Masa Garansi ringkas
+    const warrantyDuration = invoice.warranty_duration ?? 0;
+    const warrantyText =
+      warrantyDuration > 0 ? `${warrantyDuration} Hari Kalender` : "Tanpa Garansi";
     ctx.textAlign = "left";
-    ctx.font = `10px ${MONO_FONT}`;
-    ctx.fillStyle = "#444444";
-    ctx.fillText("Berlaku Hingga:", leftX + 8, curY + 4);
-
+    ctx.font = `bold 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = "#000000";
+    ctx.fillText("Masa Garansi:", leftX, curY);
     ctx.textAlign = "right";
+    ctx.fillText(warrantyText, rightX, curY);
+    curY += 15;
+
+    if (warrantyDuration > 0 && invoice.warranty_end_date) {
+      ctx.textAlign = "left";
+      ctx.font = `10px ${MONO_FONT}`;
+      ctx.fillStyle = "#444444";
+      ctx.fillText("Berlaku Hingga:", leftX, curY);
+      ctx.textAlign = "right";
+      ctx.font = `bold 10px ${MONO_FONT}`;
+      ctx.fillStyle = "#000000";
+      ctx.fillText(
+        safeFormatDate(invoice.warranty_end_date, "dd MMMM yyyy"),
+        rightX,
+        curY
+      );
+      curY += 15;
+    }
+
+    drawDashedLine(curY);
+    curY += 14;
+
+    ctx.textAlign = "left";
     ctx.font = `bold 10px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
-    ctx.fillText(
-      safeFormatDate(invoice.warranty_end_date, "dd MMMM yyyy"),
-      rightX - 8,
-      curY + 4
-    );
+    ctx.fillText("Ketentuan Transaksi & Garansi:", leftX, curY);
+    curY += 13;
+
+    const terms = [
+      "1. Simpan struk ini sebagai bukti sah pembayaran & klaim garansi.",
+      "2. Garansi batal bila segel rusak, jatuh, cairan, atau human error.",
+    ];
+    ctx.font = `9.5px ${MONO_FONT}`;
+    ctx.fillStyle = "#555555";
+    terms.forEach((t) => {
+      wrapText(ctx, t, usableWidth).forEach((line) => {
+        ctx.fillText(line, leftX, curY);
+        curY += 12;
+      });
+    });
+
+    curY += 8;
+    ctx.textAlign = "center";
+    ctx.font = `bold 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = "#000000";
+    ctx.fillText("Terima kasih atas kepercayaan Anda!", centerX, curY);
     curY += 18;
   }
 
-  if (wrappedWarrantyNotes.length > 0) {
-    ctx.textAlign = "left";
-    ctx.font = `italic 9.5px ${MONO_FONT}`;
-    ctx.fillStyle = "#666666";
-    wrappedWarrantyNotes.forEach((line, idx) => {
-      ctx.fillText(line, leftX + 8, curY + 2 + idx * 13);
-    });
-    curY += wrappedWarrantyNotes.length * 13 + 4;
-  }
+  const finalHeight = fixedA6Height
+    ? 848
+    : Math.min(maxHeight, Math.max(848, Math.ceil(curY + 26)));
 
-  curY = warrantyBoxTop + warrantyBoxHeight + 12;
-  drawDashedLine(curY);
-  curY += 16;
-
-  // 7. SYARAT & KETENTUAN TRANSAKSI
-  ctx.textAlign = "left";
-  ctx.font = `bold 10px ${MONO_FONT}`;
-  ctx.fillStyle = "#000000";
-  ctx.fillText("Ketentuan Transaksi & Garansi:", leftX, curY);
-  curY += 15;
-
-  const terms = [
-    "1. Simpan nota struk ini sebagai bukti sah klaim garansi servis.",
-    "2. Garansi tidak berlaku bila segel rusak, human error, atau cairan.",
-    "3. Barang retail yang dibeli tidak dapat ditukar kecuali bergaransi.",
-  ];
-  ctx.font = `9.5px ${MONO_FONT}`;
-  ctx.fillStyle = "#555555";
-  terms.forEach((t) => {
-    const wrapped = wrapText(ctx, t, usableWidth);
-    wrapped.forEach((line) => {
-      ctx.fillText(line, leftX, curY);
-      curY += 13;
-    });
-  });
-  curY += 10;
-
-  // 8. FOOTER & TANDA TANGAN
-  ctx.textAlign = "center";
-  ctx.font = `bold 10.5px ${MONO_FONT}`;
-  ctx.fillStyle = "#000000";
-  ctx.fillText("Terima kasih atas kunjungan & kepercayaan Anda!", centerX, curY);
-  curY += 14;
-
-  ctx.font = `9px ${MONO_FONT}`;
-  ctx.fillStyle = "#666666";
-  ctx.fillText(
-    "Scan QR code di atas untuk cek garansi/tiket atau hubungi WhatsApp.",
-    centerX,
-    curY
-  );
-  curY += 26;
-
-  const sigCol1X = leftX + 85;
-  const sigCol2X = rightX - 85;
-
-  ctx.textAlign = "center";
-  ctx.font = `10px ${MONO_FONT}`;
-  ctx.fillStyle = "#555555";
-  ctx.fillText("Pelanggan,", sigCol1X, curY);
-  ctx.fillText("Hormat Kami,", sigCol2X, curY);
-  curY += 42;
-
-  let shortCustomerName = invoice.customer_name || "Pelanggan";
-  if (shortCustomerName.length > 22) {
-    shortCustomerName = shortCustomerName.slice(0, 19) + "...";
-  }
-
-  ctx.font = `bold 10px ${MONO_FONT}`;
-  ctx.fillStyle = "#000000";
-  ctx.fillText(`( ${shortCustomerName} )`, sigCol1X, curY);
-  ctx.fillText("( Zona Service )", sigCol2X, curY);
-  curY += 24;
-
-  // Crop cleanly to exact content height (min 848px for A6 ratio)
-  const finalHeight = Math.min(maxHeight, Math.max(848, Math.ceil(curY)));
   const finalCanvas = document.createElement("canvas");
   finalCanvas.width = width;
   finalCanvas.height = finalHeight;
@@ -505,105 +491,181 @@ export async function renderReceiptToCanvas(
 
   finalCtx.fillStyle = "#ffffff";
   finalCtx.fillRect(0, 0, width, finalHeight);
-  finalCtx.drawImage(workCanvas, 0, 0, width, finalHeight, 0, 0, width, finalHeight);
+  finalCtx.drawImage(
+    workCanvas,
+    0,
+    0,
+    width,
+    Math.min(maxHeight, finalHeight - 28),
+    0,
+    0,
+    width,
+    Math.min(maxHeight, finalHeight - 28)
+  );
+
+  // Page numbering footer at bottom-right corner
+  const footerY = finalHeight - 12;
+  finalCtx.strokeStyle = "#cccccc";
+  finalCtx.lineWidth = 1;
+  finalCtx.beginPath();
+  finalCtx.moveTo(leftX, footerY - 14);
+  finalCtx.lineTo(rightX, footerY - 14);
+  finalCtx.stroke();
+
+  finalCtx.textAlign = "left";
+  finalCtx.font = `9.5px ${MONO_FONT}`;
+  finalCtx.fillStyle = "#666666";
+  finalCtx.fillText(invoice.invoice_number, leftX, footerY);
+
+  finalCtx.textAlign = "right";
+  finalCtx.font = `bold 10px ${MONO_FONT}`;
+  finalCtx.fillStyle = "#000000";
+  finalCtx.fillText(
+    `Halaman ${pageNumber} dari ${totalPages} (${pageNumber}/${totalPages})`,
+    rightX,
+    footerY
+  );
 
   return finalCanvas;
 }
 
 /**
- * Creates an authentic ISO 32000-1 PDF formatted to exact A6 (105mm x 148mm)
- * preserving image aspect ratio without stretching.
+ * Render complete single-canvas receipt PNG (no signature slots).
  */
+export async function renderReceiptToCanvas(
+  invoice: FinanceInvoice,
+  containerElement?: HTMLElement | null
+): Promise<HTMLCanvasElement> {
+  const { leftQrImg, rightQrImg } = await resolveQrImages(containerElement);
+  return renderA6PageCanvas({
+    invoice,
+    items: invoice.items || [],
+    pageNumber: 1,
+    totalPages: 1,
+    isFirstPage: true,
+    isLastPage: true,
+    leftQrImg,
+    rightQrImg,
+    fixedA6Height: false,
+  });
+}
+
+/**
+ * Creates a multi-page ISO 32000-1 PDF formatted to exact A6 (105mm x 148mm)
+ * supporting automatic page breakdown (1/2, 2/2, etc.).
+ */
+export function createMultiPageA6PdfFromJpegs(
+  pages: Array<{ jpegBytes: Uint8Array; imgWidth: number; imgHeight: number }>
+): Blob {
+  // A6 dimensions in PDF points: 105mm x 148mm = 297.64 x 419.53 pt
+  const pageW = 297.64;
+  const pageH = 419.53;
+  const marginX = 9.92;
+  const marginY = 9.92;
+  const maxDrawW = pageW - marginX * 2;
+  const maxDrawH = pageH - marginY * 2;
+
+  const enc = new TextEncoder();
+  const header = new Uint8Array([
+    0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a,
+    0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
+  ]);
+
+  const chunks: Uint8Array[] = [header];
+  const offsets: number[] = [0]; // index 0 = free object
+  let curPos = header.length;
+
+  const addChunk = (bytes: Uint8Array) => {
+    chunks.push(bytes);
+    curPos += bytes.length;
+  };
+
+  // Obj 1: Catalog
+  offsets.push(curPos);
+  addChunk(enc.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
+
+  // Obj 2: Pages (Kids start at obj 3, 3 objs per page: Page, Image, Contents)
+  const kidRefs = pages.map((_, idx) => `${3 + idx * 3} 0 R`).join(" ");
+  offsets.push(curPos);
+  addChunk(
+    enc.encode(`2 0 obj\n<< /Type /Pages /Kids [${kidRefs}] /Count ${pages.length} >>\nendobj\n`)
+  );
+
+  pages.forEach((p, idx) => {
+    const pageObjNum = 3 + idx * 3;
+    const imgObjNum = pageObjNum + 1;
+    const contentObjNum = pageObjNum + 2;
+
+    const scale = Math.min(maxDrawW / p.imgWidth, maxDrawH / p.imgHeight);
+    const drawW = p.imgWidth * scale;
+    const drawH = p.imgHeight * scale;
+    const offsetX = (pageW - drawW) / 2;
+    const offsetY = pageH - marginY - drawH;
+
+    // Page object
+    offsets.push(curPos);
+    addChunk(
+      enc.encode(
+        `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(
+          2
+        )} ${pageH.toFixed(
+          2
+        )}] /Resources << /XObject << /Im1 ${imgObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
+      )
+    );
+
+    // Image XObject
+    offsets.push(curPos);
+    addChunk(
+      enc.encode(
+        `${imgObjNum} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.imgWidth} /Height ${p.imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpegBytes.length} >>\nstream\n`
+      )
+    );
+    addChunk(p.jpegBytes);
+    addChunk(enc.encode("\nendstream\nendobj\n"));
+
+    // Content stream
+    const contentStr = `q\n${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${offsetX.toFixed(
+      2
+    )} ${offsetY.toFixed(2)} cm\n/Im1 Do\nQ\n`;
+    const contentBytes = enc.encode(contentStr);
+    offsets.push(curPos);
+    addChunk(
+      enc.encode(
+        `${contentObjNum} 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n${contentStr}endstream\nendobj\n`
+      )
+    );
+  });
+
+  const xrefStart = curPos;
+  let xrefStr = `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    xrefStr += `${offsets[i].toString().padStart(10, "0")} 00000 n \n`;
+  }
+  const xrefBytes = enc.encode(xrefStr);
+  const trailerBytes = enc.encode(
+    `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`
+  );
+
+  chunks.push(xrefBytes, trailerBytes);
+
+  const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+  const merged = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const c of chunks) {
+    merged.set(c, pos);
+    pos += c.length;
+  }
+
+  return new Blob([merged], { type: "application/pdf" });
+}
+
 export function createA6PdfFromJpeg(
   jpegBytes: Uint8Array,
   imgWidth: number,
   imgHeight: number
 ): Blob {
-  // A6 dimensions in PDF points: 105mm x 148mm = 297.64 x 419.53 pt
-  const pageW = 297.64;
-  const pageH = 419.53;
-
-  const marginX = 9.92; // 3.5mm
-  const marginY = 9.92;
-  const maxDrawW = pageW - marginX * 2;
-  const maxDrawH = pageH - marginY * 2;
-
-  const scale = Math.min(maxDrawW / imgWidth, maxDrawH / imgHeight);
-  const drawW = imgWidth * scale;
-  const drawH = imgHeight * scale;
-  const offsetX = (pageW - drawW) / 2;
-  const offsetY = pageH - marginY - drawH;
-
-  const enc = new TextEncoder();
-
-  // %PDF-1.4\n%<4 high-bit binary bytes>\n
-  const header = new Uint8Array([
-    0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a,
-    0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
-  ]);
-  const obj1 = enc.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-  const obj2 = enc.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-  const obj3 = enc.encode(
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
-  );
-
-  const imgHeader = enc.encode(
-    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  const imgFooter = enc.encode("\nendstream\nendobj\n");
-
-  const contentStr = `q\n${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${offsetX.toFixed(2)} ${offsetY.toFixed(2)} cm\n/Im1 Do\nQ\n`;
-  const contentBytes = enc.encode(contentStr);
-  const obj5 = enc.encode(
-    `5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n${contentStr}endstream\nendobj\n`
-  );
-
-  const offsets = [0];
-  let pos = header.length;
-
-  offsets.push(pos);
-  pos += obj1.length;
-
-  offsets.push(pos);
-  pos += obj2.length;
-
-  offsets.push(pos);
-  pos += obj3.length;
-
-  offsets.push(pos);
-  pos += imgHeader.length + jpegBytes.length + imgFooter.length;
-
-  offsets.push(pos);
-  pos += obj5.length;
-
-  let xrefStr = "xref\n0 6\n0000000000 65535 f \n";
-  for (let i = 1; i < offsets.length; i++) {
-    xrefStr += `${offsets[i].toString().padStart(10, "0")} 00000 n \n`;
-  }
-  const xref = enc.encode(xrefStr);
-  const trailer = enc.encode(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`);
-
-  const totalLength = pos + xref.length + trailer.length;
-  const merged = new Uint8Array(totalLength);
-  let cur = 0;
-
-  const append = (buf: Uint8Array) => {
-    merged.set(buf, cur);
-    cur += buf.length;
-  };
-
-  append(header);
-  append(obj1);
-  append(obj2);
-  append(obj3);
-  append(imgHeader);
-  append(jpegBytes);
-  append(imgFooter);
-  append(obj5);
-  append(xref);
-  append(trailer);
-
-  return new Blob([merged], { type: "application/pdf" });
+  return createMultiPageA6PdfFromJpegs([{ jpegBytes, imgWidth, imgHeight }]);
 }
 
 /**
@@ -618,16 +680,43 @@ export async function generateReceiptPngBlob(
 }
 
 /**
- * Generates an exact A6 (105mm x 148mm) PDF Blob directly downloadable by browser.
+ * Generates an exact paginated A6 (105mm x 148mm) PDF Blob directly downloadable by browser.
  */
 export async function generateReceiptA6PdfBlob(
   invoice: FinanceInvoice,
   containerElement?: HTMLElement | null
 ): Promise<Blob> {
-  const canvas = await renderReceiptToCanvas(invoice, containerElement);
-  const jpegBlob = await canvasToBlob(canvas, "image/jpeg", 0.95);
-  const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
-  return createA6PdfFromJpeg(jpegBytes, canvas.width, canvas.height);
+  const { leftQrImg, rightQrImg } = await resolveQrImages(containerElement);
+  const slices = paginateStrukA6Items(invoice.items || []);
+
+  const renderedPages: Array<{
+    jpegBytes: Uint8Array;
+    imgWidth: number;
+    imgHeight: number;
+  }> = [];
+
+  for (const slice of slices) {
+    const canvas = await renderA6PageCanvas({
+      invoice,
+      items: slice.items,
+      pageNumber: slice.pageNumber,
+      totalPages: slice.totalPages,
+      isFirstPage: slice.isFirstPage,
+      isLastPage: slice.isLastPage,
+      leftQrImg,
+      rightQrImg,
+      fixedA6Height: true,
+    });
+    const jpegBlob = await canvasToBlob(canvas, "image/jpeg", 0.95);
+    const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+    renderedPages.push({
+      jpegBytes,
+      imgWidth: canvas.width,
+      imgHeight: canvas.height,
+    });
+  }
+
+  return createMultiPageA6PdfFromJpegs(renderedPages);
 }
 
 /**
@@ -680,7 +769,7 @@ export function formatWhatsAppReceiptText(inv: FinanceInvoice): string {
     `Halo Bapak/Ibu *${inv.customer_name}*${
       inv.customer_company ? ` (${inv.customer_company})` : ""
     },\n\n` +
-    `Terima kasih telah bertransaksi di *Zona Service Balikpapan*! 🙏\n\n` +
+    `Terima kasih telah bertransaksi di *${STORE_INFO.name}*! 🙏\n\n` +
     `📄 *No. Nota:* ${inv.invoice_number}\n` +
     `📅 *Tanggal:* ${safeFormatDate(inv.date || inv.created_at, "dd/MM/yyyy HH:mm")}\n` +
     (inv.quotation_number ? `📋 *Ref. Penawaran:* ${inv.quotation_number}\n` : "") +
@@ -694,8 +783,8 @@ export function formatWhatsAppReceiptText(inv: FinanceInvoice): string {
     warrantyText +
     trackText +
     `\n\nSimpan foto struk & pesan ini sebagai bukti sah transaksi & klaim garansi Anda.\n\n` +
-    `*Zona Service Balikpapan*\n` +
-    `Jl. Karya Mukti II No 28 RT 26, Balikpapan\n` +
-    `WhatsApp: 0851-1708-1297`
+    `*${STORE_INFO.name}*\n` +
+    `${STORE_INFO.address}\n` +
+    `WhatsApp: ${STORE_INFO.phone}`
   );
 }
