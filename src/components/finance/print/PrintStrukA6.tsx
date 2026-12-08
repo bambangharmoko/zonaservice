@@ -1,5 +1,5 @@
 import { QRCodeSVG } from "qrcode.react";
-import { FinanceInvoice } from "@/services/financeService";
+import { FinanceInvoice, getInvoiceTransactionType } from "@/services/financeService";
 import {
   STORE_INFO,
   formatRupiahPrint,
@@ -61,6 +61,8 @@ export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
     : STORE_INFO.whatsappUrl;
 
   const pages = paginateStrukA6Items(invoice.items || []);
+  const txType = getInvoiceTransactionType(invoice);
+  const txBadgeLabel = txType === "jasa" ? "JASA" : "PENJUALAN";
 
   return (
     <div id="printable-struk-a6" className="space-y-4 print:space-y-0">
@@ -109,11 +111,16 @@ export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
                   </div>
                 </div>
 
-                {/* Judul & Nomor Struk */}
+                {/* Judul & Nomor Struk + Jenis Struk Otomatis */}
                 <div className="text-center py-1 border-b border-dashed border-black">
-                  <p className="font-bold uppercase text-[9.5px] tracking-wide">
-                    STRUK NOTA TRANSAKSI
-                  </p>
+                  <div className="flex items-center justify-center gap-1.5">
+                    <p className="font-bold uppercase text-[9.5px] tracking-wide">
+                      STRUK NOTA TRANSAKSI
+                    </p>
+                    <span className="inline-block border border-black px-1 py-0 text-[7.5px] font-bold uppercase tracking-wider">
+                      {txBadgeLabel}
+                    </span>
+                  </div>
                   <p className="font-bold text-[9.5px] mt-0.5">
                     NO: {invoice.invoice_number}
                   </p>

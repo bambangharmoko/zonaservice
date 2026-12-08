@@ -138,9 +138,12 @@ export function PrintSuratJalanA4({
           <table className="w-full text-[10.5px]">
             <tbody>
               <tr>
-                <td className="text-neutral-600 py-0.5">Ref. Invoice</td>
+                <td className="text-neutral-600 py-0.5">Ref. Dokumen Acuan</td>
                 <td className="font-mono font-bold text-right text-black">
-                  {deliveryOrder.invoice_number}
+                  {deliveryOrder.source_number ||
+                    deliveryOrder.invoice_number ||
+                    deliveryOrder.quotation_number ||
+                    "-"}
                 </td>
               </tr>
               <tr>

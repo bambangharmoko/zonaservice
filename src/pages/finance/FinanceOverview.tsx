@@ -467,10 +467,10 @@ export default function FinanceOverview() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-sm group-hover:text-emerald-400 transition-colors">
-                    Transaksi & Penawaran Baru
+                    Buat Dokumen &amp; Transaksi
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Buat nota kasir POS & terbitkan penawaran baru
+                    Buat Struk A6, Invoice A4, Surat Jalan A4 &amp; Penawaran A4
                   </p>
                 </div>
               </CardContent>
@@ -485,10 +485,10 @@ export default function FinanceOverview() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-sm group-hover:text-primary transition-colors">
-                    Kelola Penawaran & Struk
+                    Kelola Dokumen
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Manajemen penawaran A4, riwayat struk, void & edit
+                    4 Tab: Struk A6, Invoice A4, Surat Jalan A4, &amp; Penawaran A4
                   </p>
                 </div>
               </CardContent>

@@ -1,21 +1,26 @@
--- Migration: Add Customer Address on Invoices & Finance Delivery Orders (Surat Jalan A4)
+-- Migration: Customer Address, Document Format ('struk_a6' | 'invoice_a4'), & Delivery Orders (Surat Jalan A4)
 -- Date: 2026-12-08
 
--- 1. Extend finance_invoices & finance_invoice_items for Invoice A4 & Surat Jalan metadata
+-- 1. Extend finance_invoices & finance_invoice_items
 ALTER TABLE public.finance_invoices
-  ADD COLUMN IF NOT EXISTS customer_address TEXT;
+  ADD COLUMN IF NOT EXISTS customer_address TEXT,
+  ADD COLUMN IF NOT EXISTS document_format TEXT NOT NULL DEFAULT 'struk_a6';
 
 ALTER TABLE public.finance_invoice_items
   ADD COLUMN IF NOT EXISTS sku TEXT,
   ADD COLUMN IF NOT EXISTS unit TEXT,
   ADD COLUMN IF NOT EXISTS serial_number TEXT;
 
--- 2. Create finance_delivery_orders table (Surat Jalan / Delivery Order) linked to finance_invoices
+-- 2. Create finance_delivery_orders table (Surat Jalan / Delivery Order) linked to Invoice or Quotation
 CREATE TABLE IF NOT EXISTS public.finance_delivery_orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   delivery_number TEXT NOT NULL UNIQUE,
+  source_type TEXT NOT NULL DEFAULT 'invoice', -- 'struk' | 'invoice' | 'quotation'
   invoice_id UUID REFERENCES public.finance_invoices(id) ON DELETE CASCADE,
-  invoice_number TEXT NOT NULL,
+  invoice_number TEXT,
+  quotation_id UUID REFERENCES public.finance_quotations(id) ON DELETE SET NULL,
+  quotation_number TEXT,
+  source_number TEXT NOT NULL,
   delivery_date TIMESTAMPTZ NOT NULL DEFAULT now(),
   recipient_name TEXT NOT NULL,
   recipient_company TEXT,
@@ -31,11 +36,24 @@ CREATE TABLE IF NOT EXISTS public.finance_delivery_orders (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Idempotently ensure new columns exist if table was already created earlier
+ALTER TABLE public.finance_delivery_orders
+  ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'invoice',
+  ADD COLUMN IF NOT EXISTS quotation_id UUID REFERENCES public.finance_quotations(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS quotation_number TEXT,
+  ADD COLUMN IF NOT EXISTS source_number TEXT;
+
+ALTER TABLE public.finance_delivery_orders
+  ALTER COLUMN invoice_number DROP NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_finance_delivery_orders_invoice_id
   ON public.finance_delivery_orders(invoice_id);
 
-CREATE INDEX IF NOT EXISTS idx_finance_delivery_orders_invoice_number
-  ON public.finance_delivery_orders(invoice_number);
+CREATE INDEX IF NOT EXISTS idx_finance_delivery_orders_quotation_id
+  ON public.finance_delivery_orders(quotation_id);
+
+CREATE INDEX IF NOT EXISTS idx_finance_delivery_orders_source_number
+  ON public.finance_delivery_orders(source_number);
 
 ALTER TABLE public.finance_delivery_orders ENABLE ROW LEVEL SECURITY;
 

@@ -440,61 +440,74 @@ export function ReceiptPreviewDialog({
           {/* Dynamic Footer Actions per Selected Document */}
           <DialogFooter className="p-3 border-t bg-muted/20 flex-col gap-2 sm:gap-2">
             {docMode === "struk_a6" && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={exportingType !== null}
-                  onClick={handleDownloadA6Pdf}
-                  className="h-9 text-xs gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
-                >
-                  {exportingType === "pdf" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <FileDown className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">Simpan PDF A6</span>
-                </Button>
+              <div className="space-y-2 w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={exportingType !== null}
+                    onClick={handleDownloadA6Pdf}
+                    className="h-9 text-xs gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                  >
+                    {exportingType === "pdf" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <FileDown className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">Simpan PDF A6</span>
+                  </Button>
 
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={exportingType !== null}
-                  onClick={handleDownloadReceiptPhoto}
-                  className="h-9 text-xs gap-1.5 border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
-                >
-                  {exportingType === "photo" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">Foto Struk</span>
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={exportingType !== null}
+                    onClick={handleDownloadReceiptPhoto}
+                    className="h-9 text-xs gap-1.5 border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
+                  >
+                    {exportingType === "photo" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">Foto Struk</span>
+                  </Button>
 
-                <Button
-                  size="sm"
-                  disabled={exportingType !== null}
-                  onClick={sendInvoiceWhatsApp}
-                  className="h-9 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-                >
-                  {exportingType === "whatsapp" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">WA + Foto</span>
-                </Button>
+                  <Button
+                    size="sm"
+                    disabled={exportingType !== null}
+                    onClick={sendInvoiceWhatsApp}
+                    className="h-9 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                  >
+                    {exportingType === "whatsapp" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">WA + Foto</span>
+                  </Button>
 
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={exportingType !== null}
-                  onClick={() => effectiveInvoice && printStrukA6(effectiveInvoice)}
-                  className="h-9 text-xs gap-1.5 font-semibold"
-                >
-                  <Printer className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Cetak Struk (A6)</span>
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={exportingType !== null}
+                    onClick={() => effectiveInvoice && printStrukA6(effectiveInvoice)}
+                    className="h-9 text-xs gap-1.5 font-semibold"
+                  >
+                    <Printer className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Cetak Struk (A6)</span>
+                  </Button>
+                </div>
+
+                {deliveryOrder && (
+                  <Button
+                    size="sm"
+                    onClick={() => setDocMode("surat_jalan_a4")}
+                    className="w-full h-9 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                  >
+                    <Truck className="h-3.5 w-3.5" />
+                    <span>Cetak Surat Jalan Terkait ({deliveryOrder.delivery_number})</span>
+                  </Button>
+                )}
               </div>
             )}
 
@@ -502,17 +515,21 @@ export function ReceiptPreviewDialog({
               <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant={deliveryOrder ? "default" : "outline"}
                   onClick={() => {
                     if (deliveryOrder) setDocMode("surat_jalan_a4");
                     else setDeliveryModalOpen(true);
                   }}
-                  className="h-9 text-xs gap-1.5 border-blue-500/40 text-blue-500 hover:bg-blue-500/10"
+                  className={`h-9 text-xs gap-1.5 ${
+                    deliveryOrder
+                      ? "bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                      : "border-blue-500/40 text-blue-500 hover:bg-blue-500/10"
+                  }`}
                 >
                   <Truck className="h-3.5 w-3.5" />
                   <span>
                     {deliveryOrder
-                      ? `Lihat Surat Jalan (${deliveryOrder.delivery_number})`
+                      ? `Cetak Surat Jalan Terkait (${deliveryOrder.delivery_number})`
                       : "Tambah / Cetak Surat Jalan (A4)"}
                   </span>
                 </Button>

@@ -16,6 +16,7 @@ import {
 } from "@/services/financeService";
 import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
 import { QuotationFormWorkspace } from "@/components/finance/QuotationFormWorkspace";
+import { SuratJalanFormWorkspace } from "@/components/finance/SuratJalanFormWorkspace";
 import { QuotationPreviewDialog } from "@/components/finance/QuotationPreviewDialog";
 import { SignaturePadDialog } from "@/components/finance/SignaturePadDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -82,14 +83,18 @@ export default function FinancePOS() {
   const queryTab = searchParams.get("tab");
   const queryTicketId = searchParams.get("ticketId");
   const queryQuotationId = searchParams.get("quotationId");
+  const querySjSourceId = searchParams.get("sjSourceId");
 
-  const [entryTab, setEntryTab] = useState<"pos" | "quotation">(
-    queryQuotationId || queryTab === "pos"
-      ? "pos"
-      : queryTab === "quotation" || queryTicketId
-        ? "quotation"
-        : "pos"
-  );
+  type PosEntryTab = "struk" | "invoice" | "surat_jalan" | "quotation";
+
+  const [entryTab, setEntryTab] = useState<PosEntryTab>(() => {
+    if (queryTab === "surat_jalan" || queryTab === "sj" || querySjSourceId) {
+      return "surat_jalan";
+    }
+    if (queryTab === "invoice") return "invoice";
+    if (queryTab === "quotation" || queryTicketId) return "quotation";
+    return "struk";
+  });
 
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
@@ -199,14 +204,18 @@ export default function FinancePOS() {
 
   // React to URL query tab/ticketId/quotationId switches
   useEffect(() => {
-    if (queryQuotationId) {
-      setEntryTab("pos");
+    if (queryTab === "surat_jalan" || queryTab === "sj" || querySjSourceId) {
+      setEntryTab("surat_jalan");
+    } else if (queryTab === "invoice") {
+      setEntryTab("invoice");
+    } else if (queryQuotationId) {
+      setEntryTab((prev) => (prev === "invoice" ? "invoice" : "struk"));
     } else if (queryTab === "quotation" || queryTicketId) {
       setEntryTab("quotation");
-    } else if (queryTab === "pos") {
-      setEntryTab("pos");
+    } else if (queryTab === "pos" || queryTab === "struk") {
+      setEntryTab("struk");
     }
-  }, [queryTab, queryTicketId, queryQuotationId]);
+  }, [queryTab, queryTicketId, queryQuotationId, querySjSourceId]);
 
   // Auto-fill POS cart when launched via ?quotationId=... from Kelola Penawaran
   useEffect(() => {
@@ -252,7 +261,9 @@ export default function FinancePOS() {
         }
 
         loadedQuotationRef.current = queryQuotationId;
-        setEntryTab("pos");
+        setEntryTab(
+          quote.customer_company?.trim() || quote.is_tax_active ? "invoice" : "struk"
+        );
         setSelectedQuotation(quote);
         setCustomerName(quote.customer_name || quote.customer_company || "Umum");
         setCustomerCompany(quote.customer_company || "");
@@ -686,6 +697,7 @@ export default function FinancePOS() {
 
       const shouldCreateSj = includeDeliveryOrder;
       const resolvedAddress = customerAddress.trim() || null;
+      const targetDocFormat = entryTab === "invoice" ? "invoice_a4" : "struk_a6";
 
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
@@ -696,6 +708,7 @@ export default function FinancePOS() {
           null,
         customer_phone: customerPhone,
         customer_address: resolvedAddress,
+        document_format: targetDocFormat,
         invoice_type: resolvedInvoiceType,
         quotation_id: selectedQuotation ? selectedQuotation.id : null,
         quotation_number: selectedQuotation ? selectedQuotation.quotation_number : null,
@@ -746,8 +759,10 @@ export default function FinancePOS() {
             products
           );
           await financeService.saveDeliveryOrder({
+            source_type: targetDocFormat === "invoice_a4" ? "invoice" : "struk",
             invoice_id: newInvoice.id,
             invoice_number: newInvoice.invoice_number,
+            source_number: newInvoice.invoice_number,
             recipient_name: newInvoice.customer_name,
             recipient_company: newInvoice.customer_company,
             delivery_address: resolvedAddress,
@@ -758,19 +773,23 @@ export default function FinancePOS() {
             author_name: activeUsername,
           });
           toast.success(
-            `Nota ${newInvoice.invoice_number} & Surat Jalan (A4) berhasil dibuat!`
+            `${
+              targetDocFormat === "invoice_a4" ? "Invoice" : "Struk"
+            } ${newInvoice.invoice_number} & Surat Jalan otomatis berhasil dibuat!`
           );
         } catch (sjErr) {
           console.warn("Auto delivery order creation warning:", sjErr);
-          toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);
+          toast.success(
+            `${targetDocFormat === "invoice_a4" ? "Invoice" : "Struk"} ${newInvoice.invoice_number} berhasil dibuat!`
+          );
         }
       } else {
-        toast.success(`Nota ${newInvoice.invoice_number} berhasil dibuat!`);
+        toast.success(
+          `${targetDocFormat === "invoice_a4" ? "Invoice" : "Struk"} ${newInvoice.invoice_number} berhasil dibuat!`
+        );
       }
 
-      setPrintedDocMode(
-        newInvoice.customer_company ? "invoice_a4" : "struk_a6"
-      );
+      setPrintedDocMode(targetDocFormat);
       setPrintedInvoice(newInvoice);
       clearCart();
       await loadData();
@@ -808,14 +827,14 @@ export default function FinancePOS() {
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Transaksi & Penawaran Baru</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Buat Dokumen &amp; Transaksi</h1>
             <p className="text-sm text-muted-foreground">
-              Pintu masuk pembuatan Struk Nota Kasir (ZS/INV) & Penerbitan Surat Penawaran Baru (ZS/OFF-SVC / ZS/OFF-BRG)
+              4 Modul Resmi: Pembuatan Struk (A6), Invoice Resmi (A4), Surat Jalan (A4), &amp; Surat Penawaran (A4)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {entryTab === "pos" ? (
+            {(entryTab === "struk" || entryTab === "invoice") ? (
               <Button
                 onClick={handleOpenTicketModal}
                 className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
@@ -823,18 +842,17 @@ export default function FinancePOS() {
                 <Wrench className="h-4 w-4" />
                 <span>Pilih dari Tiket Servis</span>
               </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-xs h-9 gap-1.5"
-                onClick={() => setSignatureModalOpen(true)}
-                title="Atur Tanda Tangan Digital & Rekening BCA"
-              >
-                <PenTool className="h-4 w-4 text-primary" />
-                <span>TTD Digital & Rekening</span>
-              </Button>
-            )}
+            ) : null}
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs h-9 gap-1.5"
+              onClick={() => setSignatureModalOpen(true)}
+              title="Atur Tanda Tangan Digital & Rekening BCA"
+            >
+              <PenTool className="h-4 w-4 text-primary" />
+              <span>TTD Digital &amp; Rekening</span>
+            </Button>
 
             <Button
               variant="outline"
@@ -845,47 +863,77 @@ export default function FinancePOS() {
                 to={
                   entryTab === "quotation"
                     ? "/dashboard/finance/documents?tab=quotations"
-                    : "/dashboard/finance/documents?tab=invoices"
+                    : entryTab === "surat_jalan"
+                      ? "/dashboard/finance/documents?tab=surat_jalan"
+                      : entryTab === "invoice"
+                        ? "/dashboard/finance/documents?tab=invoice"
+                        : "/dashboard/finance/documents?tab=struk"
                 }
               >
                 <ExternalLink className="h-4 w-4" />
-                <span>Kelola Penawaran & Struk</span>
+                <span>Kelola Dokumen</span>
               </Link>
             </Button>
           </div>
         </div>
 
-        {/* Top Tab Switcher: Tab 1 (Kasir / Buat Struk Nota) vs Tab 2 (Buat Penawaran Baru) */}
-        <div className="flex flex-wrap items-center gap-2 p-1 bg-muted rounded-xl border border-border w-fit">
+        {/* 4 Main Document Creation Sub-Menus */}
+        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-muted rounded-xl border border-border w-fit">
           <button
             type="button"
-            onClick={() => setEntryTab("pos")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              entryTab === "pos"
+            onClick={() => setEntryTab("struk")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              entryTab === "struk"
                 ? "bg-emerald-600 text-white shadow-sm font-semibold"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Receipt className="h-4 w-4" />
-            <span>Kasir / Buat Struk Nota (ZS/INV)</span>
+            <span>Pembuatan Struk (A6)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setEntryTab("invoice")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              entryTab === "invoice"
+                ? "bg-indigo-600 text-white shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            <span>Pembuatan Invoice (A4)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setEntryTab("surat_jalan")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+              entryTab === "surat_jalan"
+                ? "bg-blue-600 text-white shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Truck className="h-4 w-4" />
+            <span>Pembuatan Surat Jalan (A4)</span>
           </button>
 
           <button
             type="button"
             onClick={() => setEntryTab("quotation")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
               entryTab === "quotation"
                 ? "bg-primary text-primary-foreground shadow-sm font-semibold"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>Buat Penawaran Baru (ZS/OFF)</span>
+            <span>Pembuatan Penawaran (A4)</span>
           </button>
         </div>
 
-        {/* TAB 1: KASIR / BUAT STRUK NOTA */}
-        {entryTab === "pos" ? (
+        {/* TAB 1 & TAB 2: PEMBUATAN STRUK (A6) / PEMBUATAN INVOICE RESMI (A4) */}
+        {entryTab === "struk" || entryTab === "invoice" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
             <div className="lg:col-span-7 space-y-3.5">
@@ -977,8 +1025,16 @@ export default function FinancePOS() {
               <Card className="border-border/80 shadow-md">
                 <CardHeader className="p-4 pb-2 border-b border-border/60 flex flex-row items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Receipt className="h-4 w-4 text-emerald-400" />
-                    <CardTitle className="text-base font-bold">Keranjang Nota</CardTitle>
+                    {entryTab === "invoice" ? (
+                      <FileText className="h-4 w-4 text-indigo-400" />
+                    ) : (
+                      <Receipt className="h-4 w-4 text-emerald-400" />
+                    )}
+                    <CardTitle className="text-base font-bold">
+                      {entryTab === "invoice"
+                        ? "Pembuatan Invoice Resmi (A4)"
+                        : "Pembuatan Struk Nota (A6)"}
+                    </CardTitle>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {cart.length > 0 && (
@@ -1437,22 +1493,48 @@ export default function FinancePOS() {
                     />
                     <Truck className="h-3.5 w-3.5 text-blue-500 shrink-0" />
                     <span className="font-medium text-foreground">
-                      Tambah / Cetak Surat Jalan (A4)
+                      Sertakan / Buat Surat Jalan Otomatis (A4)
                     </span>
                   </label>
 
                   <Button
                     onClick={handleCheckout}
                     disabled={cart.length === 0 || submitting || (paymentMethod === "Tunai" && amountPaid < grandTotal)}
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 text-sm shadow-md transition-all gap-2"
+                    className={`w-full text-white font-bold h-11 text-sm shadow-md transition-all gap-2 ${
+                      entryTab === "invoice"
+                        ? "bg-indigo-600 hover:bg-indigo-700"
+                        : "bg-emerald-600 hover:bg-emerald-700"
+                    }`}
                   >
                     <CheckCircle className="h-4 w-4" />
-                    <span>{submitting ? "Memproses Transaksi..." : "Selesaikan & Cetak Nota"}</span>
+                    <span>
+                      {submitting
+                        ? "Memproses Dokumen..."
+                        : entryTab === "invoice"
+                          ? "Terbitkan & Cetak Invoice (A4)"
+                          : "Terbitkan & Cetak Struk (A6)"}
+                    </span>
                   </Button>
                 </CardContent>
               </Card>
             </div>
           </div>
+        ) : entryTab === "surat_jalan" ? (
+          <SuratJalanFormWorkspace
+            products={products}
+            quotations={quotations}
+            financeSettings={financeSettings}
+            initialSourceId={querySjSourceId}
+            onClearInitialSourceId={() => {
+              if (!querySjSourceId) return;
+              const next = new URLSearchParams(searchParams);
+              next.delete("sjSourceId");
+              setSearchParams(next, { replace: true });
+            }}
+            onSaved={() => {
+              void loadData();
+            }}
+          />
         ) : (
           <QuotationFormWorkspace
             mode="create"

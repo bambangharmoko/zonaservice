@@ -3,12 +3,14 @@ import { Link } from "react-router-dom";
 import {
   financeService,
   FinanceInvoice,
+  InvoiceDocumentFormat,
   InvoicePaymentFilter,
   InvoiceTransactionTypeFilter,
   filterInvoicesByParams,
   getInvoiceTicketNumber,
   getInvoiceQuotationNumber,
   getInvoiceTransactionType,
+  resolveInvoiceDocumentFormat,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
@@ -78,6 +80,7 @@ interface InvoicesManagementTabProps {
   onRefresh: () => Promise<void> | void;
   searchQuery?: string;
   statusFilter?: string; // "all" | "paid" | "void" | ...
+  documentFormatFilter?: "all" | InvoiceDocumentFormat;
   startDate?: string;
   endDate?: string;
   initialInvoiceId?: string | null;
@@ -135,6 +138,7 @@ export function InvoicesManagementTab({
   onRefresh,
   searchQuery = "",
   statusFilter = "all",
+  documentFormatFilter = "all",
   startDate = "",
   endDate = "",
   initialInvoiceId = null,
@@ -158,7 +162,9 @@ export function InvoicesManagementTab({
 
   const [printedInvoice, setPrintedInvoice] = useState<FinanceInvoice | null>(null);
   const [printedDocMode, setPrintedDocMode] =
-    useState<InvoicePrintDocMode>("struk_a6");
+    useState<InvoicePrintDocMode>(
+      documentFormatFilter === "invoice_a4" ? "invoice_a4" : "struk_a6"
+    );
 
   const openPrintPreview = (
     inv: FinanceInvoice,
@@ -222,7 +228,7 @@ export function InvoicesManagementTab({
   const effectiveEndDate = localEndDate || endDate;
 
   const filteredInvoices = useMemo(() => {
-    return filterInvoicesByParams(invoices, {
+    const base = filterInvoicesByParams(invoices, {
       search_customer_name: searchCustomerName,
       search_query: searchQuery,
       payment_method: paymentMethodFilter,
@@ -231,8 +237,13 @@ export function InvoicesManagementTab({
       start_date: effectiveStartDate,
       end_date: effectiveEndDate,
     });
+    if (documentFormatFilter === "all") return base;
+    return base.filter(
+      (inv) => resolveInvoiceDocumentFormat(inv) === documentFormatFilter
+    );
   }, [
     invoices,
+    documentFormatFilter,
     searchCustomerName,
     searchQuery,
     paymentMethodFilter,
@@ -648,7 +659,11 @@ export function InvoicesManagementTab({
       <Card className="border-border/60">
         <CardHeader className="py-3 px-4 border-b flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-sm font-semibold">
-            Daftar Struk / Invoice Pembayaran ({filteredInvoices.length})
+            {documentFormatFilter === "invoice_a4"
+              ? `Daftar Invoice Resmi A4 (${filteredInvoices.length})`
+              : documentFormatFilter === "struk_a6"
+                ? `Daftar Struk Nota Biasa A6 (${filteredInvoices.length})`
+                : `Daftar Struk / Invoice Pembayaran (${filteredInvoices.length})`}
           </CardTitle>
           {isOwner && (
             <Badge

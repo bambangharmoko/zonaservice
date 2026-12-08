@@ -65,11 +65,17 @@ export interface FinanceDeliveryOrderItem {
   notes?: string | null;
 }
 
+export type DeliveryOrderSourceType = "struk" | "invoice" | "quotation";
+
 export interface FinanceDeliveryOrder {
   id: string;
   delivery_number: string;
+  source_type?: DeliveryOrderSourceType;
   invoice_id?: string | null;
-  invoice_number: string;
+  invoice_number?: string | null;
+  quotation_id?: string | null;
+  quotation_number?: string | null;
+  source_number?: string | null;
   delivery_date: string;
   recipient_name: string;
   recipient_company?: string | null;
@@ -85,9 +91,12 @@ export interface FinanceDeliveryOrder {
   updated_at: string;
 }
 
+export type InvoiceDocumentFormat = "struk_a6" | "invoice_a4";
+
 export interface FinanceInvoice {
   id: string;
   invoice_number: string;
+  document_format?: InvoiceDocumentFormat | null;
   invoice_type?: "jasa" | "penjualan" | null;
   quotation_id?: string | null;
   quotation_number?: string | null;
@@ -324,6 +333,29 @@ export function getInvoiceTransactionType(
     return "jasa";
   }
   return "penjualan";
+}
+
+export function resolveInvoiceDocumentFormat(
+  inv: Pick<
+    FinanceInvoice,
+    | "document_format"
+    | "customer_company"
+    | "customer_address"
+    | "quotation_number"
+    | "is_tax_active"
+  >
+): InvoiceDocumentFormat {
+  if (inv.document_format === "invoice_a4") return "invoice_a4";
+  if (inv.document_format === "struk_a6") return "struk_a6";
+  if (
+    inv.customer_company?.trim() ||
+    inv.customer_address?.trim() ||
+    inv.quotation_number?.trim() ||
+    inv.is_tax_active
+  ) {
+    return "invoice_a4";
+  }
+  return "struk_a6";
 }
 
 export function normalizePaymentMethodFilter(
@@ -912,6 +944,14 @@ export const financeService = {
           });
           return {
             ...inv,
+            document_format: resolveInvoiceDocumentFormat({
+              ...inv,
+              document_format: inv.document_format || cached?.document_format || null,
+              customer_company: inv.customer_company || cached?.customer_company || null,
+              customer_address: inv.customer_address || cached?.customer_address || null,
+              quotation_number: resolvedQuotationNo,
+              is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
+            }),
             invoice_type: resolvedInvoiceType,
             quotation_id: inv.quotation_id || cached?.quotation_id || null,
             quotation_number: resolvedQuotationNo,
@@ -988,6 +1028,7 @@ export const financeService = {
     customer_company?: string | null;
     customer_phone?: string;
     customer_address?: string | null;
+    document_format?: InvoiceDocumentFormat | null;
     invoice_type?: InvoiceTransactionType | null;
     quotation_id?: string | null;
     quotation_number?: string | null;
@@ -1117,9 +1158,22 @@ export const financeService = {
     })();
 
     const invoiceId = `inv-${Date.now()}`;
+    const resolvedDocFormat: InvoiceDocumentFormat =
+      payload.document_format === "invoice_a4"
+        ? "invoice_a4"
+        : payload.document_format === "struk_a6"
+        ? "struk_a6"
+        : payload.customer_company?.trim() ||
+          payload.customer_address?.trim() ||
+          payload.quotation_number ||
+          is_tax_active
+        ? "invoice_a4"
+        : "struk_a6";
+
     const invoiceRecord: FinanceInvoice = {
       id: invoiceId,
       invoice_number,
+      document_format: resolvedDocFormat,
       invoice_type: resolvedInvoiceType,
       quotation_id: payload.quotation_id || null,
       quotation_number: payload.quotation_number || null,
@@ -1177,6 +1231,7 @@ export const financeService = {
     try {
       const insertInvoicePayload: Record<string, any> = {
         invoice_number,
+        document_format: invoiceRecord.document_format,
         invoice_type: invoiceRecord.invoice_type,
         quotation_id: invoiceRecord.quotation_id,
         quotation_number: invoiceRecord.quotation_number,
@@ -3284,7 +3339,28 @@ export const financeService = {
       all.find(
         (d) =>
           (invoiceId && d.invoice_id === invoiceId) ||
-          (invoiceNumber && d.invoice_number === invoiceNumber)
+          (invoiceNumber && (d.invoice_number === invoiceNumber || d.source_number === invoiceNumber))
+      ) || null
+    );
+  },
+
+  async getDeliveryOrderBySource(source: {
+    invoiceId?: string | null;
+    quotationId?: string | null;
+    sourceNumber?: string | null;
+  }): Promise<FinanceDeliveryOrder | null> {
+    const { invoiceId, quotationId, sourceNumber } = source;
+    if (!invoiceId && !quotationId && !sourceNumber) return null;
+    const all = await this.getDeliveryOrders();
+    return (
+      all.find(
+        (d) =>
+          (invoiceId && d.invoice_id === invoiceId) ||
+          (quotationId && d.quotation_id === quotationId) ||
+          (sourceNumber &&
+            (d.source_number === sourceNumber ||
+              d.invoice_number === sourceNumber ||
+              d.quotation_number === sourceNumber))
       ) || null
     );
   },
@@ -3319,10 +3395,47 @@ export const financeService = {
     });
   },
 
+  buildDefaultDeliveryItemsFromQuotation(
+    quote: FinanceQuotation,
+    productsPool: FinanceProduct[] = []
+  ): FinanceDeliveryOrderItem[] {
+    const prodById = new Map(productsPool.map((p) => [p.id, p]));
+    const prodByName = new Map(
+      productsPool.map((p) => [p.name.toLowerCase().trim(), p])
+    );
+
+    return (quote.items || []).map((item) => {
+      const matchedProd =
+        (item.product_id && prodById.get(item.product_id)) ||
+        prodByName.get((item.description || "").toLowerCase().trim());
+
+      const isServiceLine = Boolean(
+        !item.is_sparepart &&
+          (quote.quotation_type === "service" || /^Jasa\s+(Servis|Perbaikan)/i.test(item.description || ""))
+      );
+      return {
+        sku: matchedProd?.sku || (isServiceLine ? "SVC" : "-"),
+        description: item.description,
+        quantity: Math.max(1, Number(item.quantity) || 1),
+        unit: item.unit || matchedProd?.unit || (isServiceLine ? "Jasa" : "Pcs"),
+        serial_number: isServiceLine && quote.serial_number ? quote.serial_number : "",
+        notes: quote.ticket_number
+          ? `Tiket #${quote.ticket_number}`
+          : isServiceLine && quote.device_info
+          ? quote.device_info
+          : "",
+      };
+    });
+  },
+
   async saveDeliveryOrder(payload: {
     id?: string;
+    source_type?: DeliveryOrderSourceType;
     invoice_id?: string | null;
-    invoice_number: string;
+    invoice_number?: string | null;
+    quotation_id?: string | null;
+    quotation_number?: string | null;
+    source_number?: string | null;
     delivery_date?: string;
     recipient_name: string;
     recipient_company?: string | null;
@@ -3336,11 +3449,21 @@ export const financeService = {
     author_name?: string | null;
   }): Promise<FinanceDeliveryOrder> {
     const now = new Date().toISOString();
+    const resolvedSourceNum =
+      payload.source_number?.trim() ||
+      payload.invoice_number?.trim() ||
+      payload.quotation_number?.trim() ||
+      "-";
+    const resolvedSourceType: DeliveryOrderSourceType =
+      payload.source_type ||
+      (payload.quotation_id || payload.quotation_number ? "quotation" : "invoice");
+
     const existing = payload.id
       ? (await this.getDeliveryOrders()).find((d) => d.id === payload.id) || null
-      : await this.getDeliveryOrderByInvoice({
+      : await this.getDeliveryOrderBySource({
           invoiceId: payload.invoice_id,
-          invoiceNumber: payload.invoice_number,
+          quotationId: payload.quotation_id,
+          sourceNumber: resolvedSourceNum,
         });
 
     const delivery_number =
@@ -3349,8 +3472,12 @@ export const financeService = {
     const record: FinanceDeliveryOrder = {
       id: existing?.id || `sj-${Date.now()}`,
       delivery_number,
+      source_type: resolvedSourceType,
       invoice_id: payload.invoice_id ?? existing?.invoice_id ?? null,
-      invoice_number: payload.invoice_number,
+      invoice_number: payload.invoice_number ?? existing?.invoice_number ?? null,
+      quotation_id: payload.quotation_id ?? existing?.quotation_id ?? null,
+      quotation_number: payload.quotation_number ?? existing?.quotation_number ?? null,
+      source_number: resolvedSourceNum,
       delivery_date: payload.delivery_date || existing?.delivery_date || now,
       recipient_name: payload.recipient_name.trim() || "Pelanggan",
       recipient_company: payload.recipient_company?.trim() || null,
@@ -3367,13 +3494,20 @@ export const financeService = {
     };
 
     try {
-      const dbPayload = {
+      const dbPayload: Record<string, any> = {
         delivery_number: record.delivery_number,
+        source_type: record.source_type,
         invoice_id:
           record.invoice_id && !record.invoice_id.startsWith("inv-")
             ? record.invoice_id
             : null,
         invoice_number: record.invoice_number,
+        quotation_id:
+          record.quotation_id && !record.quotation_id.startsWith("quote-")
+            ? record.quotation_id
+            : null,
+        quotation_number: record.quotation_number,
+        source_number: record.source_number,
         delivery_date: record.delivery_date,
         recipient_name: record.recipient_name,
         recipient_company: record.recipient_company,

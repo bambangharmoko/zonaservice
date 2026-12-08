@@ -1,6 +1,10 @@
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
-import { FinanceInvoice, FinanceInvoiceItem } from "@/services/financeService";
+import {
+  FinanceInvoice,
+  FinanceInvoiceItem,
+  getInvoiceTransactionType,
+} from "@/services/financeService";
 import {
   STORE_INFO,
   paginateStrukA6Items,
@@ -240,10 +244,13 @@ async function renderA6PageCanvas(options: {
     drawDashedLine(curY);
     curY += 15;
 
+    const txBadge =
+      getInvoiceTransactionType(invoice) === "jasa" ? "JASA" : "PENJUALAN";
+
     ctx.textAlign = "center";
     ctx.fillStyle = "#000000";
     ctx.font = `bold 13px ${MONO_FONT}`;
-    ctx.fillText("STRUK NOTA TRANSAKSI", centerX, curY);
+    ctx.fillText(`STRUK NOTA TRANSAKSI [${txBadge}]`, centerX, curY);
     curY += 17;
     ctx.font = `bold 14px ${MONO_FONT}`;
     ctx.fillText(`NO: ${invoice.invoice_number}`, centerX, curY);
