@@ -13,7 +13,9 @@ import {
   FinanceSettings,
   InvoiceTransactionType,
   TicketSparepart,
+  previewNextInvoiceNumber,
 } from "@/services/financeService";
+import { safeFormatDatePrint } from "@/components/finance/print/printUtils";
 import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
 import { QuotationFormWorkspace } from "@/components/finance/QuotationFormWorkspace";
 import { SuratJalanFormWorkspace } from "@/components/finance/SuratJalanFormWorkspace";
@@ -98,6 +100,7 @@ export default function FinancePOS() {
 
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [quotations, setQuotations] = useState<FinanceQuotation[]>([]);
+  const [existingInvoices, setExistingInvoices] = useState<FinanceInvoice[]>([]);
   const [savedCustomers, setSavedCustomers] = useState<FinanceSavedCustomer[]>([]);
   const [financeSettings, setFinanceSettings] = useState<FinanceSettings>({
     id: "default",
@@ -116,8 +119,11 @@ export default function FinancePOS() {
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [selectedTicketWarranty, setSelectedTicketWarranty] = useState<{ duration: number; notes: string }>({ duration: 0, notes: "" });
   const [selectedQuotation, setSelectedQuotation] = useState<FinanceQuotation | null>(null);
+  const [manualTxCategory, setManualTxCategory] = useState<InvoiceTransactionType>("penjualan");
   const loadedQuotationRef = useRef<string | null>(null);
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [quotationModalOpen, setQuotationModalOpen] = useState(false);
+  const [quotationSearch, setQuotationSearch] = useState("");
   const [unbilledTickets, setUnbilledTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [ticketSearch, setTicketSearch] = useState("");
@@ -153,6 +159,7 @@ export default function FinancePOS() {
         financeService.getQuotations(),
         financeService.getSavedCustomers(),
         financeService.getFinanceSettings(),
+        financeService.getInvoices(),
       ]);
       if (results[0].status === "fulfilled") {
         const nextProducts = results[0].value;
@@ -173,6 +180,7 @@ export default function FinancePOS() {
       if (results[1].status === "fulfilled") setQuotations(results[1].value);
       if (results[2].status === "fulfilled") setSavedCustomers(results[2].value);
       if (results[3].status === "fulfilled") setFinanceSettings(results[3].value);
+      if (results[4].status === "fulfilled") setExistingInvoices(results[4].value);
     } catch (err) {
       console.warn("Partial load warning on POS data:", err);
     }
@@ -217,6 +225,180 @@ export default function FinancePOS() {
     }
   }, [queryTab, queryTicketId, queryQuotationId, querySjSourceId]);
 
+  const applyQuotationToCart = useCallback(
+    async (
+      quote: FinanceQuotation,
+      options?: { preserveEntryTab?: boolean; preferredTab?: string | null }
+    ) => {
+      if (
+        quote.is_converted ||
+        quote.is_invoiced ||
+        quote.status === "invoiced" ||
+        quote.invoice_id
+      ) {
+        toast.info(
+          `Penawaran ${quote.quotation_number} sudah diterbitkan nota (${
+            quote.invoice_number || "ZS"
+          }). Mengarahkan ke Kelola Dokumen.`
+        );
+        const destTab = /^ZS\/INV/i.test(quote.invoice_number || "")
+          ? "invoice"
+          : "struk";
+        navigate(
+          `/dashboard/finance/documents?tab=${destTab}&invoiceId=${encodeURIComponent(
+            quote.invoice_id || quote.invoice_number || ""
+          )}`,
+          { replace: true }
+        );
+        return;
+      }
+
+      if (quote.status !== "approved") {
+        toast.warning(
+          "Hanya penawaran berstatus Disetujui yang dapat diterbitkan Struk / Invoice."
+        );
+        return;
+      }
+
+      if (!options?.preserveEntryTab) {
+        if (options?.preferredTab === "invoice") {
+          setEntryTab("invoice");
+        } else if (options?.preferredTab === "struk") {
+          setEntryTab("struk");
+        } else {
+          setEntryTab(
+            quote.customer_company?.trim() || quote.is_tax_active
+              ? "invoice"
+              : "struk"
+          );
+        }
+      }
+
+      setSelectedQuotation(quote);
+      setCustomerName(quote.customer_name || quote.customer_company || "Umum");
+      setCustomerCompany(quote.customer_company || "");
+      setCustomerPhone(quote.customer_phone || "");
+      setDiscountType(quote.discount_type || "fixed");
+      setDiscountValue(Number(quote.discount_value || 0));
+
+      const isServiceQuote =
+        quote.quotation_type === "service" ||
+        Boolean(quote.ticket_id) ||
+        /^ZS\/OFF-SVC/i.test(quote.quotation_number || "");
+      setManualTxCategory(isServiceQuote ? "jasa" : "penjualan");
+
+      const taxActive = Boolean(quote.is_tax_active);
+      setIsTaxActive(taxActive);
+      setTaxType(quote.tax_type || "PPN");
+      setTaxRate(Number(quote.tax_rate ?? 0));
+      const netAfterDisc = Math.max(
+        0,
+        (quote.subtotal || 0) - (quote.total_discount || 0)
+      );
+      const resolvedTaxOp: "add" | "deduct" =
+        quote.tax_operation === "deduct" ||
+        ((quote.tax_amount || 0) > 0 && quote.grand_total < netAfterDisc) ||
+        (/pph/i.test(quote.tax_type || "") && quote.grand_total <= netAfterDisc)
+          ? "deduct"
+          : "add";
+      setTaxOperation(resolvedTaxOp);
+      const autoExpected = Math.round(
+        (netAfterDisc * (Number(quote.tax_rate) || 0)) / 100
+      );
+      const savedTaxAmt = Number(quote.tax_amount || 0);
+      setTaxManualOverride(
+        taxActive && savedTaxAmt !== autoExpected ? savedTaxAmt : null
+      );
+
+      const ticketUsedProductIds = new Set<string>();
+      if (quote.ticket_id) {
+        try {
+          const { data: ticketRow } = await supabase
+            .from("service_orders")
+            .select("*")
+            .eq("id", quote.ticket_id)
+            .single();
+
+          if (ticketRow) {
+            const checks = (ticketRow.unit_checks || {}) as Record<string, any>;
+            const usedParts = (checks._used_spareparts || []) as TicketSparepart[];
+            usedParts.forEach((p) => {
+              if (p.product_id) ticketUsedProductIds.add(p.product_id);
+            });
+            const dur =
+              typeof ticketRow.warranty_duration === "number"
+                ? ticketRow.warranty_duration
+                : Number(checks._warranty_duration ?? 0);
+            const wNotes = ticketRow.warranty_notes || checks._warranty_notes || "";
+            setSelectedTicket(ticketRow);
+            setSelectedTicketWarranty({ duration: dur, notes: wNotes });
+          }
+        } catch {
+          setSelectedTicket({
+            id: quote.ticket_id,
+            ticket_number: quote.ticket_number,
+            customer_name: quote.customer_name,
+            customer_phone: quote.customer_phone,
+            device_type: quote.device_info,
+            status: "Siap diAmbil",
+          });
+        }
+      } else {
+        setSelectedTicket(null);
+        setSelectedTicketWarranty({ duration: 0, notes: "" });
+      }
+
+      const latestProducts =
+        products.length > 0 ? products : await financeService.getProducts();
+      const prodMap = new Map(latestProducts.map((p) => [p.id, p]));
+
+      const convertedItems: CartItem[] = (quote.items || []).map((it, idx) => {
+        const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
+        const qty = Math.max(1, Number(it.quantity) || 1);
+        const effectiveUnitPrice =
+          it.item_discount && it.item_discount > 0
+            ? Math.max(0, Math.round((it.subtotal || 0) / qty))
+            : Number(it.unit_price || 0);
+        const alreadyDeductedOnTicket = Boolean(
+          quote.ticket_id &&
+            it.is_sparepart &&
+            (!it.product_id || ticketUsedProductIds.has(it.product_id))
+        );
+        const isServiceLabor = Boolean(
+          quote.ticket_id && !it.is_sparepart && !it.product_id
+        );
+
+        return {
+          id: `quote-${quote.id}-${idx}-${Date.now()}`,
+          product_id: it.product_id || undefined,
+          product_name: it.description,
+          sku: matchedProd?.sku || null,
+          purchase_price: matchedProd?.purchase_price ?? 0,
+          selling_price: effectiveUnitPrice,
+          quantity: qty,
+          max_stock: matchedProd?.stock,
+          unit: it.unit || matchedProd?.unit || "Pcs",
+          is_from_ticket: alreadyDeductedOnTicket,
+          is_service_labor: isServiceLabor,
+          product: matchedProd,
+        };
+      });
+
+      setCart(convertedItems);
+      setAmountPaid(Number(quote.grand_total || 0));
+      setNotes(
+        quote.ticket_number
+          ? `Tiket Servis #${quote.ticket_number} | Ref. Penawaran: ${quote.quotation_number}`
+          : `Ref. Penawaran: ${quote.quotation_number}`
+      );
+      setQuotationModalOpen(false);
+      toast.success(
+        `Penawaran ${quote.quotation_number} otomatis dimuat! Silakan pilih metode pembayaran.`
+      );
+    },
+    [navigate, products]
+  );
+
   // Auto-fill POS cart when launched via ?quotationId=... from Kelola Penawaran
   useEffect(() => {
     if (!queryQuotationId) return;
@@ -231,172 +413,31 @@ export default function FinancePOS() {
           ) || (await financeService.getQuotationById(queryQuotationId));
 
         if (cancelled) return;
+        loadedQuotationRef.current = queryQuotationId;
+
         if (!quote) {
           toast.error("Dokumen penawaran tidak ditemukan.");
           return;
         }
 
-        if (quote.is_invoiced || quote.status === "invoiced" || quote.invoice_id) {
-          loadedQuotationRef.current = queryQuotationId;
-          toast.info(
-            `Penawaran ${quote.quotation_number} sudah memiliki struk (${
-              quote.invoice_number || "ZS/INV"
-            }). Mengarahkan ke detail struk.`
-          );
-          navigate(
-            `/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(
-              quote.invoice_id || quote.invoice_number || ""
-            )}`,
-            { replace: true }
-          );
-          return;
-        }
-
-        if (quote.status !== "approved") {
-          loadedQuotationRef.current = queryQuotationId;
-          toast.warning(
-            "Hanya penawaran berstatus Disetujui yang dapat diterbitkan struknya."
-          );
-          return;
-        }
-
-        loadedQuotationRef.current = queryQuotationId;
-        setEntryTab(
-          quote.customer_company?.trim() || quote.is_tax_active ? "invoice" : "struk"
-        );
-        setSelectedQuotation(quote);
-        setCustomerName(quote.customer_name || quote.customer_company || "Umum");
-        setCustomerCompany(quote.customer_company || "");
-        setCustomerPhone(quote.customer_phone || "");
-        setDiscountType(quote.discount_type || "fixed");
-        setDiscountValue(Number(quote.discount_value || 0));
-
-        const taxActive = Boolean(quote.is_tax_active);
-        setIsTaxActive(taxActive);
-        setTaxType(quote.tax_type || "PPN");
-        setTaxRate(Number(quote.tax_rate ?? 0));
-        const netAfterDisc = Math.max(
-          0,
-          (quote.subtotal || 0) - (quote.total_discount || 0)
-        );
-        const resolvedTaxOp: "add" | "deduct" =
-          quote.tax_operation === "deduct" ||
-          ((quote.tax_amount || 0) > 0 && quote.grand_total < netAfterDisc) ||
-          (/pph/i.test(quote.tax_type || "") && quote.grand_total <= netAfterDisc)
-            ? "deduct"
-            : "add";
-        setTaxOperation(resolvedTaxOp);
-        const autoExpected = Math.round(
-          (netAfterDisc * (Number(quote.tax_rate) || 0)) / 100
-        );
-        const savedTaxAmt = Number(quote.tax_amount || 0);
-        setTaxManualOverride(
-          taxActive && savedTaxAmt !== autoExpected ? savedTaxAmt : null
-        );
-
-        let attachedTicket: any | null = null;
-        const ticketUsedProductIds = new Set<string>();
-        if (quote.ticket_id) {
-          try {
-            const { data: ticketRow } = await supabase
-              .from("service_orders")
-              .select("*")
-              .eq("id", quote.ticket_id)
-              .single();
-
-            if (!cancelled && ticketRow) {
-              attachedTicket = ticketRow;
-              const checks = (ticketRow.unit_checks || {}) as Record<string, any>;
-              const usedParts = (checks._used_spareparts || []) as TicketSparepart[];
-              usedParts.forEach((p) => {
-                if (p.product_id) ticketUsedProductIds.add(p.product_id);
-              });
-              const dur =
-                typeof ticketRow.warranty_duration === "number"
-                  ? ticketRow.warranty_duration
-                  : Number(checks._warranty_duration ?? 0);
-              const wNotes = ticketRow.warranty_notes || checks._warranty_notes || "";
-              setSelectedTicket(ticketRow);
-              setSelectedTicketWarranty({ duration: dur, notes: wNotes });
-            }
-          } catch {
-            // Fallback lightweight ticket object from quotation metadata
-            attachedTicket = {
-              id: quote.ticket_id,
-              ticket_number: quote.ticket_number,
-              customer_name: quote.customer_name,
-              customer_phone: quote.customer_phone,
-              device_type: quote.device_info,
-              status: "Siap diAmbil",
-            };
-            setSelectedTicket(attachedTicket);
-          }
-        } else {
-          setSelectedTicket(null);
-          setSelectedTicketWarranty({ duration: 0, notes: "" });
-        }
-
-        const latestProducts =
-          products.length > 0 ? products : await financeService.getProducts();
-        const prodMap = new Map(latestProducts.map((p) => [p.id, p]));
-
-        const convertedItems: CartItem[] = (quote.items || []).map((it, idx) => {
-          const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
-          const qty = Math.max(1, Number(it.quantity) || 1);
-          const effectiveUnitPrice =
-            it.item_discount && it.item_discount > 0
-              ? Math.max(0, Math.round((it.subtotal || 0) / qty))
-              : Number(it.unit_price || 0);
-          const alreadyDeductedOnTicket = Boolean(
-            quote.ticket_id &&
-              it.is_sparepart &&
-              (!it.product_id || ticketUsedProductIds.has(it.product_id))
-          );
-          const isServiceLabor = Boolean(
-            quote.ticket_id && !it.is_sparepart && !it.product_id
-          );
-
-          return {
-            id: `quote-${quote.id}-${idx}-${Date.now()}`,
-            product_id: it.product_id || undefined,
-            product_name: it.description,
-            sku: matchedProd?.sku || null,
-            purchase_price: matchedProd?.purchase_price ?? 0,
-            selling_price: effectiveUnitPrice,
-            quantity: qty,
-            max_stock: matchedProd?.stock,
-            unit: it.unit || matchedProd?.unit || "Pcs",
-            is_from_ticket: alreadyDeductedOnTicket,
-            is_service_labor: isServiceLabor,
-            product: matchedProd,
-          };
+        await applyQuotationToCart(quote, {
+          preserveEntryTab: false,
+          preferredTab: queryTab,
         });
-
-        setCart(convertedItems);
-        setAmountPaid(Number(quote.grand_total || 0));
-        setNotes(
-          quote.ticket_number
-            ? `Tiket Servis #${quote.ticket_number} | Ref. Penawaran: ${quote.quotation_number}`
-            : `Ref. Penawaran: ${quote.quotation_number}`
-        );
 
         const nextParams = new URLSearchParams(searchParams);
         nextParams.delete("quotationId");
         setSearchParams(nextParams, { replace: true });
-
-        toast.success(
-          `Penawaran ${quote.quotation_number} dimuat ke Kasir! Silakan pilih metode pembayaran.`
-        );
       } catch (err) {
         console.error("Failed to load quotation to POS:", err);
-        toast.error("Gagal menarik data penawaran ke kasir");
+        toast.error("Gagal menarik data penawaran ke form transaksi");
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [queryQuotationId, quotations]);
+  }, [queryQuotationId, queryTab, quotations, applyQuotationToCart]);
 
   // Redirect stale ?invoiceId=... links to Kelola Penawaran & Struk Management Center
   useEffect(() => {
@@ -439,7 +480,9 @@ export default function FinancePOS() {
 
   // Select a service ticket to bill
   const handleSelectTicket = (order: any) => {
+    setSelectedQuotation(null);
     setSelectedTicket(order);
+    setManualTxCategory("jasa");
     setTicketModalOpen(false);
 
     // Auto-fill customer info
@@ -604,6 +647,7 @@ export default function FinancePOS() {
     setSelectedTicket(null);
     setSelectedTicketWarranty({ duration: 0, notes: "" });
     setSelectedQuotation(null);
+    setManualTxCategory("penjualan");
     loadedQuotationRef.current = null;
     setCustomerName("Umum");
     setCustomerCompany("");
@@ -653,6 +697,63 @@ export default function FinancePOS() {
 
   const changeAmount = paymentMethod === "Tunai" ? Math.max(0, amountPaid - grandTotal) : 0;
 
+  const approvedAvailableQuotations = useMemo(() => {
+    return quotations.filter(
+      (q) =>
+        q.status === "approved" &&
+        !q.is_converted &&
+        !q.is_invoiced &&
+        !q.invoice_id
+    );
+  }, [quotations]);
+
+  const filteredApprovedQuotations = useMemo(() => {
+    const q = quotationSearch.trim().toLowerCase();
+    return approvedAvailableQuotations.filter((item) => {
+      if (!q) return true;
+      return (
+        item.quotation_number.toLowerCase().includes(q) ||
+        (item.ticket_number || "").toLowerCase().includes(q) ||
+        item.customer_name.toLowerCase().includes(q) ||
+        (item.customer_company || "").toLowerCase().includes(q) ||
+        (item.device_info || "").toLowerCase().includes(q) ||
+        (item.items || []).some((it) => it.description.toLowerCase().includes(q))
+      );
+    });
+  }, [approvedAvailableQuotations, quotationSearch]);
+
+  const isCategoryAutoLocked = Boolean(
+    selectedQuotation ||
+      selectedTicket ||
+      cart.some((it) => it.is_service_labor || it.is_from_ticket)
+  );
+
+  const effectiveTxCategory: InvoiceTransactionType = useMemo(() => {
+    if (selectedQuotation) {
+      return selectedQuotation.quotation_type === "service" ||
+        Boolean(selectedQuotation.ticket_id) ||
+        /^ZS\/OFF-SVC/i.test(selectedQuotation.quotation_number || "")
+        ? "jasa"
+        : "penjualan";
+    }
+    if (
+      selectedTicket ||
+      cart.some((it) => it.is_service_labor || it.is_from_ticket)
+    ) {
+      return "jasa";
+    }
+    return manualTxCategory;
+  }, [selectedQuotation, selectedTicket, cart, manualTxCategory]);
+
+  const liveDocNumberPreview = useMemo(() => {
+    const targetCategory = entryTab === "invoice" ? "invoice" : "struk";
+    return previewNextInvoiceNumber(
+      targetCategory,
+      effectiveTxCategory,
+      existingInvoices
+    );
+  }, [entryTab, effectiveTxCategory, existingInvoices]);
+
   // Handle Quick Cash Buttons
   const setQuickCash = (amount: number) => {
     setAmountPaid(amount);
@@ -684,20 +785,12 @@ export default function FinancePOS() {
         user?.email?.split("@")[0] ||
         "Petugas";
 
-      const resolvedInvoiceType: InvoiceTransactionType = selectedQuotation
-        ? selectedQuotation.quotation_type === "service" ||
-          Boolean(selectedQuotation.ticket_id) ||
-          /^ZS\/OFF-SVC/i.test(selectedQuotation.quotation_number || "")
-          ? "jasa"
-          : "penjualan"
-        : selectedTicket ||
-            cart.some((it) => it.is_service_labor || it.is_from_ticket)
-          ? "jasa"
-          : "penjualan";
+      const resolvedInvoiceType: InvoiceTransactionType = effectiveTxCategory;
 
       const shouldCreateSj = includeDeliveryOrder;
       const resolvedAddress = customerAddress.trim() || null;
-      const targetDocFormat = entryTab === "invoice" ? "invoice_a4" : "struk_a6";
+      const targetCategory = entryTab === "invoice" ? "invoice" : "struk";
+      const targetDocFormat = targetCategory === "invoice" ? "invoice_a4" : "struk_a6";
 
       const newInvoice = await financeService.createInvoice({
         customer_name: customerName,
@@ -708,6 +801,7 @@ export default function FinancePOS() {
           null,
         customer_phone: customerPhone,
         customer_address: resolvedAddress,
+        document_category: targetCategory,
         document_format: targetDocFormat,
         invoice_type: resolvedInvoiceType,
         quotation_id: selectedQuotation ? selectedQuotation.id : null,
@@ -759,9 +853,12 @@ export default function FinancePOS() {
             products
           );
           await financeService.saveDeliveryOrder({
+            delivery_category: resolvedInvoiceType,
             source_type: targetDocFormat === "invoice_a4" ? "invoice" : "struk",
             invoice_id: newInvoice.id,
             invoice_number: newInvoice.invoice_number,
+            quotation_id: selectedQuotation ? selectedQuotation.id : null,
+            quotation_number: selectedQuotation ? selectedQuotation.quotation_number : null,
             source_number: newInvoice.invoice_number,
             recipient_name: newInvoice.customer_name,
             recipient_company: newInvoice.customer_company,
@@ -835,13 +932,27 @@ export default function FinancePOS() {
 
           <div className="flex flex-wrap items-center gap-2">
             {(entryTab === "struk" || entryTab === "invoice") ? (
-              <Button
-                onClick={handleOpenTicketModal}
-                className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
-              >
-                <Wrench className="h-4 w-4" />
-                <span>Pilih dari Tiket Servis</span>
-              </Button>
+              <>
+                <Button
+                  onClick={handleOpenTicketModal}
+                  className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
+                >
+                  <Wrench className="h-4 w-4" />
+                  <span>Tarik dari Tiket Servis</span>
+                </Button>
+                <Button
+                  onClick={() => setQuotationModalOpen(true)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>Tarik dari Penawaran Disetujui</span>
+                  {approvedAvailableQuotations.length > 0 && (
+                    <Badge className="ml-0.5 bg-white/20 text-white border-0 text-[10px] px-1.5 py-0">
+                      {approvedAvailableQuotations.length}
+                    </Badge>
+                  )}
+                </Button>
+              </>
             ) : null}
             <Button
               variant="outline"
@@ -934,6 +1045,76 @@ export default function FinancePOS() {
 
         {/* TAB 1 & TAB 2: PEMBUATAN STRUK (A6) / PEMBUATAN INVOICE RESMI (A4) */}
         {entryTab === "struk" || entryTab === "invoice" ? (
+        <div className="space-y-4">
+          {/* Quick Source Selection Panel + Exclusive Format Banner */}
+          <Card className="border-border/70 bg-muted/20">
+            <CardContent className="p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Sumber Data / Tarik Data Otomatis:
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] font-semibold ${
+                      entryTab === "invoice"
+                        ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-500"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+                    }`}
+                  >
+                    {entryTab === "invoice"
+                      ? "Eksklusif Invoice Resmi (A4)"
+                      : "Eksklusif Struk Nota (A6)"}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {entryTab === "invoice"
+                    ? "Menerbitkan Invoice A4 hanya disimpan ke daftar Invoice & tidak otomatis membuat Struk A6."
+                    : "Menerbitkan Struk A6 hanya disimpan ke daftar Struk & tidak otomatis membuat Invoice A4."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedTicket && !selectedQuotation ? "default" : "outline"}
+                  onClick={handleOpenTicketModal}
+                  className={`h-8 text-xs gap-1.5 font-semibold ${
+                    selectedTicket && !selectedQuotation
+                      ? "bg-purple-600 hover:bg-purple-700 text-white"
+                      : "border-purple-500/40 text-purple-500 hover:bg-purple-500/10"
+                  }`}
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span>Tarik dari Tiket Servis</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedQuotation ? "default" : "outline"}
+                  onClick={() => setQuotationModalOpen(true)}
+                  className={`h-8 text-xs gap-1.5 font-semibold ${
+                    selectedQuotation
+                      ? "bg-blue-600 hover:bg-blue-700 text-white"
+                      : "border-blue-500/40 text-blue-500 hover:bg-blue-500/10"
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>Tarik dari Penawaran Disetujui</span>
+                  <Badge
+                    variant="secondary"
+                    className={`text-[10px] px-1.5 py-0 ${
+                      selectedQuotation ? "bg-white/20 text-white border-0" : ""
+                    }`}
+                  >
+                    {approvedAvailableQuotations.length}
+                  </Badge>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
             <div className="lg:col-span-7 space-y-3.5">
@@ -1023,30 +1204,82 @@ export default function FinancePOS() {
             {/* RIGHT SIDE: Cart & Payment Checkout (5 Cols) */}
             <div className="lg:col-span-5 space-y-4">
               <Card className="border-border/80 shadow-md">
-                <CardHeader className="p-4 pb-2 border-b border-border/60 flex flex-row items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {entryTab === "invoice" ? (
-                      <FileText className="h-4 w-4 text-indigo-400" />
-                    ) : (
-                      <Receipt className="h-4 w-4 text-emerald-400" />
-                    )}
-                    <CardTitle className="text-base font-bold">
-                      {entryTab === "invoice"
-                        ? "Pembuatan Invoice Resmi (A4)"
-                        : "Pembuatan Struk Nota (A6)"}
-                    </CardTitle>
+                <CardHeader className="p-4 pb-2.5 border-b border-border/60 space-y-2">
+                  <div className="flex flex-row items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {entryTab === "invoice" ? (
+                        <FileText className="h-4 w-4 text-indigo-400" />
+                      ) : (
+                        <Receipt className="h-4 w-4 text-emerald-400" />
+                      )}
+                      <CardTitle className="text-base font-bold">
+                        {entryTab === "invoice"
+                          ? "Pembuatan Invoice Resmi (A4)"
+                          : "Pembuatan Struk Nota (A6)"}
+                      </CardTitle>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {cart.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={clearCart}
+                          className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
+                        >
+                          Kosongkan
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {cart.length > 0 && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={clearCart}
-                        className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
+
+                  {/* Live Document Number Preview & Category Selector (-SVC vs -BRG) */}
+                  <div className="p-2 rounded-lg bg-muted/50 border border-border/70 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-muted-foreground font-medium">
+                        Preview No. Dokumen:
+                      </span>
+                      <span
+                        className={`font-mono font-bold px-2 py-0.5 rounded border ${
+                          entryTab === "invoice"
+                            ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30"
+                            : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                        }`}
                       >
-                        Kosongkan
-                      </Button>
-                    )}
+                        {liveDocNumberPreview}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-border/40">
+                      <span className="text-muted-foreground font-medium">
+                        Kategori {isCategoryAutoLocked ? "(Otomatis):" : "(Manual):"}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isCategoryAutoLocked}
+                          onClick={() => setManualTxCategory("jasa")}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
+                            effectiveTxCategory === "jasa"
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-background text-muted-foreground border-border hover:text-foreground"
+                          } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
+                        >
+                          Jasa Servis (-SVC)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isCategoryAutoLocked}
+                          onClick={() => setManualTxCategory("penjualan")}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
+                            effectiveTxCategory === "penjualan"
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-background text-muted-foreground border-border hover:text-foreground"
+                          } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
+                        >
+                          Penjualan Barang (-BRG)
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </CardHeader>
 
@@ -1064,19 +1297,18 @@ export default function FinancePOS() {
                             <Badge className="text-[9px] bg-blue-500/20 text-blue-300 border-blue-500/30 px-1.5 py-0">
                               Dari Penawaran Disetujui
                             </Badge>
-                            {selectedQuotation.quotation_type === "service" ||
-                            Boolean(selectedQuotation.ticket_id) ||
-                            /^ZS\/OFF-SVC/i.test(selectedQuotation.quotation_number || "") ? (
+                            {effectiveTxCategory === "jasa" ? (
                               <Badge className="text-[9px] bg-blue-600/20 text-blue-400 border-blue-500/40 px-1.5 py-0">
-                                Jenis: Struk Jasa
+                                Jasa / Servis (-SVC)
                               </Badge>
                             ) : (
                               <Badge className="text-[9px] bg-emerald-600/20 text-emerald-400 border-emerald-500/40 px-1.5 py-0">
-                                Jenis: Struk Penjualan
+                                Penjualan Barang (-BRG)
                               </Badge>
                             )}
                           </div>
                           <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                            Ref. Penawaran: {selectedQuotation.quotation_number} •{" "}
                             {selectedQuotation.customer_company
                               ? `${selectedQuotation.customer_company} (${selectedQuotation.customer_name})`
                               : selectedQuotation.customer_name}
@@ -1145,17 +1377,28 @@ export default function FinancePOS() {
                     <div className="py-8 text-center text-muted-foreground border border-dashed rounded-lg space-y-2">
                       <Package className="h-8 w-8 mx-auto opacity-40" />
                       <p className="text-xs">
-                        Klik barang di sebelah kiri untuk penjualan retail, atau tarik data dari tiket servis
+                        Klik barang di sebelah kiri untuk penjualan retail, atau tarik data otomatis dari Tiket Servis / Penawaran Disetujui:
                       </p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleOpenTicketModal}
-                        className="text-xs gap-1.5 text-purple-400 border-purple-500/30 hover:bg-purple-500/10"
-                      >
-                        <Wrench className="h-3.5 w-3.5" />
-                        <span>Pilih Tiket Servis</span>
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleOpenTicketModal}
+                          className="text-xs gap-1.5 text-purple-400 border-purple-500/30 hover:bg-purple-500/10"
+                        >
+                          <Wrench className="h-3.5 w-3.5" />
+                          <span>Tarik dari Tiket Servis</span>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setQuotationModalOpen(true)}
+                          className="text-xs gap-1.5 text-blue-400 border-blue-500/30 hover:bg-blue-500/10"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>Tarik dari Penawaran Disetujui</span>
+                        </Button>
+                      </div>
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -1519,6 +1762,7 @@ export default function FinancePOS() {
               </Card>
             </div>
           </div>
+        </div>
         ) : entryTab === "surat_jalan" ? (
           <SuratJalanFormWorkspace
             products={products}
@@ -1677,6 +1921,112 @@ export default function FinancePOS() {
 
             <DialogFooter className="pt-2">
               <Button variant="outline" size="sm" onClick={() => setTicketModalOpen(false)}>
+                Tutup
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* DIALOG: TARIK DATA DARI PENAWARAN DISETUJUI */}
+        <Dialog open={quotationModalOpen} onOpenChange={setQuotationModalOpen}>
+          <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-blue-500" />
+                Pilih Penawaran Disetujui (ZS/OFF-SVC &amp; ZS/OFF-BRG)
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="space-y-3 flex-1 overflow-hidden flex flex-col">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Cari nomor penawaran ZS/OFF-SVC, ZS/OFF-BRG, pelanggan, atau instansi..."
+                  value={quotationSearch}
+                  onChange={(e) => setQuotationSearch(e.target.value)}
+                  className="pl-9 h-9 text-xs"
+                />
+              </div>
+
+              <div className="overflow-y-auto flex-1 pr-1 space-y-2">
+                {filteredApprovedQuotations.length === 0 ? (
+                  <div className="py-10 text-center text-muted-foreground text-xs border border-dashed rounded-lg space-y-1.5">
+                    <FileText className="h-8 w-8 mx-auto opacity-40 text-blue-400" />
+                    <p className="font-medium text-foreground">
+                      Tidak ada Penawaran Disetujui yang belum diterbitkan nota
+                    </p>
+                    <p className="text-muted-foreground">
+                      Hanya penawaran berstatus &quot;Disetujui&quot; dan belum dikonversi (is_converted = false) yang ditampilkan untuk mencegah penagihan ganda.
+                    </p>
+                  </div>
+                ) : (
+                  filteredApprovedQuotations.map((quote) => {
+                    const isServiceQuote =
+                      quote.quotation_type === "service" ||
+                      Boolean(quote.ticket_id) ||
+                      /^ZS\/OFF-SVC/i.test(quote.quotation_number || "");
+                    return (
+                      <div
+                        key={quote.id}
+                        className="p-3 rounded-lg border border-border/80 hover:border-blue-500/60 hover:bg-blue-500/5 transition-all text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono font-bold text-blue-400 text-sm">
+                              {quote.quotation_number}
+                            </span>
+                            {isServiceQuote ? (
+                              <Badge className="text-[10px] bg-blue-600/20 text-blue-400 border border-blue-500/40 px-1.5 py-0">
+                                Jasa / Servis (-SVC)
+                              </Badge>
+                            ) : (
+                              <Badge className="text-[10px] bg-emerald-600/20 text-emerald-400 border border-emerald-500/40 px-1.5 py-0">
+                                Penjualan Barang (-BRG)
+                              </Badge>
+                            )}
+                            {quote.is_tax_active && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                                {quote.tax_type || "Pajak"} {quote.tax_rate}%
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="font-semibold text-foreground text-xs">
+                            {quote.customer_company
+                              ? `${quote.customer_company} (UP: ${quote.customer_name})`
+                              : quote.customer_name}
+                            {quote.customer_phone ? ` • ${quote.customer_phone}` : ""}
+                          </div>
+
+                          <div className="text-muted-foreground text-[11px] flex items-center gap-2 flex-wrap">
+                            <span>{quote.items?.length || 0} Item</span>
+                            {quote.device_info && <span>• {quote.device_info}</span>}
+                            <span>• {safeFormatDatePrint(quote.date || quote.created_at, "dd MMM yyyy")}</span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              • {formatRupiah(quote.grand_total)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            void applyQuotationToCart(quote, { preserveEntryTab: true })
+                          }
+                          className="bg-blue-600 hover:bg-blue-700 text-white text-xs shrink-0 gap-1.5 font-semibold h-8"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Tarik Data Ini</span>
+                        </Button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button variant="outline" size="sm" onClick={() => setQuotationModalOpen(false)}>
                 Tutup
               </Button>
             </DialogFooter>

@@ -332,7 +332,9 @@ export function QuotationsManagementTab({
 
   const effectiveSearch = externalSearch !== undefined ? externalSearch : searchQuery;
   const effectiveTypeFilter =
-    externalTypeFilter !== undefined ? externalTypeFilter : typeFilter;
+    externalTypeFilter !== undefined && externalTypeFilter !== "all"
+      ? externalTypeFilter
+      : typeFilter;
   const effectiveStatusFilter =
     externalStatusFilter !== undefined ? externalStatusFilter : statusFilter;
 
@@ -351,7 +353,9 @@ export function QuotationsManagementTab({
         q.items.some((it) => it.description.toLowerCase().includes(query));
 
       const isExp = isQuotationExpired(q);
-      const isInv = Boolean(q.is_invoiced || q.status === "invoiced" || q.invoice_id);
+      const isInv = Boolean(
+        q.is_converted || q.is_invoiced || q.status === "invoiced" || q.invoice_id
+      );
       const matchStatus =
         effectiveStatusFilter === "all" ||
         (effectiveStatusFilter === "expired"
@@ -384,10 +388,14 @@ export function QuotationsManagementTab({
     const total = quotations.length;
     const sent = quotations.filter((q) => q.status === "sent" && !isQuotationExpired(q)).length;
     const invoiced = quotations.filter(
-      (q) => Boolean(q.is_invoiced || q.status === "invoiced" || q.invoice_id)
+      (q) => Boolean(q.is_converted || q.is_invoiced || q.status === "invoiced" || q.invoice_id)
     ).length;
     const approved = quotations.filter(
-      (q) => q.status === "approved" && !q.is_invoiced && !q.invoice_id
+      (q) =>
+        q.status === "approved" &&
+        !q.is_converted &&
+        !q.is_invoiced &&
+        !q.invoice_id
     ).length;
     const rejected = quotations.filter((q) => q.status === "rejected").length;
     const expired = quotations.filter((q) => isQuotationExpired(q)).length;
@@ -503,7 +511,7 @@ export function QuotationsManagementTab({
                   className="h-8 text-xs shrink-0"
                   onClick={() => setTypeFilter("all")}
                 >
-                  Semua Tipe
+                  Semua Kategori
                 </Button>
                 <Button
                   size="sm"
@@ -511,7 +519,7 @@ export function QuotationsManagementTab({
                   className="h-8 text-xs shrink-0 gap-1"
                   onClick={() => setTypeFilter("service")}
                 >
-                  <Wrench className="h-3 w-3" /> Servis
+                  <Wrench className="h-3 w-3" /> Jasa (-SVC)
                 </Button>
                 <Button
                   size="sm"
@@ -519,7 +527,7 @@ export function QuotationsManagementTab({
                   className="h-8 text-xs shrink-0 gap-1"
                   onClick={() => setTypeFilter("goods")}
                 >
-                  <Package className="h-3 w-3" /> Barang
+                  <Package className="h-3 w-3" /> Barang (-BRG)
                 </Button>
               </div>
             </div>
@@ -580,17 +588,47 @@ export function QuotationsManagementTab({
 
       {/* Quotations List (Management Only) */}
       <Card className="print:hidden">
-        <CardHeader className="py-3 px-4 border-b">
-          <CardTitle className="text-sm font-semibold flex items-center justify-between">
+        <CardHeader className="py-3 px-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <span>
               Daftar Riwayat Penawaran Resmi ({filteredQuotations.length})
             </span>
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            {embedded && (
+              <div className="flex items-center gap-1 p-0.5 bg-muted rounded-lg border border-border">
+                {(
+                  [
+                    { id: "all", label: "Semua" },
+                    { id: "service", label: "Jasa (-SVC)" },
+                    { id: "goods", label: "Barang (-BRG)" },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setTypeFilter(cat.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                      effectiveTypeFilter === cat.id
+                        ? cat.id === "service"
+                          ? "bg-blue-600 text-white font-semibold"
+                          : cat.id === "goods"
+                            ? "bg-emerald-600 text-white font-semibold"
+                            : "bg-background text-foreground font-semibold shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <span className="text-[11px] font-normal text-muted-foreground hidden sm:inline">
               {financeSettings.digital_signature_url
                 ? "✓ TTD Digital Aktif"
                 : "TTD Digital Belum Diatur"}
             </span>
-          </CardTitle>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
@@ -617,7 +655,10 @@ export function QuotationsManagementTab({
                   quote.quotation_type === "goods" ||
                   (!quote.ticket_id && !quote.ticket_number);
                 const isInvoiced = Boolean(
-                  quote.is_invoiced || quote.status === "invoiced" || quote.invoice_id
+                  quote.is_converted ||
+                    quote.is_invoiced ||
+                    quote.status === "invoiced" ||
+                    quote.invoice_id
                 );
                 const isApprovedReady = quote.status === "approved" && !isInvoiced;
                 return (
@@ -627,20 +668,30 @@ export function QuotationsManagementTab({
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-primary tracking-wide">
+                        <span className="font-bold text-sm text-primary tracking-wide font-mono">
                           {quote.quotation_number}
                         </span>
                         {isGoods ? (
                           <Badge
                             variant="outline"
-                            className="text-[10px] bg-blue-500/10 text-blue-500 border-blue-500/30 gap-1"
+                            className="text-[10px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30 gap-1 font-semibold"
                           >
-                            <Package className="h-2.5 w-2.5" /> Penawaran Barang
+                            <Package className="h-2.5 w-2.5" /> Penjualan Barang
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-[10px] font-mono gap-1">
-                            <Wrench className="h-2.5 w-2.5" /> Tiket #{quote.ticket_number}
-                          </Badge>
+                          <>
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] bg-blue-500/10 text-blue-500 border-blue-500/30 gap-1 font-semibold"
+                            >
+                              <Wrench className="h-2.5 w-2.5" /> Jasa / Servis
+                            </Badge>
+                            {quote.ticket_number && (
+                              <Badge variant="outline" className="text-[10px] font-mono gap-1">
+                                #{quote.ticket_number}
+                              </Badge>
+                            )}
+                          </>
                         )}
 
                         {quote.status === "expired" && (
@@ -681,7 +732,7 @@ export function QuotationsManagementTab({
                             className="bg-emerald-600/15 text-emerald-500 text-[10px] border-emerald-500/30 gap-1"
                           >
                             <Receipt className="h-2.5 w-2.5" />
-                            Disetujui &amp; Diterbitkan Struk
+                            Selesai / Sudah Diterbitkan Nota
                             {quote.invoice_number ? ` (${quote.invoice_number})` : ""}
                           </Badge>
                         )}
@@ -787,47 +838,68 @@ export function QuotationsManagementTab({
                           </Button>
                         )}
 
-                        {/* Conversion Action: Approved -> Cetak Struk | Invoiced -> Lihat Struk | Others -> Disabled */}
+                        {/* Conversion Action: Approved -> Buat Struk / Invoice | Converted -> Lihat Nota */}
                         {isInvoiced ? (
                           <Button
                             variant="outline"
                             size="sm"
                             asChild
                             className="h-8 text-xs gap-1 px-2.5 shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 font-semibold"
-                            title="Lihat Struk Nota yang telah diterbitkan (Anti-Double Invoice)"
+                            title="Lihat Nota yang telah diterbitkan (Anti-Double Billing)"
                           >
                             <Link
-                              to={`/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(
+                              to={`/dashboard/finance/documents?tab=${
+                                /^ZS\/INV/i.test(quote.invoice_number || "")
+                                  ? "invoice"
+                                  : "struk"
+                              }&invoiceId=${encodeURIComponent(
                                 quote.invoice_id || quote.invoice_number || ""
                               )}`}
                             >
                               <Receipt className="h-3.5 w-3.5" />
                               <span>
-                                Lihat Struk {quote.invoice_number ? `#${quote.invoice_number}` : ""}
+                                Lihat Nota {quote.invoice_number ? `#${quote.invoice_number}` : ""}
                               </span>
                               <ExternalLink className="h-3 w-3" />
                             </Link>
                           </Button>
                         ) : isApprovedReady ? (
-                          <Button
-                            size="sm"
-                            asChild
-                            className="h-8 text-xs gap-1 px-2.5 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm font-semibold"
-                            title="Konversi penawaran ini menjadi Struk Nota (ZS/INV)"
-                          >
-                            <Link
-                              to={`/dashboard/finance/pos?tab=pos&quotationId=${encodeURIComponent(
-                                quote.id
-                              )}`}
+                          <>
+                            <Button
+                              size="sm"
+                              asChild
+                              className="h-8 text-xs gap-1 px-2.5 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm font-semibold"
+                              title="Tarik ke Pembuatan Struk (A6)"
                             >
-                              <Receipt className="h-3.5 w-3.5" />
-                              <span>Cetak Struk / Buat Nota</span>
-                            </Link>
-                          </Button>
+                              <Link
+                                to={`/dashboard/finance/pos?tab=struk&quotationId=${encodeURIComponent(
+                                  quote.id
+                                )}`}
+                              >
+                                <Receipt className="h-3.5 w-3.5" />
+                                <span>Buat Struk (A6)</span>
+                              </Link>
+                            </Button>
+                            <Button
+                              size="sm"
+                              asChild
+                              className="h-8 text-xs gap-1 px-2.5 shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm font-semibold"
+                              title="Tarik ke Pembuatan Invoice Resmi (A4)"
+                            >
+                              <Link
+                                to={`/dashboard/finance/pos?tab=invoice&quotationId=${encodeURIComponent(
+                                  quote.id
+                                )}`}
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                <span>Buat Invoice (A4)</span>
+                              </Link>
+                            </Button>
+                          </>
                         ) : (
                           <span
                             className="inline-flex shrink-0"
-                            title="Hanya penawaran berstatus Disetujui yang dapat diterbitkan struknya"
+                            title="Hanya penawaran berstatus Disetujui yang dapat diterbitkan Struk / Invoice"
                           >
                             <Button
                               variant="outline"
@@ -836,7 +908,7 @@ export function QuotationsManagementTab({
                               className="h-8 text-xs gap-1 px-2.5 opacity-50 pointer-events-none"
                             >
                               <Receipt className="h-3.5 w-3.5" />
-                              <span>Cetak Struk</span>
+                              <span>Buat Nota</span>
                             </Button>
                           </span>
                         )}

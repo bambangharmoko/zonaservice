@@ -70,6 +70,7 @@ export type DeliveryOrderSourceType = "struk" | "invoice" | "quotation";
 export interface FinanceDeliveryOrder {
   id: string;
   delivery_number: string;
+  delivery_category?: InvoiceTransactionType | null;
   source_type?: DeliveryOrderSourceType;
   invoice_id?: string | null;
   invoice_number?: string | null;
@@ -91,11 +92,14 @@ export interface FinanceDeliveryOrder {
   updated_at: string;
 }
 
+export type InvoiceDocumentCategory = "struk" | "invoice";
 export type InvoiceDocumentFormat = "struk_a6" | "invoice_a4";
+export type DocumentCategoryCode = "SVC" | "BRG";
 
 export interface FinanceInvoice {
   id: string;
   invoice_number: string;
+  document_category?: InvoiceDocumentCategory | null;
   document_format?: InvoiceDocumentFormat | null;
   invoice_type?: "jasa" | "penjualan" | null;
   quotation_id?: string | null;
@@ -197,6 +201,7 @@ export interface FinanceQuotation {
   tax_operation?: "add" | "deduct" | null;
   grand_total: number;
   status: "draft" | "sent" | "approved" | "rejected" | "expired" | "invoiced";
+  is_converted?: boolean;
   is_invoiced?: boolean;
   invoice_id?: string | null;
   invoice_number?: string | null;
@@ -270,6 +275,7 @@ export type InvoiceTransactionTypeFilter = "all" | InvoiceTransactionType;
 export interface InvoiceQueryFilters {
   search_customer_name?: string;
   search_query?: string;
+  document_category?: "all" | InvoiceDocumentCategory;
   payment_method?: InvoicePaymentFilter;
   transaction_type?: InvoiceTransactionTypeFilter;
   status?: "all" | "paid" | "void";
@@ -299,9 +305,60 @@ export function getInvoiceQuotationNumber(
   return match?.[1] || null;
 }
 
+export function getDocumentCategoryCode(
+  docNumber?: string | null,
+  fallbackType?: "jasa" | "penjualan" | "service" | "goods" | null
+): DocumentCategoryCode {
+  const code = String(docNumber || "").trim().toUpperCase();
+  if (/^ZS\/(?:STR|INV|SJ|OFF)-SVC(?:\/|$)/.test(code)) return "SVC";
+  if (/^ZS\/(?:STR|INV|SJ|OFF)-BRG(?:\/|$)/.test(code)) return "BRG";
+  if (fallbackType === "jasa" || fallbackType === "service") return "SVC";
+  return "BRG";
+}
+
+export function getDeliveryOrderTransactionType(
+  sj: Pick<
+    FinanceDeliveryOrder,
+    | "delivery_category"
+    | "delivery_number"
+    | "source_number"
+    | "invoice_number"
+    | "quotation_number"
+    | "items"
+  >
+): InvoiceTransactionType {
+  const explicit = String(sj.delivery_category || "").toLowerCase().trim();
+  if (explicit === "jasa") return "jasa";
+  if (explicit === "penjualan") return "penjualan";
+
+  for (const num of [
+    sj.delivery_number,
+    sj.source_number,
+    sj.invoice_number,
+    sj.quotation_number,
+  ]) {
+    const code = String(num || "").toUpperCase();
+    if (/^ZS\/(?:STR|INV|SJ|OFF)-SVC(?:\/|$)/.test(code)) return "jasa";
+    if (/^ZS\/(?:STR|INV|SJ|OFF)-BRG(?:\/|$)/.test(code)) return "penjualan";
+  }
+
+  if (
+    (sj.items || []).some(
+      (it) =>
+        String(it.sku || "").toUpperCase() === "SVC" ||
+        /^Jasa\s+(Servis|Perbaikan)/i.test(it.description || "")
+    )
+  ) {
+    return "jasa";
+  }
+
+  return "penjualan";
+}
+
 export function getInvoiceTransactionType(
   inv: Pick<
     FinanceInvoice,
+    | "invoice_number"
     | "invoice_type"
     | "quotation_number"
     | "ticket_id"
@@ -311,6 +368,10 @@ export function getInvoiceTransactionType(
     | "items"
   >
 ): InvoiceTransactionType {
+  const num = String(inv.invoice_number || "").toUpperCase();
+  if (/^ZS\/(?:STR|INV)-SVC(?:\/|$)/.test(num)) return "jasa";
+  if (/^ZS\/(?:STR|INV)-BRG(?:\/|$)/.test(num)) return "penjualan";
+
   const explicit = String(inv.invoice_type || "").toLowerCase().trim();
   if (explicit === "jasa" || explicit === "service") return "jasa";
   if (explicit === "penjualan" || explicit === "retail") return "penjualan";
@@ -335,27 +396,80 @@ export function getInvoiceTransactionType(
   return "penjualan";
 }
 
-export function resolveInvoiceDocumentFormat(
+export function resolveInvoiceDocumentCategory(
   inv: Pick<
     FinanceInvoice,
+    | "document_category"
     | "document_format"
+    | "invoice_number"
     | "customer_company"
     | "customer_address"
     | "quotation_number"
     | "is_tax_active"
   >
-): InvoiceDocumentFormat {
-  if (inv.document_format === "invoice_a4") return "invoice_a4";
-  if (inv.document_format === "struk_a6") return "struk_a6";
+): InvoiceDocumentCategory {
+  if (inv.document_category === "struk") return "struk";
+  if (inv.document_category === "invoice") return "invoice";
+
+  const num = String(inv.invoice_number || "").toUpperCase();
+  if (/^ZS\/STR(?:-|\/)/.test(num)) return "struk";
+  if (/^ZS\/INV-(?:SVC|BRG)(?:\/|$)/.test(num)) return "invoice";
+
+  if (inv.document_format === "invoice_a4") return "invoice";
+  if (inv.document_format === "struk_a6") return "struk";
+
   if (
     inv.customer_company?.trim() ||
     inv.customer_address?.trim() ||
     inv.quotation_number?.trim() ||
     inv.is_tax_active
   ) {
-    return "invoice_a4";
+    return "invoice";
   }
-  return "struk_a6";
+  return "struk";
+}
+
+export function resolveInvoiceDocumentFormat(
+  inv: Pick<
+    FinanceInvoice,
+    | "document_category"
+    | "document_format"
+    | "invoice_number"
+    | "customer_company"
+    | "customer_address"
+    | "quotation_number"
+    | "is_tax_active"
+  >
+): InvoiceDocumentFormat {
+  return resolveInvoiceDocumentCategory(inv) === "invoice"
+    ? "invoice_a4"
+    : "struk_a6";
+}
+
+export function buildDocumentPrefix(
+  docType: "STR" | "INV" | "SJ" | "OFF",
+  categoryCode: DocumentCategoryCode,
+  date = new Date()
+): string {
+  return `ZS/${docType}-${categoryCode}/${formatDateDDMMYYYY(date)}/`;
+}
+
+export function previewNextInvoiceNumber(
+  documentCategory: InvoiceDocumentCategory,
+  transactionType: InvoiceTransactionType,
+  existingInvoices: FinanceInvoice[] = [],
+  date = new Date()
+): string {
+  const docType = documentCategory === "invoice" ? "INV" : "STR";
+  const catCode: DocumentCategoryCode =
+    transactionType === "jasa" ? "SVC" : "BRG";
+  const prefix = buildDocumentPrefix(docType, catCode, date);
+  const local = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
+  const codes = [
+    ...existingInvoices.map((i) => i.invoice_number),
+    ...local.map((i) => i.invoice_number),
+  ];
+  return `${prefix}${getNextSequenceForPrefix(codes, prefix)}`;
 }
 
 export function normalizePaymentMethodFilter(
@@ -374,6 +488,7 @@ export function filterInvoicesByParams(
 ): FinanceInvoice[] {
   const custQ = (params.search_customer_name || "").trim().toLowerCase();
   const globalQ = (params.search_query || "").trim().toLowerCase();
+  const docCatFilter = params.document_category || "all";
   const paymentFilter = params.payment_method || "all";
   const txFilter = params.transaction_type || "all";
   const statusFilter = params.status || "all";
@@ -384,7 +499,10 @@ export function filterInvoicesByParams(
     const ticketRef = getInvoiceTicketNumber(inv);
     const quoteRef = getInvoiceQuotationNumber(inv);
     const txType = getInvoiceTransactionType(inv);
+    const docCat = resolveInvoiceDocumentCategory(inv);
     const normPayment = normalizePaymentMethodFilter(inv.payment_method);
+
+    const matchDocCat = docCatFilter === "all" || docCat === docCatFilter;
 
     const matchCustomer =
       !custQ ||
@@ -417,6 +535,7 @@ export function filterInvoicesByParams(
     const matchEnd = !endDate || (dateStr && dateStr <= endDate);
 
     return (
+      matchDocCat &&
       matchCustomer &&
       matchGlobal &&
       matchPayment &&
@@ -933,6 +1052,19 @@ export const financeService = {
             getInvoiceQuotationNumber(inv);
           const resolvedItems =
             itemsMap[inv.id] || inv.items || cached?.items || [];
+          const resolvedDocCat = resolveInvoiceDocumentCategory({
+            ...inv,
+            document_category:
+              inv.document_category || cached?.document_category || null,
+            document_format:
+              inv.document_format || cached?.document_format || null,
+            customer_company:
+              inv.customer_company || cached?.customer_company || null,
+            customer_address:
+              inv.customer_address || cached?.customer_address || null,
+            quotation_number: resolvedQuotationNo,
+            is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
+          });
           const resolvedInvoiceType = getInvoiceTransactionType({
             ...inv,
             invoice_type: inv.invoice_type || cached?.invoice_type || null,
@@ -944,14 +1076,9 @@ export const financeService = {
           });
           return {
             ...inv,
-            document_format: resolveInvoiceDocumentFormat({
-              ...inv,
-              document_format: inv.document_format || cached?.document_format || null,
-              customer_company: inv.customer_company || cached?.customer_company || null,
-              customer_address: inv.customer_address || cached?.customer_address || null,
-              quotation_number: resolvedQuotationNo,
-              is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
-            }),
+            document_category: resolvedDocCat,
+            document_format:
+              resolvedDocCat === "invoice" ? "invoice_a4" : "struk_a6",
             invoice_type: resolvedInvoiceType,
             quotation_id: inv.quotation_id || cached?.quotation_id || null,
             quotation_number: resolvedQuotationNo,
@@ -999,9 +1126,18 @@ export const financeService = {
     return filterInvoicesByParams(all, params);
   },
 
-  async generateInvoiceNumber(): Promise<string> {
-    const ddmmyyyy = formatDateDDMMYYYY(new Date());
-    const prefix = `ZS/INV/${ddmmyyyy}/`;
+  async generateInvoiceNumber(options?: {
+    documentCategory?: InvoiceDocumentCategory;
+    transactionType?: InvoiceTransactionType;
+    date?: Date;
+  }): Promise<string> {
+    const docCategory: InvoiceDocumentCategory =
+      options?.documentCategory === "invoice" ? "invoice" : "struk";
+    const txType: InvoiceTransactionType =
+      options?.transactionType === "jasa" ? "jasa" : "penjualan";
+    const docType = docCategory === "invoice" ? "INV" : "STR";
+    const catCode: DocumentCategoryCode = txType === "jasa" ? "SVC" : "BRG";
+    const prefix = buildDocumentPrefix(docType, catCode, options?.date || new Date());
     const codes: Array<string | null | undefined> = [];
 
     try {
@@ -1028,6 +1164,7 @@ export const financeService = {
     customer_company?: string | null;
     customer_phone?: string;
     customer_address?: string | null;
+    document_category?: InvoiceDocumentCategory | null;
     document_format?: InvoiceDocumentFormat | null;
     invoice_type?: InvoiceTransactionType | null;
     quotation_id?: string | null;
@@ -1066,11 +1203,13 @@ export const financeService = {
       const existingQuote = await this.getQuotationById(payload.quotation_id);
       if (
         existingQuote &&
-        (existingQuote.is_invoiced || existingQuote.status === "invoiced") &&
+        (existingQuote.is_converted ||
+          existingQuote.is_invoiced ||
+          existingQuote.status === "invoiced") &&
         existingQuote.invoice_id
       ) {
         throw new Error(
-          `Penawaran ${existingQuote.quotation_number} sudah diterbitkan struk sebelumnya (${
+          `Penawaran ${existingQuote.quotation_number} sudah diterbitkan nota sebelumnya (${
             existingQuote.invoice_number || existingQuote.invoice_id
           }).`
         );
@@ -1111,10 +1250,6 @@ export const financeService = {
 
     const amount_paid = payload.payment_method === "Tunai" ? payload.amount_paid : grand_total;
     const change_amount = Math.max(0, amount_paid - grand_total);
-
-    // 2. Generate unique invoice number: ZS/INV/DDMMYYYY/XXXX
-    const now = new Date();
-    const invoice_number = await this.generateInvoiceNumber();
 
     let resolvedCreatorId = payload.created_by || null;
     if (!resolvedCreatorId) {
@@ -1157,22 +1292,30 @@ export const financeService = {
       return "penjualan";
     })();
 
-    const invoiceId = `inv-${Date.now()}`;
-    const resolvedDocFormat: InvoiceDocumentFormat =
+    const resolvedCategory: InvoiceDocumentCategory =
+      payload.document_category === "invoice" ||
       payload.document_format === "invoice_a4"
-        ? "invoice_a4"
-        : payload.document_format === "struk_a6"
-        ? "struk_a6"
-        : payload.customer_company?.trim() ||
-          payload.customer_address?.trim() ||
-          payload.quotation_number ||
-          is_tax_active
-        ? "invoice_a4"
-        : "struk_a6";
+        ? "invoice"
+        : "struk";
+    const resolvedDocFormat: InvoiceDocumentFormat =
+      resolvedCategory === "invoice" ? "invoice_a4" : "struk_a6";
+
+    // 2. Generate unique exclusive document number:
+    //    Struk (A6): ZS/STR-SVC/DDMMYYYY/XXXX | ZS/STR-BRG/DDMMYYYY/XXXX
+    //    Invoice (A4): ZS/INV-SVC/DDMMYYYY/XXXX | ZS/INV-BRG/DDMMYYYY/XXXX
+    const now = new Date();
+    const invoice_number = await this.generateInvoiceNumber({
+      documentCategory: resolvedCategory,
+      transactionType: resolvedInvoiceType,
+      date: now,
+    });
+
+    const invoiceId = `inv-${Date.now()}`;
 
     const invoiceRecord: FinanceInvoice = {
       id: invoiceId,
       invoice_number,
+      document_category: resolvedCategory,
       document_format: resolvedDocFormat,
       invoice_type: resolvedInvoiceType,
       quotation_id: payload.quotation_id || null,
@@ -1231,6 +1374,7 @@ export const financeService = {
     try {
       const insertInvoicePayload: Record<string, any> = {
         invoice_number,
+        document_category: invoiceRecord.document_category,
         document_format: invoiceRecord.document_format,
         invoice_type: invoiceRecord.invoice_type,
         quotation_id: invoiceRecord.quotation_id,
@@ -1267,6 +1411,19 @@ export const financeService = {
         .insert([insertInvoicePayload])
         .select()
         .single();
+
+      // Retry without document_category if migration 20261209210000 isn't applied yet
+      if (invErr && /document_category/i.test(invErr.message || "")) {
+        const withoutCategory = { ...insertInvoicePayload };
+        delete withoutCategory.document_category;
+        const retryCat = await supabase
+          .from("finance_invoices" as any)
+          .insert([withoutCategory])
+          .select()
+          .single();
+        dbInv = retryCat.data;
+        invErr = retryCat.error;
+      }
 
       // Fallback if extended columns haven't been migrated in DB yet
       if (invErr) {
@@ -1442,7 +1599,7 @@ export const financeService = {
       }
     }
 
-    // 6. If converted from an Approved Quotation, link invoice <-> quotation and mark 'invoiced'
+    // 6. If converted from an Approved Quotation, link invoice <-> quotation and mark 'invoiced' + is_converted = true
     if (payload.quotation_id) {
       const invoicedAt = now.toISOString();
       try {
@@ -1450,6 +1607,7 @@ export const financeService = {
           .from("finance_quotations" as any)
           .update({
             status: "invoiced",
+            is_converted: true,
             is_invoiced: true,
             invoice_id: invoiceRecord.id,
             invoice_number: invoiceRecord.invoice_number,
@@ -1458,14 +1616,27 @@ export const financeService = {
           })
           .eq("id", payload.quotation_id);
 
-        if (qErr && /is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(qErr.message || "")) {
-          await supabase
+        if (qErr && /is_converted|is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(qErr.message || "")) {
+          const { error: qErrFallback } = await supabase
             .from("finance_quotations" as any)
             .update({
               status: "invoiced",
+              is_invoiced: true,
+              invoice_id: invoiceRecord.id,
+              invoice_number: invoiceRecord.invoice_number,
+              invoiced_at: invoicedAt,
               updated_at: invoicedAt,
             })
             .eq("id", payload.quotation_id);
+          if (qErrFallback) {
+            await supabase
+              .from("finance_quotations" as any)
+              .update({
+                status: "invoiced",
+                updated_at: invoicedAt,
+              })
+              .eq("id", payload.quotation_id);
+          }
         }
       } catch (err) {
         console.warn("Failed to mark quotation as invoiced in Supabase:", err);
@@ -1479,6 +1650,7 @@ export const financeService = {
             ? {
                 ...q,
                 status: "invoiced",
+                is_converted: true,
                 is_invoiced: true,
                 invoice_id: invoiceRecord.id,
                 invoice_number: invoiceRecord.invoice_number,
@@ -1603,6 +1775,7 @@ export const financeService = {
             .from("finance_quotations" as any)
             .update({
               status: "approved",
+              is_converted: false,
               is_invoiced: false,
               invoice_id: null,
               invoice_number: null,
@@ -1611,7 +1784,7 @@ export const financeService = {
             })
             .eq(matchField, matchVal);
 
-          if (revErr && /is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(revErr.message || "")) {
+          if (revErr && /is_converted|is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(revErr.message || "")) {
             await supabase
               .from("finance_quotations" as any)
               .update({ status: "approved", updated_at: now })
@@ -1631,6 +1804,7 @@ export const financeService = {
             ? {
                 ...q,
                 status: "approved",
+                is_converted: false,
                 is_invoiced: false,
                 invoice_id: null,
                 invoice_number: null,
@@ -2366,21 +2540,24 @@ export const financeService = {
           const cached = localById.get(q.id);
           const linkedInv = activeInvByQuoteId.get(q.id);
           const actor = q.created_by ? actorMap[q.created_by] : undefined;
-          const isInvoiced = Boolean(
-            q.is_invoiced ||
+          const isConverted = Boolean(
+            q.is_converted ||
+              q.is_invoiced ||
               q.status === "invoiced" ||
+              cached?.is_converted ||
               cached?.is_invoiced ||
               cached?.status === "invoiced" ||
               linkedInv
           );
-          const resolvedStatus: FinanceQuotation["status"] = isInvoiced
+          const resolvedStatus: FinanceQuotation["status"] = isConverted
             ? "invoiced"
             : q.status;
 
           return {
             ...q,
             status: resolvedStatus,
-            is_invoiced: isInvoiced,
+            is_converted: isConverted,
+            is_invoiced: isConverted,
             invoice_id: q.invoice_id || cached?.invoice_id || linkedInv?.id || null,
             invoice_number:
               q.invoice_number ||
@@ -3282,9 +3459,16 @@ export const financeService = {
   },
 
   // ─── Surat Jalan / Delivery Orders (A4) ───
-  async generateDeliveryOrderNumber(): Promise<string> {
-    const ddmmyyyy = formatDateDDMMYYYY(new Date());
-    const prefix = `ZS/SJ/${ddmmyyyy}/`;
+  async generateDeliveryOrderNumber(options?: {
+    transactionType?: InvoiceTransactionType | null;
+    sourceNumber?: string | null;
+    date?: Date;
+  }): Promise<string> {
+    const catCode = getDocumentCategoryCode(
+      options?.sourceNumber,
+      options?.transactionType || "penjualan"
+    );
+    const prefix = buildDocumentPrefix("SJ", catCode, options?.date || new Date());
     const codes: Array<string | null | undefined> = [];
 
     try {
@@ -3316,10 +3500,14 @@ export const financeService = {
       );
 
       if (rows && Array.isArray(rows) && rows.length > 0) {
-        const mapped = (rows as unknown as FinanceDeliveryOrder[]).map((r) => ({
-          ...r,
-          items: Array.isArray(r.items) ? r.items : [],
-        }));
+        const mapped = (rows as unknown as FinanceDeliveryOrder[]).map((r) => {
+          const items = Array.isArray(r.items) ? r.items : [];
+          return {
+            ...r,
+            items,
+            delivery_category: getDeliveryOrderTransactionType({ ...r, items }),
+          };
+        });
         setLocal(STORAGE_KEYS.DELIVERY_ORDERS, mapped);
         return mapped;
       }
@@ -3430,6 +3618,7 @@ export const financeService = {
 
   async saveDeliveryOrder(payload: {
     id?: string;
+    delivery_category?: InvoiceTransactionType | null;
     source_type?: DeliveryOrderSourceType;
     invoice_id?: string | null;
     invoice_number?: string | null;
@@ -3466,12 +3655,31 @@ export const financeService = {
           sourceNumber: resolvedSourceNum,
         });
 
+    const resolvedDeliveryCategory: InvoiceTransactionType =
+      payload.delivery_category === "jasa"
+        ? "jasa"
+        : payload.delivery_category === "penjualan"
+        ? "penjualan"
+        : getDeliveryOrderTransactionType({
+            delivery_category: existing?.delivery_category || null,
+            delivery_number: existing?.delivery_number || "",
+            source_number: resolvedSourceNum,
+            invoice_number: payload.invoice_number,
+            quotation_number: payload.quotation_number,
+            items: payload.items || [],
+          });
+
     const delivery_number =
-      existing?.delivery_number || (await this.generateDeliveryOrderNumber());
+      existing?.delivery_number ||
+      (await this.generateDeliveryOrderNumber({
+        transactionType: resolvedDeliveryCategory,
+        sourceNumber: resolvedSourceNum,
+      }));
 
     const record: FinanceDeliveryOrder = {
       id: existing?.id || `sj-${Date.now()}`,
       delivery_number,
+      delivery_category: resolvedDeliveryCategory,
       source_type: resolvedSourceType,
       invoice_id: payload.invoice_id ?? existing?.invoice_id ?? null,
       invoice_number: payload.invoice_number ?? existing?.invoice_number ?? null,
@@ -3496,6 +3704,7 @@ export const financeService = {
     try {
       const dbPayload: Record<string, any> = {
         delivery_number: record.delivery_number,
+        delivery_category: record.delivery_category,
         source_type: record.source_type,
         invoice_id:
           record.invoice_id && !record.invoice_id.startsWith("inv-")
@@ -3523,21 +3732,44 @@ export const financeService = {
       };
 
       if (existing && !existing.id.startsWith("sj-")) {
-        const { data: updated, error } = await supabase
+        let { data: updated, error } = await supabase
           .from("finance_delivery_orders" as any)
           .update(dbPayload)
           .eq("id", existing.id)
           .select()
           .single();
+        if (error && /delivery_category/i.test(error.message || "")) {
+          const fallbackPayload = { ...dbPayload };
+          delete fallbackPayload.delivery_category;
+          const retry = await supabase
+            .from("finance_delivery_orders" as any)
+            .update(fallbackPayload)
+            .eq("id", existing.id)
+            .select()
+            .single();
+          updated = retry.data;
+          error = retry.error;
+        }
         if (!error && updated) {
           record.id = (updated as any).id;
         }
       } else {
-        const { data: inserted, error } = await supabase
+        let { data: inserted, error } = await supabase
           .from("finance_delivery_orders" as any)
           .insert([dbPayload])
           .select()
           .single();
+        if (error && /delivery_category/i.test(error.message || "")) {
+          const fallbackPayload = { ...dbPayload };
+          delete fallbackPayload.delivery_category;
+          const retry = await supabase
+            .from("finance_delivery_orders" as any)
+            .insert([fallbackPayload])
+            .select()
+            .single();
+          inserted = retry.data;
+          error = retry.error;
+        }
         if (!error && inserted) {
           record.id = (inserted as any).id;
         }

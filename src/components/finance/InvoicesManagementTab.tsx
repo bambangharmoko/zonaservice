@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   financeService,
   FinanceInvoice,
+  InvoiceDocumentCategory,
   InvoiceDocumentFormat,
   InvoicePaymentFilter,
   InvoiceTransactionTypeFilter,
@@ -10,6 +11,7 @@ import {
   getInvoiceTicketNumber,
   getInvoiceQuotationNumber,
   getInvoiceTransactionType,
+  resolveInvoiceDocumentCategory,
   resolveInvoiceDocumentFormat,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
@@ -80,6 +82,7 @@ interface InvoicesManagementTabProps {
   onRefresh: () => Promise<void> | void;
   searchQuery?: string;
   statusFilter?: string; // "all" | "paid" | "void" | ...
+  documentCategoryFilter?: "all" | InvoiceDocumentCategory;
   documentFormatFilter?: "all" | InvoiceDocumentFormat;
   startDate?: string;
   endDate?: string;
@@ -138,6 +141,7 @@ export function InvoicesManagementTab({
   onRefresh,
   searchQuery = "",
   statusFilter = "all",
+  documentCategoryFilter,
   documentFormatFilter = "all",
   startDate = "",
   endDate = "",
@@ -227,8 +231,17 @@ export function InvoicesManagementTab({
   const effectiveStartDate = localStartDate || startDate;
   const effectiveEndDate = localEndDate || endDate;
 
+  const targetCategory: "all" | InvoiceDocumentCategory =
+    documentCategoryFilter ||
+    (documentFormatFilter === "invoice_a4"
+      ? "invoice"
+      : documentFormatFilter === "struk_a6"
+        ? "struk"
+        : "all");
+
   const filteredInvoices = useMemo(() => {
-    const base = filterInvoicesByParams(invoices, {
+    return filterInvoicesByParams(invoices, {
+      document_category: targetCategory,
       search_customer_name: searchCustomerName,
       search_query: searchQuery,
       payment_method: paymentMethodFilter,
@@ -237,13 +250,9 @@ export function InvoicesManagementTab({
       start_date: effectiveStartDate,
       end_date: effectiveEndDate,
     });
-    if (documentFormatFilter === "all") return base;
-    return base.filter(
-      (inv) => resolveInvoiceDocumentFormat(inv) === documentFormatFilter
-    );
   }, [
     invoices,
-    documentFormatFilter,
+    targetCategory,
     searchCustomerName,
     searchQuery,
     paymentMethodFilter,
@@ -509,7 +518,7 @@ export function InvoicesManagementTab({
                 }`}
               >
                 <Wrench className="h-3 w-3" />
-                Hanya Struk Jasa
+                Jasa / Servis (-SVC)
               </Button>
               <Button
                 type="button"
@@ -523,7 +532,7 @@ export function InvoicesManagementTab({
                 }`}
               >
                 <Package className="h-3 w-3" />
-                Hanya Struk Penjualan
+                Penjualan Barang (-BRG)
               </Button>
             </div>
           </div>
@@ -566,9 +575,9 @@ export function InvoicesManagementTab({
               }
               className="h-9 px-3 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              <option value="all">Semua Jenis</option>
-              <option value="jasa">Hanya Struk Jasa</option>
-              <option value="penjualan">Hanya Struk Penjualan</option>
+              <option value="all">Semua Kategori (-SVC &amp; -BRG)</option>
+              <option value="jasa">Jasa / Servis (-SVC)</option>
+              <option value="penjualan">Penjualan Barang (-BRG)</option>
             </select>
 
             {/* Status Filter */}
@@ -680,8 +689,14 @@ export function InvoicesManagementTab({
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
                 <tr>
-                  <th className="py-3 px-4">No. Invoice</th>
-                  <th className="py-3 px-4">Jenis Struk</th>
+                  <th className="py-3 px-4">
+                    {targetCategory === "invoice"
+                      ? "No. Invoice"
+                      : targetCategory === "struk"
+                        ? "No. Struk"
+                        : "No. Dokumen"}
+                  </th>
+                  <th className="py-3 px-4">Kategori (-SVC / -BRG)</th>
                   <th className="py-3 px-4">Nama Pelanggan / Instansi</th>
                   <th className="py-3 px-4">Metode Pembayaran</th>
                   <th className="py-3 px-4 text-right">Total Nominal (Rp)</th>
@@ -704,6 +719,7 @@ export function InvoicesManagementTab({
                   </tr>
                 ) : (
                   filteredInvoices.map((inv) => {
+                    const rowCat = resolveInvoiceDocumentCategory(inv);
                     const txType = getInvoiceTransactionType(inv);
                     const ticketNumber = getInvoiceTicketNumber(inv);
                     const quoteRef = getInvoiceQuotationNumber(inv);
@@ -738,7 +754,7 @@ export function InvoicesManagementTab({
                                 className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold gap-1"
                               >
                                 <Wrench className="h-3 w-3 shrink-0" />
-                                <span>Jasa</span>
+                                <span>Jasa / Servis</span>
                               </Badge>
                               {ticketNumber && (
                                 <Link
@@ -757,7 +773,7 @@ export function InvoicesManagementTab({
                               className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold gap-1"
                             >
                               <Package className="h-3 w-3 shrink-0" />
-                              <span>Penjualan</span>
+                              <span>Penjualan Barang</span>
                             </Badge>
                           )}
                           {quoteRef && (
@@ -829,27 +845,29 @@ export function InvoicesManagementTab({
                       </td>
                       <td className="py-3 px-4 text-right align-top">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openPrintPreview(inv, "struk_a6")}
-                            className="h-7 px-2 text-xs gap-1"
-                            title="Cetak Struk Nota Biasa (A6)"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                            <span>Struk (A6)</span>
-                          </Button>
-
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openPrintPreview(inv, "invoice_a4")}
-                            className="h-7 px-2 text-xs gap-1 border-primary/40 text-primary hover:bg-primary/10"
-                            title="Cetak Invoice Resmi (A4)"
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                            <span>Invoice (A4)</span>
-                          </Button>
+                          {rowCat === "struk" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openPrintPreview(inv, "struk_a6")}
+                              className="h-7 px-2 text-xs gap-1 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                              title="Cetak Struk Nota Biasa (A6)"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              <span>Cetak Struk (A6)</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openPrintPreview(inv, "invoice_a4")}
+                              className="h-7 px-2 text-xs gap-1 border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/10"
+                              title="Cetak Invoice Resmi (A4)"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              <span>Cetak Invoice (A4)</span>
+                            </Button>
+                          )}
 
                           <Button
                             size="sm"

@@ -5,6 +5,7 @@ import {
   FinanceDeliveryOrder,
   FinanceInvoice,
   FinanceSettings,
+  resolveInvoiceDocumentCategory,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
@@ -104,8 +105,23 @@ export function ReceiptPreviewDialog({
       }
     : null;
 
+  const docCategory = effectiveInvoice
+    ? resolveInvoiceDocumentCategory(effectiveInvoice)
+    : initialDocMode === "invoice_a4"
+      ? "invoice"
+      : "struk";
+
   useEffect(() => {
-    setDocMode(initialDocMode);
+    if (!invoice) {
+      setDocMode(initialDocMode);
+      return;
+    }
+    const cat = resolveInvoiceDocumentCategory(invoice);
+    if (initialDocMode === "surat_jalan_a4") {
+      setDocMode("surat_jalan_a4");
+    } else {
+      setDocMode(cat === "invoice" ? "invoice_a4" : "struk_a6");
+    }
   }, [initialDocMode, invoice?.id]);
 
   useEffect(() => {
@@ -330,32 +346,35 @@ export function ReceiptPreviewDialog({
               </div>
             </div>
 
-            {/* Mode Switcher: Struk A6 | Invoice A4 | Surat Jalan A4 */}
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-muted rounded-lg border border-border">
-              <button
-                type="button"
-                onClick={() => setDocMode("struk_a6")}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
-                  docMode === "struk_a6"
-                    ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Printer className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Struk (A6)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDocMode("invoice_a4")}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
-                  docMode === "invoice_a4"
-                    ? "bg-primary text-primary-foreground shadow-sm font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Invoice (A4)</span>
-              </button>
+            {/* Exclusive Mode Switcher: Struk (A6) or Invoice (A4) + optional Surat Jalan (A4) */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted rounded-lg border border-border">
+              {docCategory === "struk" ? (
+                <button
+                  type="button"
+                  onClick={() => setDocMode("struk_a6")}
+                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
+                    docMode === "struk_a6"
+                      ? "bg-emerald-600 text-white shadow-sm font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Printer className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Struk (A6)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDocMode("invoice_a4")}
+                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
+                    docMode === "invoice_a4"
+                      ? "bg-primary text-primary-foreground shadow-sm font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Invoice Resmi (A4)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDocMode("surat_jalan_a4")}
@@ -587,9 +606,13 @@ export function ReceiptPreviewDialog({
                   asChild
                   className="flex-1 h-8 text-xs gap-1.5"
                 >
-                  <Link to="/dashboard/finance/documents?tab=invoices">
+                  <Link
+                    to={`/dashboard/finance/documents?tab=${
+                      docCategory === "invoice" ? "invoice" : "struk"
+                    }`}
+                  >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Lihat di Kelola Penawaran &amp; Struk</span>
+                    <span>Lihat di Kelola Dokumen</span>
                   </Link>
                 </Button>
               )}

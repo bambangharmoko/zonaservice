@@ -4,6 +4,7 @@ import {
   FinanceInvoice,
   FinanceQuotation,
   isQuotationExpired,
+  resolveInvoiceDocumentCategory,
 } from "@/services/financeService";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -76,6 +77,8 @@ export function FinanceUnifiedSearch({
     const list: UnifiedDocRow[] = [];
 
     invoices.forEach((inv) => {
+      const catTab =
+        resolveInvoiceDocumentCategory(inv) === "invoice" ? "invoice" : "struk";
       list.push({
         uid: `inv-${inv.id}`,
         id: inv.id,
@@ -88,7 +91,7 @@ export function FinanceUnifiedSearch({
         grandTotal: inv.grand_total || 0,
         statusLabel: inv.status === "paid" ? "Lunas" : "Dibatalkan (Void)",
         statusTone: inv.status === "paid" ? "success" : "danger",
-        targetUrl: `/dashboard/finance/documents?tab=invoices&invoiceId=${encodeURIComponent(inv.id)}`,
+        targetUrl: `/dashboard/finance/documents?tab=${catTab}&invoiceId=${encodeURIComponent(inv.id)}`,
       });
     });
 

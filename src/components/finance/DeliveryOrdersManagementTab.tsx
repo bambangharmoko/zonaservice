@@ -4,6 +4,7 @@ import {
   FinanceDeliveryOrder,
   FinanceInvoice,
   FinanceSettings,
+  getDeliveryOrderTransactionType,
 } from "@/services/financeService";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export function DeliveryOrdersManagementTab({
   endDate = "",
   onRefresh,
 }: DeliveryOrdersManagementTabProps) {
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "jasa" | "penjualan">("all");
   const [previewTarget, setPreviewTarget] =
     useState<FinanceDeliveryOrder | null>(null);
   const [editTarget, setEditTarget] = useState<FinanceDeliveryOrder | null>(
@@ -61,6 +63,9 @@ export function DeliveryOrdersManagementTab({
   const filteredDeliveryOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return deliveryOrders.filter((sj) => {
+      const sjCat = getDeliveryOrderTransactionType(sj);
+      if (categoryFilter !== "all" && sjCat !== categoryFilter) return false;
+
       const dateStr = (sj.delivery_date || sj.created_at || "").slice(0, 10);
       if (startDate && dateStr < startDate) return false;
       if (endDate && dateStr > endDate) return false;
@@ -83,7 +88,7 @@ export function DeliveryOrdersManagementTab({
         )
       );
     });
-  }, [deliveryOrders, searchQuery, startDate, endDate]);
+  }, [deliveryOrders, categoryFilter, searchQuery, startDate, endDate]);
 
   const linkedInvoiceForEdit: FinanceInvoice | null = useMemo(() => {
     if (!editTarget) return null;
@@ -135,16 +140,44 @@ export function DeliveryOrdersManagementTab({
               Dokumen bukti serah terima barang/unit tanpa nominal harga (terhubung dengan Struk, Invoice, atau Penawaran).
             </p>
           </div>
-          <Button
-            size="sm"
-            asChild
-            className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0"
-          >
-            <Link to="/dashboard/finance/pos?tab=surat_jalan">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Buat Surat Jalan Baru</span>
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-0.5 bg-muted rounded-lg border border-border">
+              {(
+                [
+                  { id: "all", label: "Semua" },
+                  { id: "jasa", label: "Jasa (-SVC)" },
+                  { id: "penjualan", label: "Barang (-BRG)" },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                    categoryFilter === cat.id
+                      ? cat.id === "jasa"
+                        ? "bg-blue-600 text-white font-semibold"
+                        : cat.id === "penjualan"
+                          ? "bg-emerald-600 text-white font-semibold"
+                          : "bg-background text-foreground font-semibold shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              asChild
+              className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0"
+            >
+              <Link to="/dashboard/finance/pos?tab=surat_jalan">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Buat Surat Jalan Baru</span>
+              </Link>
+            </Button>
+          </div>
         </CardHeader>
 
         <CardContent className="p-0">
@@ -153,6 +186,7 @@ export function DeliveryOrdersManagementTab({
               <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
                 <tr>
                   <th className="py-3 px-4">No. Surat Jalan</th>
+                  <th className="py-3 px-4">Kategori (-SVC / -BRG)</th>
                   <th className="py-3 px-4">Dokumen Acuan</th>
                   <th className="py-3 px-4">Tujuan &amp; Alamat</th>
                   <th className="py-3 px-4">Barang / Qty</th>
@@ -164,7 +198,7 @@ export function DeliveryOrdersManagementTab({
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-8 text-center text-muted-foreground"
                     >
                       Memuat daftar Surat Jalan...
@@ -173,7 +207,7 @@ export function DeliveryOrdersManagementTab({
                 ) : filteredDeliveryOrders.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-10 text-center text-muted-foreground space-y-2"
                     >
                       <p>Belum ada Surat Jalan yang tercatat.</p>
@@ -186,6 +220,7 @@ export function DeliveryOrdersManagementTab({
                   </tr>
                 ) : (
                   filteredDeliveryOrders.map((sj) => {
+                    const sjCat = getDeliveryOrderTransactionType(sj);
                     const refNo =
                       sj.source_number ||
                       sj.invoice_number ||
@@ -207,6 +242,24 @@ export function DeliveryOrdersManagementTab({
                           <p className="text-[10.5px] text-muted-foreground mt-0.5">
                             {safeFormatDatePrint(sj.delivery_date, "dd MMM yyyy")}
                           </p>
+                        </td>
+
+                        <td className="py-3 px-4 align-top whitespace-nowrap">
+                          {sjCat === "jasa" ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-2 py-0.5 border-blue-500/40 bg-blue-500/15 text-blue-500 font-semibold"
+                            >
+                              Jasa / Servis
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-2 py-0.5 border-emerald-500/40 bg-emerald-500/15 text-emerald-500 font-semibold"
+                            >
+                              Penjualan Barang
+                            </Badge>
+                          )}
                         </td>
 
                         <td className="py-3 px-4 align-top whitespace-nowrap">

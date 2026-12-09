@@ -8,7 +8,10 @@ import {
   FinanceProduct,
   FinanceQuotation,
   FinanceSettings,
-  resolveInvoiceDocumentFormat,
+  InvoiceTransactionType,
+  getDocumentCategoryCode,
+  getInvoiceTransactionType,
+  resolveInvoiceDocumentCategory,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
@@ -56,6 +59,7 @@ interface SuratJalanFormWorkspaceProps {
 type SourceOption = {
   key: string;
   sourceType: DeliveryOrderSourceType;
+  txCategory: InvoiceTransactionType;
   id: string;
   number: string;
   customerName: string;
@@ -138,10 +142,12 @@ export function SuratJalanFormWorkspace({
 
   const allSourceOptions = useMemo<SourceOption[]>(() => {
     const invOptions: SourceOption[] = invoices.map((inv) => {
-      const docFmt = resolveInvoiceDocumentFormat(inv);
+      const docCat = resolveInvoiceDocumentCategory(inv);
+      const txCategory = getInvoiceTransactionType(inv);
       return {
         key: `inv:${inv.id}`,
-        sourceType: docFmt === "invoice_a4" ? "invoice" : "struk",
+        sourceType: docCat === "invoice" ? "invoice" : "struk",
+        txCategory,
         id: inv.id,
         number: inv.invoice_number,
         customerName: inv.customer_name,
@@ -156,19 +162,26 @@ export function SuratJalanFormWorkspace({
 
     const quoteOptions: SourceOption[] = quotations
       .filter((q) => q.status !== "rejected" && q.status !== "expired")
-      .map((q) => ({
-        key: `quote:${q.id}`,
-        sourceType: "quotation",
-        id: q.id,
-        number: q.quotation_number,
-        customerName: q.customer_name,
-        customerCompany: q.customer_company,
-        customerAddress: null,
-        customerPhone: q.customer_phone,
-        date: q.date || q.created_at,
-        itemCount: (q.items || []).length,
-        rawQuotation: q,
-      }));
+      .map((q) => {
+        const isSvc =
+          q.quotation_type === "service" ||
+          Boolean(q.ticket_id) ||
+          /^ZS\/OFF-SVC/i.test(q.quotation_number || "");
+        return {
+          key: `quote:${q.id}`,
+          sourceType: "quotation",
+          txCategory: isSvc ? "jasa" : "penjualan",
+          id: q.id,
+          number: q.quotation_number,
+          customerName: q.customer_name,
+          customerCompany: q.customer_company,
+          customerAddress: null,
+          customerPhone: q.customer_phone,
+          date: q.date || q.created_at,
+          itemCount: (q.items || []).length,
+          rawQuotation: q,
+        };
+      });
 
     return [...invOptions, ...quoteOptions];
   }, [invoices, quotations]);
@@ -299,6 +312,7 @@ export function SuratJalanFormWorkspace({
 
       const saved = await financeService.saveDeliveryOrder({
         id: existingSjId,
+        delivery_category: selectedSource.txCategory,
         source_type: selectedSource.sourceType,
         invoice_id: selectedSource.rawInvoice?.id || null,
         invoice_number: selectedSource.rawInvoice?.invoice_number || null,
@@ -348,7 +362,7 @@ export function SuratJalanFormWorkspace({
             <span>1. Pilih Sumber Transaksi / Dokumen Acuan *</span>
           </CardTitle>
           <p className="text-[11px] text-muted-foreground">
-            Wajib memilih Struk (ZS/INV), Invoice (ZS/INV), atau Penawaran (ZS/OFF) sebagai acuan Surat Jalan.
+            Wajib memilih Struk (ZS/STR), Invoice (ZS/INV), atau Penawaran (ZS/OFF) sebagai acuan Surat Jalan.
           </p>
         </CardHeader>
         <CardContent className="p-4 space-y-3">
@@ -357,7 +371,7 @@ export function SuratJalanFormWorkspace({
             <Input
               value={sourceSearch}
               onChange={(e) => setSourceSearch(e.target.value)}
-              placeholder="Cari No. ZS/INV, ZS/OFF, atau nama pelanggan..."
+              placeholder="Cari ZS/STR, ZS/INV, ZS/OFF, atau nama pelanggan..."
               className="pl-8 h-9 text-xs"
             />
           </div>
@@ -366,7 +380,7 @@ export function SuratJalanFormWorkspace({
             {(
               [
                 { id: "all", label: "Semua" },
-                { id: "struk", label: "Struk (ZS/INV)" },
+                { id: "struk", label: "Struk (ZS/STR)" },
                 { id: "invoice", label: "Invoice (ZS/INV)" },
                 { id: "quotation", label: "Penawaran (ZS/OFF)" },
               ] as const
@@ -477,9 +491,29 @@ export function SuratJalanFormWorkspace({
             </p>
           </div>
           {selectedSource && (
-            <Badge className="bg-blue-600 text-white font-mono text-[10px] shrink-0">
-              Acuan: {selectedSource.number}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <Badge
+                variant="outline"
+                className={`text-[10px] font-semibold ${
+                  getDocumentCategoryCode(
+                    selectedSource.number,
+                    selectedSource.txCategory
+                  ) === "SVC"
+                    ? "border-blue-500/40 bg-blue-500/15 text-blue-400"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                }`}
+              >
+                {getDocumentCategoryCode(
+                  selectedSource.number,
+                  selectedSource.txCategory
+                ) === "SVC"
+                  ? "ZS/SJ-SVC (Jasa/Servis)"
+                  : "ZS/SJ-BRG (Barang)"}
+              </Badge>
+              <Badge className="bg-blue-600 text-white font-mono text-[10px]">
+                Acuan: {selectedSource.number}
+              </Badge>
+            </div>
           )}
         </CardHeader>
 
@@ -491,7 +525,7 @@ export function SuratJalanFormWorkspace({
                 Belum Ada Dokumen Sumber Dipilih
               </p>
               <p className="text-xs max-w-sm mx-auto">
-                Silakan pilih salah satu <strong>Struk (ZS/INV)</strong>,{" "}
+                Silakan pilih salah satu <strong>Struk (ZS/STR)</strong>,{" "}
                 <strong>Invoice (ZS/INV)</strong>, atau{" "}
                 <strong>Penawaran (ZS/OFF)</strong> di panel sebelah kiri untuk mengisi Surat Jalan otomatis.
               </p>

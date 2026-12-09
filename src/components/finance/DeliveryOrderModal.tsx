@@ -4,6 +4,8 @@ import {
   FinanceDeliveryOrder,
   FinanceDeliveryOrderItem,
   FinanceInvoice,
+  getInvoiceTransactionType,
+  resolveInvoiceDocumentCategory,
 } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -114,10 +116,18 @@ export function DeliveryOrderModal({
         user?.email?.split("@")[0] ||
         "Finance";
 
+      const docCat = resolveInvoiceDocumentCategory(invoice);
+      const txType = getInvoiceTransactionType(invoice);
+
       const saved = await financeService.saveDeliveryOrder({
         id: existingDeliveryOrder?.id,
+        delivery_category: txType,
+        source_type: docCat === "invoice" ? "invoice" : "struk",
         invoice_id: invoice.id,
         invoice_number: invoice.invoice_number,
+        quotation_id: invoice.quotation_id || null,
+        quotation_number: invoice.quotation_number || null,
+        source_number: invoice.invoice_number,
         delivery_date: deliveryDate
           ? new Date(`${deliveryDate}T09:00:00`).toISOString()
           : new Date().toISOString(),

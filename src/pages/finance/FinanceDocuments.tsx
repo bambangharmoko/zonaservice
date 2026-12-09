@@ -10,7 +10,7 @@ import {
   FinanceSettings,
   isQuotationExpired,
   filterInvoicesByParams,
-  resolveInvoiceDocumentFormat,
+  resolveInvoiceDocumentCategory,
 } from "@/services/financeService";
 import { QuotationsManagementTab } from "@/pages/finance/FinanceQuotations";
 import { InvoicesManagementTab } from "@/components/finance/InvoicesManagementTab";
@@ -167,7 +167,7 @@ export default function FinanceDocuments({
             (i) => i.id === queryInvoiceId || i.invoice_number === queryInvoiceId
           )
         : null;
-      if (target && resolveInvoiceDocumentFormat(target) === "invoice_a4") {
+      if (target && resolveInvoiceDocumentCategory(target) === "invoice") {
         setActiveTab("invoice");
       } else if (target) {
         setActiveTab("struk");
@@ -256,14 +256,14 @@ export default function FinanceDocuments({
       docTypeFilter !== "all" && docTypeFilter !== "struk_a6"
         ? 0
         : baseInvoices.filter(
-            (i) => resolveInvoiceDocumentFormat(i) === "struk_a6"
+            (i) => resolveInvoiceDocumentCategory(i) === "struk"
           ).length;
 
     const matchedInvoicesA4 =
       docTypeFilter !== "all" && docTypeFilter !== "invoice_a4"
         ? 0
         : baseInvoices.filter(
-            (i) => resolveInvoiceDocumentFormat(i) === "invoice_a4"
+            (i) => resolveInvoiceDocumentCategory(i) === "invoice"
           ).length;
 
     const matchedDeliveryOrders =
@@ -302,7 +302,10 @@ export default function FinanceDocuments({
 
             const isExp = isQuotationExpired(item);
             const isInv = Boolean(
-              item.is_invoiced || item.status === "invoiced" || item.invoice_id
+              item.is_converted ||
+                item.is_invoiced ||
+                item.status === "invoiced" ||
+                item.invoice_id
             );
             if (statusFilter === "expired" && !isExp) return false;
             if (statusFilter === "sent" && (item.status !== "sent" || isExp))
@@ -472,7 +475,7 @@ export default function FinanceDocuments({
               <div className="relative md:col-span-5">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Cari ZS/INV, ZS/SJ, ZS/OFF-SVC, ZS/OFF-BRG, pelanggan, atau instansi..."
+                  placeholder="Cari ZS/STR, ZS/INV, ZS/SJ, ZS/OFF-SVC, ZS/OFF-BRG, pelanggan..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-9 h-9 text-xs"
@@ -489,11 +492,11 @@ export default function FinanceDocuments({
                   className="w-full h-9 rounded-md border border-input bg-background px-2.5 text-xs font-medium"
                 >
                   <option value="all">Tipe: Semua Dokumen</option>
-                  <option value="struk_a6">Struk Nota (A6)</option>
-                  <option value="invoice_a4">Invoice Resmi (A4)</option>
-                  <option value="surat_jalan">Surat Jalan (A4)</option>
-                  <option value="service">Penawaran Servis (ZS/OFF-SVC)</option>
-                  <option value="goods">Penawaran Barang (ZS/OFF-BRG)</option>
+                  <option value="struk_a6">Struk Nota A6 (ZS/STR)</option>
+                  <option value="invoice_a4">Invoice Resmi A4 (ZS/INV)</option>
+                  <option value="surat_jalan">Surat Jalan A4 (ZS/SJ)</option>
+                  <option value="service">Penawaran Jasa (-SVC)</option>
+                  <option value="goods">Penawaran Barang (-BRG)</option>
                 </select>
               </div>
 
@@ -642,6 +645,7 @@ export default function FinanceDocuments({
             onRefresh={handleRefreshAll}
             searchQuery={searchQuery}
             statusFilter={invoiceStatusProp}
+            documentCategoryFilter="struk"
             documentFormatFilter="struk_a6"
             startDate={startDate}
             endDate={endDate}
@@ -655,6 +659,7 @@ export default function FinanceDocuments({
             onRefresh={handleRefreshAll}
             searchQuery={searchQuery}
             statusFilter={invoiceStatusProp}
+            documentCategoryFilter="invoice"
             documentFormatFilter="invoice_a4"
             startDate={startDate}
             endDate={endDate}
@@ -675,12 +680,12 @@ export default function FinanceDocuments({
         ) : (
           <QuotationsManagementTab
             embedded
-            searchQuery={searchQuery}
-            typeFilter={quotationTypeProp}
-            statusFilter={quotationStatusProp}
-            startDate={startDate}
-            endDate={endDate}
-            openSignatureSignal={signatureSignal}
+            externalSearch={searchQuery}
+            externalTypeFilter={quotationTypeProp}
+            externalStatusFilter={quotationStatusProp}
+            externalStartDate={startDate}
+            externalEndDate={endDate}
+            signatureSignal={signatureSignal}
             refreshSignal={refreshSignal}
             onQuotationsUpdated={loadDocumentsSummary}
           />
