@@ -108,6 +108,7 @@ export interface FinanceInvoice {
   ticket_number?: string | null;
   device_info?: string | null;
   date: string;
+  customer_id?: string | null;
   customer_name: string;
   customer_company?: string | null;
   customer_phone?: string | null;
@@ -177,6 +178,7 @@ export interface FinanceQuotation {
   ticket_number?: string | null;
   date: string;
   valid_until: string;
+  customer_id?: string | null;
   customer_name: string;
   customer_company?: string | null;
   customer_phone: string;
@@ -219,7 +221,37 @@ export interface FinanceSavedCustomer {
   customer_phone: string;
   customer_email?: string | null;
   nama_perusahaan?: string | null;
+  customer_address?: string | null;
   created_at?: string;
+}
+
+export function normalizePhoneForMatch(phone?: string | null): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62") && digits.length > 2) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+export function isWalkInCustomer(
+  name?: string | null,
+  phone?: string | null,
+  company?: string | null
+): boolean {
+  const cleanPhone = normalizePhoneForMatch(phone);
+  if (!cleanPhone || cleanPhone.length < 4) return true;
+  const cleanName = String(name || "").trim().toLowerCase();
+  const cleanCompany = String(company || "").trim();
+  const anonymousNames = new Set([
+    "",
+    "umum",
+    "pelanggan umum",
+    "pelanggan tunai",
+    "walk-in",
+    "cash",
+  ]);
+  return anonymousNames.has(cleanName) && !cleanCompany;
 }
 
 export interface FinanceSettings {
@@ -1175,6 +1207,8 @@ export const financeService = {
   },
 
   async createInvoice(payload: {
+    customer_id?: string | null;
+    save_customer?: boolean;
     customer_name: string;
     customer_company?: string | null;
     customer_phone?: string;
@@ -1274,6 +1308,26 @@ export const financeService = {
       } catch {}
     }
 
+    // 1b. Smart Customer Upsert (unless walk-in / save_customer explicitly disabled)
+    let resolvedCustomerId: string | null = payload.customer_id || null;
+    if (payload.save_customer !== false) {
+      try {
+        const syncedCustomer = await this.upsertCustomerFromTransaction({
+          customer_id: payload.customer_id || null,
+          customer_name: payload.customer_name,
+          customer_company: payload.customer_company || null,
+          customer_phone: payload.customer_phone || null,
+          customer_address: payload.customer_address || null,
+          created_by: resolvedCreatorId,
+        });
+        if (syncedCustomer?.id) {
+          resolvedCustomerId = syncedCustomer.id;
+        }
+      } catch (custErr) {
+        console.warn("Customer upsert warning on createInvoice:", custErr);
+      }
+    }
+
     let resolvedNotes = payload.notes?.trim() || "";
     if (
       payload.quotation_number &&
@@ -1341,6 +1395,7 @@ export const financeService = {
       warranty_duration: payload.warranty_duration ?? null,
       warranty_notes: payload.warranty_notes || null,
       date: now.toISOString(),
+      customer_id: resolvedCustomerId,
       customer_name: payload.customer_name?.trim() || "Umum",
       customer_company: payload.customer_company?.trim() || null,
       customer_phone: payload.customer_phone?.trim() || null,
@@ -1397,6 +1452,10 @@ export const financeService = {
         ticket_id: invoiceRecord.ticket_id,
         ticket_number: invoiceRecord.ticket_number,
         device_info: invoiceRecord.device_info,
+        customer_id:
+          resolvedCustomerId && !String(resolvedCustomerId).startsWith("cust-")
+            ? resolvedCustomerId
+            : null,
         customer_name: invoiceRecord.customer_name,
         customer_company: invoiceRecord.customer_company,
         customer_phone: invoiceRecord.customer_phone,
@@ -1427,13 +1486,18 @@ export const financeService = {
         .select()
         .single();
 
-      // Retry without document_category if migration 20261209210000 isn't applied yet
-      if (invErr && /document_category/i.test(invErr.message || "")) {
-        const withoutCategory = { ...insertInvoicePayload };
-        delete withoutCategory.document_category;
+      // Retry without newly migrated optional columns if migrations aren't applied yet
+      if (invErr && /document_category|customer_id/i.test(invErr.message || "")) {
+        const fallbackPayload = { ...insertInvoicePayload };
+        if (/document_category/i.test(invErr.message || "")) {
+          delete fallbackPayload.document_category;
+        }
+        if (/customer_id/i.test(invErr.message || "")) {
+          delete fallbackPayload.customer_id;
+        }
         const retryCat = await supabase
           .from("finance_invoices" as any)
-          .insert([withoutCategory])
+          .insert([fallbackPayload])
           .select()
           .single();
         dbInv = retryCat.data;
@@ -2420,11 +2484,219 @@ export const financeService = {
     }
   },
 
+  async searchCustomers(
+    query: string,
+    limit = 12
+  ): Promise<FinanceSavedCustomer[]> {
+    const cleanQ = (query || "").trim();
+    if (cleanQ.length < 2) return [];
+
+    const lowerQ = cleanQ.toLowerCase();
+    const normDigits = normalizePhoneForMatch(cleanQ);
+    const localPool = getLocal<FinanceSavedCustomer[]>(
+      STORAGE_KEYS.SAVED_CUSTOMERS,
+      []
+    );
+
+    const filterList = (list: FinanceSavedCustomer[]) =>
+      list
+        .filter((c) => {
+          const nameMatch = (c.customer_name || "").toLowerCase().includes(lowerQ);
+          const compMatch = (c.nama_perusahaan || "").toLowerCase().includes(lowerQ);
+          const phoneRawMatch = (c.customer_phone || "").toLowerCase().includes(lowerQ);
+          const phoneNormMatch =
+            normDigits.length >= 2 &&
+            normalizePhoneForMatch(c.customer_phone).includes(normDigits);
+          return nameMatch || compMatch || phoneRawMatch || phoneNormMatch;
+        })
+        .slice(0, limit);
+
+    try {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        "search_customers" as any,
+        { p_query: cleanQ, p_limit: limit }
+      );
+      if (!rpcErr && Array.isArray(rpcData)) {
+        return rpcData as unknown as FinanceSavedCustomer[];
+      }
+
+      const escaped = cleanQ.replace(/[,%()]/g, " ").trim();
+      const orParts = [
+        `customer_name.ilike.%${escaped}%`,
+        `nama_perusahaan.ilike.%${escaped}%`,
+        `customer_phone.ilike.%${escaped}%`,
+      ];
+      if (normDigits.length >= 3 && normDigits !== escaped) {
+        orParts.push(`customer_phone.ilike.%${normDigits}%`);
+      }
+
+      const { data, error } = await supabase
+        .from("saved_customers")
+        .select("*")
+        .or(orParts.join(","))
+        .order("created_at", { ascending: false })
+        .limit(limit);
+
+      if (!error && Array.isArray(data)) {
+        return data as unknown as FinanceSavedCustomer[];
+      }
+    } catch {
+      // Fallback to cached local customers
+    }
+
+    return filterList(localPool);
+  },
+
+  async upsertCustomerFromTransaction(payload: {
+    customer_id?: string | null;
+    customer_name: string;
+    customer_company?: string | null;
+    customer_phone?: string | null;
+    customer_address?: string | null;
+    customer_email?: string | null;
+    created_by?: string | null;
+  }): Promise<FinanceSavedCustomer | null> {
+    if (
+      isWalkInCustomer(
+        payload.customer_name,
+        payload.customer_phone,
+        payload.customer_company
+      )
+    ) {
+      return null;
+    }
+
+    const cleanName = (payload.customer_name || "").trim();
+    const cleanCompany = (payload.customer_company || "").trim() || null;
+    const cleanPhone = (payload.customer_phone || "").trim();
+    const cleanAddress = (payload.customer_address || "").trim() || null;
+    const cleanEmail = (payload.customer_email || "").trim() || null;
+    const normTargetPhone = normalizePhoneForMatch(cleanPhone);
+
+    let actorId = payload.created_by || null;
+    if (!actorId) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        actorId = authData?.user?.id || null;
+      } catch {
+        actorId = null;
+      }
+    }
+
+    const syncLocalCache = (cust: FinanceSavedCustomer) => {
+      const local = getLocal<FinanceSavedCustomer[]>(
+        STORAGE_KEYS.SAVED_CUSTOMERS,
+        []
+      );
+      const existsIdx = local.findIndex(
+        (c) =>
+          c.id === cust.id ||
+          (normTargetPhone &&
+            normalizePhoneForMatch(c.customer_phone) === normTargetPhone)
+      );
+      const next =
+        existsIdx >= 0
+          ? local.map((c, idx) => (idx === existsIdx ? cust : c))
+          : [cust, ...local];
+      setLocal(STORAGE_KEYS.SAVED_CUSTOMERS, next);
+    };
+
+    try {
+      // Check existing by customer_id or normalized phone first
+      const pool = await this.getSavedCustomers();
+      const matched =
+        (payload.customer_id
+          ? pool.find((c) => c.id === payload.customer_id)
+          : undefined) ||
+        pool.find(
+          (c) =>
+            normTargetPhone &&
+            normalizePhoneForMatch(c.customer_phone) === normTargetPhone
+        );
+
+      if (matched) {
+        const updates: Record<string, any> = {};
+        if (!matched.customer_address?.trim() && cleanAddress) {
+          updates.customer_address = cleanAddress;
+        }
+        if (!matched.nama_perusahaan?.trim() && cleanCompany) {
+          updates.nama_perusahaan = cleanCompany;
+        }
+        if (!matched.customer_email?.trim() && cleanEmail) {
+          updates.customer_email = cleanEmail;
+        }
+
+        if (Object.keys(updates).length > 0 && !matched.id.startsWith("cust-")) {
+          const { data: updData, error: updErr } = await supabase
+            .from("saved_customers")
+            .update(updates as any)
+            .eq("id", matched.id)
+            .select()
+            .single();
+
+          if (!updErr && updData) {
+            const updatedRec = updData as unknown as FinanceSavedCustomer;
+            syncLocalCache(updatedRec);
+            return updatedRec;
+          }
+        }
+
+        const mergedLocal: FinanceSavedCustomer = {
+          ...matched,
+          ...updates,
+        };
+        syncLocalCache(mergedLocal);
+        return mergedLocal;
+      }
+
+      // Not found in pool -> try RPC upsert_saved_customer first
+      const { data: rpcRow, error: rpcErr } = await supabase.rpc(
+        "upsert_saved_customer" as any,
+        {
+          p_customer_name: cleanName || cleanCompany || "Pelanggan",
+          p_customer_phone: cleanPhone,
+          p_nama_perusahaan: cleanCompany,
+          p_customer_address: cleanAddress,
+          p_customer_email: cleanEmail,
+          p_created_by: actorId,
+        }
+      );
+
+      if (!rpcErr && rpcRow) {
+        const created = rpcRow as unknown as FinanceSavedCustomer;
+        syncLocalCache(created);
+        return created;
+      }
+
+      // Direct insert fallback if RPC isn't migrated yet
+      if (actorId) {
+        const created = await this.createSavedCustomer({
+          customer_name: cleanName || cleanCompany || "Pelanggan",
+          customer_phone: cleanPhone,
+          customer_company: cleanCompany,
+          customer_address: cleanAddress,
+          customer_email: cleanEmail,
+          created_by: actorId,
+        });
+        if (created) {
+          syncLocalCache(created);
+          return created;
+        }
+      }
+    } catch (err) {
+      console.warn("upsertCustomerFromTransaction warning:", err);
+    }
+
+    return null;
+  },
+
   async createSavedCustomer(payload: {
     customer_name: string;
     customer_phone: string;
     customer_email?: string | null;
     nama_perusahaan?: string | null;
+    customer_company?: string | null;
+    customer_address?: string | null;
     created_by: string;
   }): Promise<FinanceSavedCustomer | null> {
     try {
@@ -2432,7 +2704,9 @@ export const financeService = {
         customer_name: payload.customer_name.trim(),
         customer_phone: payload.customer_phone.trim(),
         customer_email: payload.customer_email?.trim() || null,
-        nama_perusahaan: payload.nama_perusahaan?.trim() || null,
+        nama_perusahaan:
+          (payload.nama_perusahaan ?? payload.customer_company)?.trim() || null,
+        customer_address: payload.customer_address?.trim() || null,
         created_by: payload.created_by,
       };
       let { data, error } = await supabase
@@ -2441,8 +2715,16 @@ export const financeService = {
         .select()
         .single();
 
-      if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
-        delete insertObj.nama_perusahaan;
+      if (
+        error &&
+        /nama_perusahaan|customer_address/i.test(error.message || "")
+      ) {
+        if (/nama_perusahaan/i.test(error.message || "")) {
+          delete insertObj.nama_perusahaan;
+        }
+        if (/customer_address/i.test(error.message || "")) {
+          delete insertObj.customer_address;
+        }
         const retry = await supabase
           .from("saved_customers")
           .insert(insertObj)
@@ -2453,7 +2735,16 @@ export const financeService = {
       }
 
       if (error) throw error;
-      return data as unknown as FinanceSavedCustomer;
+      const created = data as unknown as FinanceSavedCustomer;
+      const local = getLocal<FinanceSavedCustomer[]>(
+        STORAGE_KEYS.SAVED_CUSTOMERS,
+        []
+      );
+      setLocal(STORAGE_KEYS.SAVED_CUSTOMERS, [
+        created,
+        ...local.filter((c) => c.id !== created.id),
+      ]);
+      return created;
     } catch (err) {
       console.warn("Failed to create saved customer:", err);
       return null;
@@ -2680,6 +2971,7 @@ export const financeService = {
     quotation_type?: "service" | "goods";
     ticket_id?: string | null;
     ticket_number?: string | null;
+    customer_id?: string | null;
     customer_name: string;
     customer_company?: string | null;
     customer_phone: string;
@@ -2790,6 +3082,7 @@ export const financeService = {
       ticket_number: payload.ticket_number || null,
       date: dateStr,
       valid_until,
+      customer_id: payload.customer_id || null,
       customer_name: payload.customer_name,
       customer_company: payload.customer_company || null,
       customer_phone: payload.customer_phone,
@@ -2829,6 +3122,10 @@ export const financeService = {
         ticket_number: payload.ticket_number || null,
         date: dateStr,
         valid_until,
+        customer_id:
+          payload.customer_id && !String(payload.customer_id).startsWith("cust-")
+            ? payload.customer_id
+            : null,
         customer_name: payload.customer_name,
         customer_company: payload.customer_company || null,
         customer_phone: payload.customer_phone,
@@ -2864,7 +3161,7 @@ export const financeService = {
       // Fallback if newer columns haven't been migrated in DB yet or ticket_number is still NOT NULL
       if (
         error &&
-        /quotation_type|digital_signature_url|signer_name|is_tax_active|tax_type|tax_rate|tax_amount|tax_operation|not-null|null value/i.test(
+        /quotation_type|digital_signature_url|signer_name|is_tax_active|tax_type|tax_rate|tax_amount|tax_operation|customer_id|not-null|null value/i.test(
           error.message || ""
         )
       ) {
@@ -2876,6 +3173,7 @@ export const financeService = {
         delete insertHeader.tax_rate;
         delete insertHeader.tax_amount;
         delete insertHeader.tax_operation;
+        delete insertHeader.customer_id;
         if (insertHeader.ticket_number == null) insertHeader.ticket_number = "";
         if (insertHeader.device_info == null) insertHeader.device_info = "Pengadaan Barang & Komponen";
         const retry = await supabase

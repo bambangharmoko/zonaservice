@@ -16,6 +16,7 @@ import {
   formatRupiah,
   getQuotationPaymentTerms,
 } from "@/components/finance/QuotationPreviewDialog";
+import { CustomerAutocompleteInput } from "@/components/finance/CustomerAutocompleteInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -111,10 +112,9 @@ export function QuotationFormWorkspace({
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
 
   // Goods Mode: Customer Autocomplete & Inventory Picker
-  const customerSearchRef = useRef<HTMLDivElement>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
-  const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
-  const [saveNewCustomer, setSaveNewCustomer] = useState(false);
+  const [saveNewCustomer, setSaveNewCustomer] = useState(true);
   const [productSearch, setProductSearch] = useState("");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
 
@@ -123,6 +123,7 @@ export function QuotationFormWorkspace({
   const [customerCompany, setCustomerCompany] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
   const [deviceInfo, setDeviceInfo] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
   const [accessories, setAccessories] = useState("");
@@ -137,13 +138,14 @@ export function QuotationFormWorkspace({
   const resetForm = (targetType: "service" | "goods" = "service") => {
     setQuotationType(targetType);
     setSelectedTicket(null);
+    setSelectedCustomerId(null);
     setCustomerSearch("");
-    setShowCustomerSuggestions(false);
-    setSaveNewCustomer(false);
+    setSaveNewCustomer(true);
     setCustomerName("");
     setCustomerCompany("");
     setCustomerPhone("");
     setCustomerEmail("");
+    setCustomerAddress("");
     setDeviceInfo("");
     setSerialNumber("");
     setAccessories("");
@@ -243,19 +245,6 @@ export function QuotationFormWorkspace({
 
     setNotes(editingQuotation.notes || "");
   }, [editingQuotation, mode]);
-
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (
-        customerSearchRef.current &&
-        !customerSearchRef.current.contains(e.target as Node)
-      ) {
-        setShowCustomerSuggestions(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
 
   // Auto-select ticket if initialTicketId provided in create mode
   useEffect(() => {
@@ -393,33 +382,18 @@ export function QuotationFormWorkspace({
     setNotes("");
   };
 
-  // Goods Mode: Customer autocomplete
-  const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q) return savedCustomers.slice(0, 8);
-    return savedCustomers
-      .filter(
-        (c) =>
-          c.customer_name.toLowerCase().includes(q) ||
-          (c.nama_perusahaan || "").toLowerCase().includes(q) ||
-          (c.customer_phone || "").includes(q) ||
-          (c.customer_email || "").toLowerCase().includes(q)
-      )
-      .slice(0, 10);
-  }, [savedCustomers, customerSearch]);
-
   const handleSelectSavedCustomer = (cust: FinanceSavedCustomer) => {
+    setSelectedCustomerId(cust.id);
     setCustomerName(cust.customer_name || "");
     setCustomerCompany(cust.nama_perusahaan || "");
     setCustomerPhone(cust.customer_phone || "");
     setCustomerEmail(cust.customer_email || "");
+    setCustomerAddress(cust.customer_address || "");
     setCustomerSearch(
       cust.nama_perusahaan
         ? `${cust.nama_perusahaan} (${cust.customer_name})`
         : cust.customer_name
     );
-    setSaveNewCustomer(false);
-    setShowCustomerSuggestions(false);
   };
 
   // Goods Mode: Select Product from Inventory
@@ -594,18 +568,24 @@ export function QuotationFormWorkspace({
     try {
       const resolvedCustomerName = customerName.trim() || customerCompany.trim();
 
-      if (quotationType === "goods" && saveNewCustomer && user?.id) {
+      let resolvedCustomerId = selectedCustomerId;
+      if (quotationType === "goods" && saveNewCustomer && customerPhone.trim()) {
         try {
-          await financeService.createSavedCustomer({
+          const synced = await financeService.upsertCustomerFromTransaction({
+            customer_id: selectedCustomerId,
             customer_name: resolvedCustomerName,
+            customer_company: customerCompany.trim() || null,
             customer_phone: customerPhone.trim(),
+            customer_address: customerAddress.trim() || null,
             customer_email: customerEmail.trim() || null,
-            nama_perusahaan: customerCompany.trim() || null,
-            created_by: user.id,
+            created_by: user?.id || null,
           });
+          if (synced?.id) {
+            resolvedCustomerId = synced.id;
+          }
           onCustomerSaved?.();
         } catch (err) {
-          console.warn("Optional customer save failed:", err);
+          console.warn("Optional customer upsert failed:", err);
         }
       }
 
@@ -665,6 +645,7 @@ export function QuotationFormWorkspace({
           ticket_id: quotationType === "service" ? selectedTicket?.id : null,
           ticket_number:
             quotationType === "service" ? selectedTicket?.ticket_number : null,
+          customer_id: resolvedCustomerId || null,
           customer_name: resolvedCustomerName,
           customer_company: customerCompany.trim() || null,
           customer_phone: customerPhone.trim(),
@@ -868,69 +849,17 @@ export function QuotationFormWorkspace({
             </Link>
           </div>
 
-          <div className="relative" ref={customerSearchRef}>
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              placeholder="Ketik nama perusahaan/instansi, nama pelanggan, atau no HP..."
-              className="pl-8 h-8 text-xs bg-background"
-              value={customerSearch}
-              onFocus={() => setShowCustomerSuggestions(true)}
-              onChange={(e) => {
-                setCustomerSearch(e.target.value);
-                setShowCustomerSuggestions(true);
-              }}
-            />
-
-            {showCustomerSuggestions && (
-              <div className="absolute z-50 left-0 right-0 mt-1 bg-popover border rounded-lg shadow-lg max-h-52 overflow-y-auto divide-y">
-                {filteredCustomers.length === 0 ? (
-                  <div className="p-3 text-center text-[11px] text-muted-foreground">
-                    Tidak ada data pelanggan cocok. Anda dapat langsung mengisi data baru di bawah.
-                  </div>
-                ) : (
-                  filteredCustomers.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => handleSelectSavedCustomer(c)}
-                      className="w-full text-left px-3 py-2 hover:bg-muted/60 transition-colors flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-foreground">
-                            {c.nama_perusahaan || c.customer_name}
-                          </span>
-                          {c.nama_perusahaan && (
-                            <span className="text-[11px] text-muted-foreground">
-                              (PIC: {c.customer_name})
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10.5px] text-muted-foreground truncate">
-                          {c.customer_phone}
-                          {c.customer_email ? ` • ${c.customer_email}` : ""}
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="text-[10px] shrink-0">
-                        Pilih
-                      </Badge>
-                    </button>
-                  ))
-                )}
-                <div className="p-1.5 bg-muted/30 text-right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-[10px]"
-                    onClick={() => setShowCustomerSuggestions(false)}
-                  >
-                    Tutup Daftar
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
+          <CustomerAutocompleteInput
+            value={customerSearch}
+            onChange={(val) => setCustomerSearch(val)}
+            selectedCustomerId={selectedCustomerId}
+            onSelectCustomer={handleSelectSavedCustomer}
+            onClearSelection={() => setSelectedCustomerId(null)}
+            initialCustomers={savedCustomers}
+            placeholder="Ketik min. 2 karakter: nama pelanggan, instansi, atau No. HP..."
+            showSearchIcon
+            className="h-8 text-xs bg-background"
+          />
         </div>
       )}
 
@@ -998,6 +927,19 @@ export function QuotationFormWorkspace({
                 className="h-8 text-xs"
               />
             </div>
+            {quotationType === "goods" && (
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] text-muted-foreground">
+                  Alamat Lengkap (Untuk Database Pelanggan &amp; Surat Jalan)
+                </label>
+                <Input
+                  value={customerAddress}
+                  onChange={(e) => setCustomerAddress(e.target.value)}
+                  placeholder="Jl. ... Balikpapan"
+                  className="h-8 text-xs"
+                />
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -13,8 +13,11 @@ import {
   FinanceSettings,
   InvoiceTransactionType,
   TicketSparepart,
+  isWalkInCustomer,
+  normalizePhoneForMatch,
   previewNextInvoiceNumber,
 } from "@/services/financeService";
+import { CustomerAutocompleteInput } from "@/components/finance/CustomerAutocompleteInput";
 import { safeFormatDatePrint } from "@/components/finance/print/printUtils";
 import { ReceiptPreviewDialog, InvoicePrintDocMode } from "@/components/finance/ReceiptPreviewDialog";
 import { QuotationFormWorkspace } from "@/components/finance/QuotationFormWorkspace";
@@ -129,6 +132,8 @@ export default function FinancePOS() {
   const [ticketSearch, setTicketSearch] = useState("");
 
   // Checkout states
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [saveCustomerToDb, setSaveCustomerToDb] = useState<boolean>(true);
   const [customerName, setCustomerName] = useState("Umum");
   const [customerCompany, setCustomerCompany] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -278,6 +283,20 @@ export default function FinancePOS() {
       setCustomerName(quote.customer_name || quote.customer_company || "Umum");
       setCustomerCompany(quote.customer_company || "");
       setCustomerPhone(quote.customer_phone || "");
+      const normQuotePhone = normalizePhoneForMatch(quote.customer_phone);
+      const matchedSavedCust =
+        (quote.customer_id
+          ? savedCustomers.find((c) => c.id === quote.customer_id)
+          : undefined) ||
+        savedCustomers.find(
+          (c) =>
+            normQuotePhone &&
+            normalizePhoneForMatch(c.customer_phone) === normQuotePhone
+        );
+      setSelectedCustomerId(quote.customer_id || matchedSavedCust?.id || null);
+      if (matchedSavedCust?.customer_address) {
+        setCustomerAddress(matchedSavedCust.customer_address);
+      }
       setDiscountType(quote.discount_type || "fixed");
       setDiscountValue(Number(quote.discount_value || 0));
 
@@ -490,6 +509,22 @@ export default function FinancePOS() {
     if (order.customer_name) setCustomerName(order.customer_name);
     setCustomerCompany(checks._customer_company || "");
     if (order.customer_phone) setCustomerPhone(order.customer_phone);
+    const normTicketPhone = normalizePhoneForMatch(order.customer_phone);
+    const matchedTicketCust =
+      (order.saved_customer_id
+        ? savedCustomers.find((c) => c.id === order.saved_customer_id)
+        : undefined) ||
+      savedCustomers.find(
+        (c) =>
+          normTicketPhone &&
+          normalizePhoneForMatch(c.customer_phone) === normTicketPhone
+      );
+    setSelectedCustomerId(
+      order.saved_customer_id || matchedTicketCust?.id || null
+    );
+    if (matchedTicketCust?.customer_address) {
+      setCustomerAddress(matchedTicketCust.customer_address);
+    }
 
     const parts = (checks._used_spareparts || []) as TicketSparepart[];
     const techActionNote = checks._technician_action_note || "";
@@ -649,6 +684,8 @@ export default function FinancePOS() {
     setSelectedQuotation(null);
     setManualTxCategory("penjualan");
     loadedQuotationRef.current = null;
+    setSelectedCustomerId(null);
+    setSaveCustomerToDb(true);
     setCustomerName("Umum");
     setCustomerCompany("");
     setCustomerPhone("");
@@ -793,6 +830,8 @@ export default function FinancePOS() {
       const targetDocFormat = targetCategory === "invoice" ? "invoice_a4" : "struk_a6";
 
       const newInvoice = await financeService.createInvoice({
+        customer_id: selectedCustomerId,
+        save_customer: saveCustomerToDb,
         customer_name: customerName,
         customer_company:
           customerCompany.trim() ||
@@ -1504,17 +1543,28 @@ export default function FinancePOS() {
                     </div>
                   )}
 
-                  {/* Customer Information Form */}
+                  {/* Customer Information Form (Autocomplete + Smart Upsert) */}
                   <div className="space-y-2 pt-2 border-t border-border/60">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
                         <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
-                          <User className="h-3 w-3" /> Pelanggan
+                          <User className="h-3 w-3" /> Pelanggan / Cari Nama &amp; HP
                         </label>
-                        <Input
-                          placeholder="Nama Pelanggan (Umum)"
+                        <CustomerAutocompleteInput
                           value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
+                          onChange={(val) => setCustomerName(val)}
+                          selectedCustomerId={selectedCustomerId}
+                          onSelectCustomer={(cust: FinanceSavedCustomer) => {
+                            setSelectedCustomerId(cust.id);
+                            setCustomerName(cust.customer_name || "");
+                            setCustomerCompany(cust.nama_perusahaan || "");
+                            setCustomerPhone(cust.customer_phone || "");
+                            setCustomerAddress(cust.customer_address || "");
+                          }}
+                          onClearSelection={() => setSelectedCustomerId(null)}
+                          initialCustomers={savedCustomers}
+                          placeholder="Ketik min. 2 huruf/No. WA..."
+                          showSearchIcon
                           className="h-8 text-xs"
                         />
                       </div>
@@ -1525,7 +1575,21 @@ export default function FinancePOS() {
                         <Input
                           placeholder="081234..."
                           value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          onChange={(e) => {
+                            setCustomerPhone(e.target.value);
+                            if (selectedCustomerId) {
+                              const linked = savedCustomers.find(
+                                (c) => c.id === selectedCustomerId
+                              );
+                              if (
+                                linked &&
+                                normalizePhoneForMatch(e.target.value) !==
+                                  normalizePhoneForMatch(linked.customer_phone)
+                              ) {
+                                setSelectedCustomerId(null);
+                              }
+                            }
+                          }}
                           className="h-8 text-xs"
                         />
                       </div>
@@ -1551,6 +1615,25 @@ export default function FinancePOS() {
                         onChange={(e) => setCustomerAddress(e.target.value)}
                         className="h-8 text-xs"
                       />
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-muted/40 border border-border/60 space-y-1">
+                      <label className="flex items-center gap-2 cursor-pointer select-none text-[11px]">
+                        <Checkbox
+                          checked={saveCustomerToDb}
+                          onCheckedChange={(v) => setSaveCustomerToDb(Boolean(v))}
+                        />
+                        <span className="font-medium text-foreground">
+                          Simpan data pelanggan ini ke Database Pelanggan
+                        </span>
+                      </label>
+                      <p className="text-[10px] text-muted-foreground pl-6">
+                        {isWalkInCustomer(customerName, customerPhone, customerCompany)
+                          ? 'Pelanggan walk-in ("Umum") tanpa No. HP tidak disimpan ke Master Pelanggan.'
+                          : selectedCustomerId
+                            ? "Terhubung ke Master Pelanggan — alamat/perusahaan baru otomatis diperbarui tanpa duplikat."
+                            : "Jika No. HP belum terdaftar, pelanggan otomatis ditambahkan ke Master Pelanggan."}
+                      </p>
                     </div>
                   </div>
 

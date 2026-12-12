@@ -35,10 +35,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Search, Edit, Trash2, ArrowLeft, Filter, ShieldCheck, Plus, Building2, Mail } from "lucide-react";
+import { Search, Edit, Trash2, ArrowLeft, Filter, ShieldCheck, Plus, Building2, Mail, MapPin } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
 import { useUpdateEffect } from "@/hooks/useUpdateEffect";
+import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 
 interface SavedCustomer {
   id: string;
@@ -46,6 +47,7 @@ interface SavedCustomer {
   customer_phone: string;
   customer_email: string | null;
   nama_perusahaan?: string | null;
+  customer_address?: string | null;
   created_at: string;
   created_by: string;
 }
@@ -67,6 +69,7 @@ export default function CustomerManagementPage() {
   const [newCompany, setNewCompany] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newAddress, setNewAddress] = useState("");
   const [creating, setCreating] = useState(false);
 
   // Edit
@@ -76,6 +79,7 @@ export default function CustomerManagementPage() {
   const [editCompany, setEditCompany] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
+  const [editAddress, setEditAddress] = useState("");
 
   // Delete
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -129,6 +133,9 @@ export default function CustomerManagementPage() {
   );
 
   useReconnectableChannel(!!user, buildCustomersChannel, fetchCustomers);
+  useRealtimeSync(["saved_customers"], () => {
+    void fetchCustomers();
+  });
 
   const filtered = customers.filter((c) => {
     const q = search.toLowerCase();
@@ -136,7 +143,8 @@ export default function CustomerManagementPage() {
       c.customer_name.toLowerCase().includes(q) ||
       c.customer_phone.includes(q) ||
       (c.customer_email || "").toLowerCase().includes(q) ||
-      (c.nama_perusahaan || "").toLowerCase().includes(q)
+      (c.nama_perusahaan || "").toLowerCase().includes(q) ||
+      (c.customer_address || "").toLowerCase().includes(q)
     );
   });
 
@@ -164,14 +172,16 @@ export default function CustomerManagementPage() {
         customer_phone: newPhone.trim(),
         customer_email: newEmail.trim() || null,
         nama_perusahaan: newCompany.trim() || null,
+        customer_address: newAddress.trim() || null,
         created_by: user.id,
       };
 
       let { error } = await supabase.from("saved_customers").insert(payload);
 
-      // Graceful fallback if nama_perusahaan column hasn't been migrated yet
-      if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
-        delete payload.nama_perusahaan;
+      // Graceful fallback if optional columns haven't been migrated yet
+      if (error && /nama_perusahaan|customer_address/i.test(error.message || "")) {
+        if (/nama_perusahaan/i.test(error.message || "")) delete payload.nama_perusahaan;
+        if (/customer_address/i.test(error.message || "")) delete payload.customer_address;
         const retry = await supabase.from("saved_customers").insert(payload);
         error = retry.error;
       }
@@ -187,6 +197,7 @@ export default function CustomerManagementPage() {
       setNewCompany("");
       setNewPhone("");
       setNewEmail("");
+      setNewAddress("");
       fetchCustomers();
     } finally {
       setCreating(false);
@@ -199,6 +210,7 @@ export default function CustomerManagementPage() {
     setEditCompany(c.nama_perusahaan || "");
     setEditPhone(c.customer_phone);
     setEditEmail(c.customer_email || "");
+    setEditAddress(c.customer_address || "");
     setEditOpen(true);
   };
 
@@ -212,6 +224,7 @@ export default function CustomerManagementPage() {
       customer_phone: editPhone.trim(),
       customer_email: editEmail.trim() || null,
       nama_perusahaan: editCompany.trim() || null,
+      customer_address: editAddress.trim() || null,
     };
 
     let { error } = await supabase
@@ -219,8 +232,9 @@ export default function CustomerManagementPage() {
       .update(updatePayload)
       .eq("id", editCustomer.id);
 
-    if (error && error.message?.toLowerCase().includes("nama_perusahaan")) {
-      delete updatePayload.nama_perusahaan;
+    if (error && /nama_perusahaan|customer_address/i.test(error.message || "")) {
+      if (/nama_perusahaan/i.test(error.message || "")) delete updatePayload.nama_perusahaan;
+      if (/customer_address/i.test(error.message || "")) delete updatePayload.customer_address;
       const retry = await supabase
         .from("saved_customers")
         .update(updatePayload)
@@ -504,6 +518,11 @@ export default function CustomerManagementPage() {
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{c.customer_phone}</p>
+                    {c.customer_address && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <MapPin className="h-3 w-3 shrink-0" /> {c.customer_address}
+                      </p>
+                    )}
                     {c.customer_email && (
                       <p className="text-xs text-muted-foreground flex items-center gap-1">
                         <Mail className="h-3 w-3" /> {c.customer_email}
@@ -591,6 +610,14 @@ export default function CustomerManagementPage() {
               />
             </div>
             <div className="space-y-2">
+              <Label>Alamat Lengkap (Opsional)</Label>
+              <Input
+                value={newAddress}
+                onChange={(e) => setNewAddress(e.target.value)}
+                placeholder="Jl. ... Balikpapan"
+              />
+            </div>
+            <div className="space-y-2">
               <Label>Email Kontak (Opsional)</Label>
               <Input
                 type="email"
@@ -633,6 +660,14 @@ export default function CustomerManagementPage() {
             <div className="space-y-2">
               <Label>No HP *</Label>
               <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Alamat Lengkap</Label>
+              <Input
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                placeholder="Jl. ... Balikpapan"
+              />
             </div>
             <div className="space-y-2">
               <Label>Email</Label>
