@@ -371,7 +371,9 @@ export default function FinancePOS() {
         products.length > 0 ? products : await financeService.getProducts();
       const prodMap = new Map(latestProducts.map((p) => [p.id, p]));
 
-      const convertedItems: CartItem[] = (quote.items || []).map((it, idx) => {
+      const convertedItems: CartItem[] = (quote.items || [])
+        .filter((it) => it.status !== "cancelled")
+        .map((it, idx) => {
         const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
         const qty = Math.max(1, Number(it.quantity) || 1);
         const effectiveUnitPrice =
@@ -526,7 +528,9 @@ export default function FinancePOS() {
       setCustomerAddress(matchedTicketCust.customer_address);
     }
 
-    const parts = (checks._used_spareparts || []) as TicketSparepart[];
+    const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
+      (p) => p.status !== "cancelled"
+    );
     const techActionNote = checks._technician_action_note || "";
     const techLaborCost = Number(checks._service_labor_cost ?? order.estimated_cost ?? order.final_cost ?? 0);
     const deviceName = [order.device_type, order.device_brand, order.device_model]
@@ -1924,7 +1928,9 @@ export default function FinancePOS() {
                 ) : (
                   filteredUnbilledTickets.map((ticket) => {
                     const checks = (ticket.unit_checks || {}) as Record<string, any>;
-                    const parts = (checks._used_spareparts || []) as TicketSparepart[];
+                    const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
+      (p) => p.status !== "cancelled"
+    );
                     const techActionNote = checks._technician_action_note || "";
                     const laborCost = Number(checks._service_labor_cost ?? ticket.estimated_cost ?? ticket.final_cost ?? 0);
                     const deviceName = [ticket.device_type, ticket.device_brand, ticket.device_model]

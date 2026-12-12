@@ -1,6 +1,24 @@
 import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
 
+export const STANDARD_INVENTORY_CATEGORIES = [
+  "Sparepart",
+  "Jasa",
+  "Licensi",
+  "Aksesoris",
+  "Barang Habis Pakai",
+  "Lainnya",
+] as const;
+
+export const STANDARD_UNIT_OPTIONS = [
+  "Pcs",
+  "Unit",
+  "Box",
+  "Lisensi",
+  "Set",
+  "Pack",
+] as const;
+
 export interface FinanceProduct {
   id: string;
   sku: string | null;
@@ -11,6 +29,7 @@ export interface FinanceProduct {
   stock: number;
   min_stock: number;
   unit: string;
+  is_service?: boolean;
   description?: string | null;
   created_at: string;
   updated_at: string;
@@ -33,9 +52,15 @@ export interface TicketSparepart {
   product_id: string;
   product_name: string;
   sku?: string | null;
+  unit?: string | null;
+  category?: string | null;
+  is_service?: boolean;
   purchase_price: number;
   selling_price: number;
   quantity: number;
+  status?: "approved" | "cancelled";
+  stock_deducted?: boolean;
+  stock_deducted_qty?: number;
   added_at: string;
   added_by?: string;
 }
@@ -167,6 +192,8 @@ export interface FinanceQuotationItem {
   item_discount?: number;
   subtotal: number;
   is_sparepart?: boolean;
+  status?: "approved" | "cancelled";
+  stock_deducted?: boolean;
   created_at?: string;
 }
 
@@ -882,7 +909,14 @@ export const financeService = {
       );
 
       if (data && data.length > 0) {
-        const list = data as unknown as FinanceProduct[];
+        const localCached = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, []);
+        const cachedById = new Map(localCached.map((p) => [p.id, p]));
+        const list = (data as unknown as FinanceProduct[]).map((p) => ({
+          ...p,
+          is_service: Boolean(
+            p.is_service ?? cachedById.get(p.id)?.is_service ?? p.category === "Jasa"
+          ),
+        }));
         setLocal(STORAGE_KEYS.PRODUCTS, list);
         return list;
       }
@@ -899,28 +933,61 @@ export const financeService = {
 
   async createProduct(payload: Omit<FinanceProduct, "id" | "created_at" | "updated_at">): Promise<FinanceProduct> {
     const now = new Date().toISOString();
+    const isService = Boolean(payload.is_service || payload.category === "Jasa");
+    const generatedSku =
+      payload.sku?.trim() ||
+      (isService
+        ? `JSA-${Date.now().toString().slice(-6)}`
+        : `SKU-${Date.now().toString().slice(-6)}`);
+
+    const normalizedPayload: Omit<FinanceProduct, "id" | "created_at" | "updated_at"> = {
+      ...payload,
+      sku: generatedSku,
+      purchase_price: isService ? 0 : Math.max(0, Number(payload.purchase_price) || 0),
+      selling_price: Math.max(0, Number(payload.selling_price) || 0),
+      stock: isService ? 0 : Math.max(0, Number(payload.stock) || 0),
+      min_stock: isService ? 0 : Math.max(0, Number(payload.min_stock) || 0),
+      unit: isService ? "Jasa" : payload.unit?.trim() || "Pcs",
+      is_service: isService,
+    };
+
     try {
-      const { data, error } = await supabase
+      const insertRow: any = { ...normalizedPayload, updated_at: now };
+      let { data, error } = await supabase
         .from("finance_products" as any)
-        .insert([{ ...payload, updated_at: now }])
+        .insert([insertRow])
         .select()
         .single();
 
+      if (error && /is_service/i.test(error.message || "")) {
+        delete insertRow.is_service;
+        const retry = await supabase
+          .from("finance_products" as any)
+          .insert([insertRow])
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) throw error;
-      const created = data as unknown as FinanceProduct;
+      const created: FinanceProduct = {
+        ...(data as unknown as FinanceProduct),
+        is_service: isService,
+      };
 
       // Also mirror to local
       const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       setLocal(STORAGE_KEYS.PRODUCTS, [created, ...local]);
 
-      // Create initial stock log if stock > 0
-      if (payload.stock > 0) {
+      // Create initial stock log if physical and stock > 0
+      if (!isService && normalizedPayload.stock > 0) {
         await this.logStockMovement({
           product_id: created.id,
           product_name: created.name,
           type: "in",
-          quantity: payload.stock,
-          current_stock: payload.stock,
+          quantity: normalizedPayload.stock,
+          current_stock: normalizedPayload.stock,
           notes: "Stok awal produk baru",
         });
       }
@@ -930,20 +997,20 @@ export const financeService = {
       const id = `prod-${Date.now()}`;
       const newProduct: FinanceProduct = {
         id,
-        ...payload,
+        ...normalizedPayload,
         created_at: now,
         updated_at: now,
       };
       const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       setLocal(STORAGE_KEYS.PRODUCTS, [newProduct, ...local]);
 
-      if (payload.stock > 0) {
+      if (!isService && normalizedPayload.stock > 0) {
         await this.logStockMovement({
           product_id: newProduct.id,
           product_name: newProduct.name,
           type: "in",
-          quantity: payload.stock,
-          current_stock: payload.stock,
+          quantity: normalizedPayload.stock,
+          current_stock: normalizedPayload.stock,
           notes: "Stok awal produk baru (local)",
         });
       }
@@ -954,16 +1021,45 @@ export const financeService = {
 
   async updateProduct(id: string, updates: Partial<FinanceProduct>): Promise<FinanceProduct> {
     const now = new Date().toISOString();
+    const isService =
+      updates.is_service !== undefined
+        ? Boolean(updates.is_service)
+        : updates.category !== undefined
+        ? updates.category === "Jasa"
+        : undefined;
+    const normalizedUpdates: Partial<FinanceProduct> = {
+      ...updates,
+      ...(typeof isService === "boolean" ? { is_service: isService } : {}),
+    };
     try {
-      const { data, error } = await supabase
+      const updateRow: any = { ...normalizedUpdates, updated_at: now };
+      let { data, error } = await supabase
         .from("finance_products" as any)
-        .update({ ...updates, updated_at: now })
+        .update(updateRow)
         .eq("id", id)
         .select()
         .single();
 
+      if (error && /is_service/i.test(error.message || "")) {
+        delete updateRow.is_service;
+        const retry = await supabase
+          .from("finance_products" as any)
+          .update(updateRow)
+          .eq("id", id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) throw error;
-      const updated = data as unknown as FinanceProduct;
+      const updated: FinanceProduct = {
+        ...(data as unknown as FinanceProduct),
+        is_service:
+          typeof isService === "boolean"
+            ? isService
+            : Boolean((data as any)?.is_service ?? (data as any)?.category === "Jasa"),
+      };
 
       const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       setLocal(STORAGE_KEYS.PRODUCTS, local.map((p) => (p.id === id ? updated : p)));
@@ -972,7 +1068,7 @@ export const financeService = {
       const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       const existing = local.find((p) => p.id === id);
       if (!existing) throw new Error("Produk tidak ditemukan");
-      const updated: FinanceProduct = { ...existing, ...updates, updated_at: now };
+      const updated: FinanceProduct = { ...existing, ...normalizedUpdates, updated_at: now };
       setLocal(STORAGE_KEYS.PRODUCTS, local.map((p) => (p.id === id ? updated : p)));
       return updated;
     }
@@ -997,6 +1093,10 @@ export const financeService = {
     const products = await this.getProducts();
     const product = products.find((p) => p.id === productId);
     if (!product) throw new Error("Produk tidak ditemukan");
+
+    if (product.is_service || product.category === "Jasa" || delta === 0) {
+      return product;
+    }
 
     const newStock = Math.max(0, product.stock + delta);
     const updated = await this.updateProduct(productId, { stock: newStock });
@@ -2080,33 +2180,41 @@ export const financeService = {
   },
 
   async addSparepartToTicket(
-    order: { id: string; ticket_number: string; unit_checks?: any },
+    order: { id: string; ticket_number: string; unit_checks?: any; estimated_cost?: number | null },
     product: FinanceProduct,
     quantity: number,
     userId?: string
   ): Promise<TicketSparepart[]> {
     if (quantity <= 0) throw new Error("Jumlah kuantitas harus minimal 1");
-    if (product.stock < quantity) {
-      throw new Error(`Stok tidak mencukupi. Sisa stok tersedia: ${product.stock} ${product.unit}`);
+
+    const isServiceItem = Boolean(product.is_service || product.category === "Jasa");
+    const availableStock = Math.max(0, Number(product.stock) || 0);
+    // Deduct stock ONLY up to what is actually available in inventory (bypass stock check for empty/new/service items)
+    const deductQty = isServiceItem ? 0 : Math.min(availableStock, quantity);
+
+    if (deductQty > 0) {
+      await this.adjustStock(
+        product.id,
+        -deductQty,
+        "out",
+        `Terpakai di Estimasi/Tiket Servis #${order.ticket_number} (${deductQty} ${product.name})`
+      );
     }
 
-    // 1. Deduct stock from inventory
-    await this.adjustStock(
-      product.id,
-      -quantity,
-      "out",
-      `Terpakai oleh teknisi di Tiket Servis #${order.ticket_number} (${quantity} ${product.name})`
-    );
-
-    // 2. Prepare sparepart record
     const newPart: TicketSparepart = {
       id: `tsp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       product_id: product.id,
       product_name: product.name,
       sku: product.sku || null,
-      purchase_price: product.purchase_price,
-      selling_price: product.selling_price,
+      unit: product.unit || (isServiceItem ? "Jasa" : "Pcs"),
+      category: product.category,
+      is_service: isServiceItem,
+      purchase_price: isServiceItem ? 0 : Number(product.purchase_price) || 0,
+      selling_price: Number(product.selling_price) || 0,
       quantity,
+      status: "approved",
+      stock_deducted: deductQty > 0,
+      stock_deducted_qty: deductQty,
       added_at: new Date().toISOString(),
       added_by: userId,
     };
@@ -2114,17 +2222,23 @@ export const financeService = {
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
     const updatedParts = [...currentParts, newPart];
+    const approvedPartsTotal = updatedParts
+      .filter((p) => p.status !== "cancelled")
+      .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+    const laborCost = Number(currentChecks._service_labor_cost ?? 0);
 
     const updatedChecks = {
       ...currentChecks,
       _used_spareparts: updatedParts,
     };
 
-    // 3. Persist to service_orders
     try {
       await supabase
         .from("service_orders")
-        .update({ unit_checks: updatedChecks as any })
+        .update({
+          unit_checks: updatedChecks as any,
+          estimated_cost: approvedPartsTotal + laborCost,
+        })
         .eq("id", order.id);
     } catch (err) {
       console.warn("Failed to persist sparepart to service_orders in Supabase:", err);
@@ -2143,32 +2257,157 @@ export const financeService = {
 
     if (!partToRemove) return currentParts;
 
-    // 1. Restore stock to inventory
-    await this.adjustStock(
-      partToRemove.product_id,
-      partToRemove.quantity,
-      "in",
-      `Dibatalkan/dihapus dari Tiket Servis #${order.ticket_number} (${partToRemove.quantity} ${partToRemove.product_name})`
-    );
+    const restoreQty =
+      partToRemove.status === "cancelled"
+        ? 0
+        : partToRemove.stock_deducted_qty !== undefined
+        ? Number(partToRemove.stock_deducted_qty) || 0
+        : partToRemove.stock_deducted === false || partToRemove.is_service
+        ? 0
+        : Number(partToRemove.quantity) || 0;
 
-    // 2. Remove from ticket
+    if (restoreQty > 0 && partToRemove.product_id) {
+      await this.adjustStock(
+        partToRemove.product_id,
+        restoreQty,
+        "in",
+        `Dihapus dari Tiket Servis #${order.ticket_number} (${restoreQty} ${partToRemove.product_name})`
+      );
+    }
+
     const updatedParts = currentParts.filter((p) => p.id !== sparepartId);
+    const approvedPartsTotal = updatedParts
+      .filter((p) => p.status !== "cancelled")
+      .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+    const laborCost = Number(currentChecks._service_labor_cost ?? 0);
     const updatedChecks = {
       ...currentChecks,
       _used_spareparts: updatedParts,
     };
 
-    // 3. Persist to service_orders
     try {
       await supabase
         .from("service_orders")
-        .update({ unit_checks: updatedChecks as any })
+        .update({
+          unit_checks: updatedChecks as any,
+          estimated_cost: approvedPartsTotal + laborCost,
+        })
         .eq("id", order.id);
     } catch (err) {
       console.warn("Failed to update spareparts on service_orders:", err);
     }
 
     return updatedParts;
+  },
+
+  async toggleTicketSparepartStatus(
+    order: { id: string; ticket_number: string; unit_checks?: any },
+    sparepartId: string,
+    nextStatus: "approved" | "cancelled"
+  ): Promise<{ updatedParts: TicketSparepart[]; estimatedCost: number }> {
+    const currentChecks = (order.unit_checks || {}) as Record<string, any>;
+    const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
+    const target = currentParts.find((p) => p.id === sparepartId);
+    if (!target) {
+      const existingTotal = currentParts
+        .filter((p) => p.status !== "cancelled")
+        .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+      return {
+        updatedParts: currentParts,
+        estimatedCost: existingTotal + Number(currentChecks._service_labor_cost ?? 0),
+      };
+    }
+
+    const prevStatus = target.status === "cancelled" ? "cancelled" : "approved";
+    if (prevStatus === nextStatus) {
+      const existingTotal = currentParts
+        .filter((p) => p.status !== "cancelled")
+        .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+      return {
+        updatedParts: currentParts,
+        estimatedCost: existingTotal + Number(currentChecks._service_labor_cost ?? 0),
+      };
+    }
+
+    let nextDeducted = Boolean(target.stock_deducted);
+    let nextDeductedQty =
+      target.stock_deducted_qty !== undefined
+        ? Number(target.stock_deducted_qty) || 0
+        : target.stock_deducted === false || target.is_service
+        ? 0
+        : Number(target.quantity) || 0;
+
+    if (nextStatus === "cancelled") {
+      if (nextDeductedQty > 0 && target.product_id) {
+        try {
+          await this.adjustStock(
+            target.product_id,
+            nextDeductedQty,
+            "in",
+            `Pengembalian stok pembatalan parsial Tiket #${order.ticket_number} (${nextDeductedQty} ${target.product_name})`
+          );
+        } catch (err) {
+          console.warn("Failed to restore partial cancelled stock:", err);
+        }
+      }
+      nextDeducted = false;
+      nextDeductedQty = 0;
+    } else if (!target.is_service && target.product_id) {
+      try {
+        const products = await this.getProducts();
+        const prod = products.find((p) => p.id === target.product_id);
+        const avail = Math.max(0, Number(prod?.stock) || 0);
+        const deduct = Math.min(avail, Number(target.quantity) || 1);
+        if (deduct > 0) {
+          await this.adjustStock(
+            target.product_id,
+            -deduct,
+            "out",
+            `Pengaktifan ulang item Tiket #${order.ticket_number} (${deduct} ${target.product_name})`
+          );
+          nextDeducted = true;
+          nextDeductedQty = deduct;
+        }
+      } catch (err) {
+        console.warn("Failed to re-deduct stock on item restore:", err);
+      }
+    }
+
+    const updatedParts: TicketSparepart[] = currentParts.map((p) =>
+      p.id === sparepartId
+        ? {
+            ...p,
+            status: nextStatus,
+            stock_deducted: nextDeducted,
+            stock_deducted_qty: nextDeductedQty,
+          }
+        : p
+    );
+
+    const approvedPartsTotal = updatedParts
+      .filter((p) => p.status !== "cancelled")
+      .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+    const laborCost = Number(currentChecks._service_labor_cost ?? 0);
+    const estimatedCost = approvedPartsTotal + laborCost;
+
+    const updatedChecks: Record<string, any> = {
+      ...currentChecks,
+      _used_spareparts: updatedParts,
+    };
+
+    try {
+      await supabase
+        .from("service_orders")
+        .update({
+          unit_checks: updatedChecks as any,
+          estimated_cost: estimatedCost,
+        })
+        .eq("id", order.id);
+    } catch (err) {
+      console.warn("Failed to persist partial cancellation on service_orders:", err);
+    }
+
+    return { updatedParts, estimatedCost };
   },
 
   async saveTicketServiceAction(
@@ -2209,13 +2448,21 @@ export const financeService = {
     if (!parts || parts.length === 0) return;
 
     for (const part of parts) {
-      if (part.product_id) {
+      const restoreQty =
+        part.status === "cancelled"
+          ? 0
+          : part.stock_deducted_qty !== undefined
+          ? Number(part.stock_deducted_qty) || 0
+          : part.stock_deducted === false || part.is_service
+          ? 0
+          : Number(part.quantity) || 0;
+      if (part.product_id && restoreQty > 0) {
         try {
           await this.adjustStock(
             part.product_id,
-            part.quantity,
+            restoreQty,
             "in",
-            `Pengembalian stok pembatalan tiket servis #${order.ticket_number} (${part.quantity} ${part.product_name})`
+            `Pengembalian stok pembatalan tiket servis #${order.ticket_number} (${restoreQty} ${part.product_name})`
           );
         } catch (err) {
           console.warn(`Failed to return stock for cancelled ticket item ${part.product_id}:`, err);
@@ -2307,7 +2554,9 @@ export const financeService = {
     overrides?: { totalCost?: number; actionNote?: string }
   ): string {
     const checks = (order?.unit_checks || {}) as Record<string, any>;
-    const parts = (checks._used_spareparts || []) as TicketSparepart[];
+    const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
+      (p) => p.status !== "cancelled"
+    );
     const partsTotal = parts.reduce(
       (sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1),
       0
@@ -2876,7 +3125,15 @@ export const financeService = {
             signer_name: q.signer_name || actor?.full_name || cached?.signer_name || null,
             signer_role: q.signer_role || cached?.signer_role || actor?.role || null,
             quotation_type: q.quotation_type || (q.ticket_id || q.ticket_number ? "service" : "goods"),
-            items: itemsMap[q.id] || q.items || cached?.items || [],
+            items: (itemsMap[q.id] || q.items || cached?.items || []).map((it: any) => {
+              const cachedItem = (cached?.items || []).find(
+                (ci) => ci.id === it.id || (ci.description === it.description && ci.quantity === it.quantity)
+              );
+              return {
+                ...it,
+                status: it.status || cachedItem?.status || "approved",
+              };
+            }),
           };
         });
         setLocal(STORAGE_KEYS.QUOTATIONS, dbList);
@@ -3028,7 +3285,7 @@ export const financeService = {
     const settings = await this.getFinanceSettings();
 
     const newQuotationId = `quot-${Date.now()}`;
-    const quotationItems: FinanceQuotationItem[] = payload.items.map((it, idx) => {
+    const quotationItems: FinanceQuotationItem[] = payload.items.map((it: any, idx) => {
       const qty = Math.max(1, Number(it.quantity) || 1);
       const price = Math.max(0, Number(it.unit_price) || 0);
       const lineGross = qty * price;
@@ -3044,11 +3301,14 @@ export const financeService = {
         item_discount: itemDiscount,
         subtotal: Math.max(0, lineGross - itemDiscount),
         is_sparepart: Boolean(it.is_sparepart),
+        status: it.status === "cancelled" ? "cancelled" : "approved",
         created_at: isoNow,
       };
     });
 
-    const subtotal = quotationItems.reduce((sum, item) => sum + item.subtotal, 0);
+    const subtotal = quotationItems
+      .filter((item) => item.status !== "cancelled")
+      .reduce((sum, item) => sum + item.subtotal, 0);
     let total_discount = 0;
     if (payload.discount_type === "percent") {
       total_discount = Math.round((subtotal * (payload.discount_value || 0)) / 100);
@@ -3199,13 +3459,14 @@ export const financeService = {
           item_discount: it.item_discount || 0,
           subtotal: it.subtotal,
           is_sparepart: it.is_sparepart,
+          status: it.status || "approved",
         }));
 
         const { error: itemErr } = await supabase
           .from("finance_quotation_items" as any)
           .insert(dbItems);
 
-        if (itemErr && /unit|item_discount|product_id/i.test(itemErr.message || "")) {
+        if (itemErr && /unit|item_discount|product_id|status/i.test(itemErr.message || "")) {
           await supabase.from("finance_quotation_items" as any).insert(
             quotationItems.map((it) => ({
               quotation_id: createdQuote.id,
@@ -3520,6 +3781,7 @@ export const financeService = {
         unit_price: number;
         item_discount?: number;
         is_sparepart?: boolean;
+        status?: "approved" | "cancelled";
       }[];
       discount_type: "fixed" | "percent";
       discount_value: number;
@@ -3553,11 +3815,14 @@ export const financeService = {
         item_discount: itemDiscount,
         subtotal: Math.max(0, lineGross - itemDiscount),
         is_sparepart: Boolean(it.is_sparepart),
+        status: it.status === "cancelled" ? "cancelled" : "approved",
         created_at: isoNow,
       };
     });
 
-    const subtotal = updatedItems.reduce((sum, item) => sum + item.subtotal, 0);
+    const subtotal = updatedItems
+      .filter((item) => item.status !== "cancelled")
+      .reduce((sum, item) => sum + item.subtotal, 0);
     let total_discount = 0;
     if (payload.discount_type === "percent") {
       total_discount = Math.round((subtotal * (payload.discount_value || 0)) / 100);
@@ -3664,11 +3929,12 @@ export const financeService = {
         item_discount: it.item_discount || 0,
         subtotal: it.subtotal,
         is_sparepart: it.is_sparepart,
+        status: it.status || "approved",
       }));
       const { error: itemErr } = await supabase
         .from("finance_quotation_items" as any)
         .insert(dbItems);
-      if (itemErr && /unit|item_discount|product_id/i.test(itemErr.message || "")) {
+      if (itemErr && /unit|item_discount|product_id|status/i.test(itemErr.message || "")) {
         await supabase.from("finance_quotation_items" as any).insert(
           updatedItems.map((it) => ({
             quotation_id: id,
@@ -3691,6 +3957,137 @@ export const financeService = {
     );
 
     return updatedRecord;
+  },
+
+  async toggleQuotationItemStatus(
+    quotationId: string,
+    itemId: string,
+    nextStatus: "approved" | "cancelled"
+  ): Promise<FinanceQuotation> {
+    const existing = await this.getQuotationById(quotationId);
+    if (!existing) throw new Error("Penawaran tidak ditemukan");
+
+    const isoNow = new Date().toISOString();
+    const targetItem = (existing.items || []).find((it) => it.id === itemId);
+    const updatedItems: FinanceQuotationItem[] = (existing.items || []).map((it) =>
+      it.id === itemId ? { ...it, status: nextStatus } : it
+    );
+
+    const subtotal = updatedItems
+      .filter((it) => it.status !== "cancelled")
+      .reduce((sum, it) => sum + (Number(it.subtotal) || 0), 0);
+
+    let total_discount = 0;
+    if (existing.discount_type === "percent") {
+      total_discount = Math.round((subtotal * (existing.discount_value || 0)) / 100);
+    } else {
+      total_discount = Math.min(subtotal, existing.discount_value || 0);
+    }
+    const netAfterDiscount = Math.max(0, subtotal - total_discount);
+
+    const is_tax_active = Boolean(existing.is_tax_active);
+    const tax_rate = is_tax_active ? Math.max(0, Number(existing.tax_rate) || 0) : 0;
+    const tax_amount = is_tax_active ? Math.max(0, Math.round((netAfterDiscount * tax_rate) / 100)) : 0;
+    const isDeductTax =
+      is_tax_active &&
+      (existing.tax_operation === "deduct" ||
+        (!existing.tax_operation && /pph/i.test(existing.tax_type || "")));
+    const grand_total = is_tax_active
+      ? isDeductTax
+        ? Math.max(0, netAfterDiscount - tax_amount)
+        : netAfterDiscount + tax_amount
+      : netAfterDiscount;
+
+    const updatedQuote: FinanceQuotation = {
+      ...existing,
+      items: updatedItems,
+      subtotal,
+      total_discount,
+      tax_amount,
+      grand_total,
+      updated_at: isoNow,
+    };
+
+    try {
+      await supabase
+        .from("finance_quotation_items" as any)
+        .update({ status: nextStatus })
+        .eq("id", itemId);
+    } catch {
+      // ignore if DB column not yet present; localStorage tracks status
+    }
+
+    try {
+      await supabase
+        .from("finance_quotations" as any)
+        .update({
+          subtotal,
+          total_discount,
+          tax_amount,
+          grand_total,
+          updated_at: isoNow,
+        })
+        .eq("id", quotationId);
+    } catch (err) {
+      console.warn("Failed to update quotation totals in Supabase:", err);
+    }
+
+    const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+    setLocal(
+      STORAGE_KEYS.QUOTATIONS,
+      localQuotes.map((q) => (q.id === quotationId ? updatedQuote : q))
+    );
+
+    // If linked to a service ticket, also sync matching sparepart status & stock
+    if (existing.ticket_id && targetItem) {
+      try {
+        const { data: ticketData } = await supabase
+          .from("service_orders")
+          .select("id, ticket_number, unit_checks")
+          .eq("id", existing.ticket_id)
+          .maybeSingle();
+
+        if (ticketData) {
+          const checks = (ticketData.unit_checks || {}) as Record<string, any>;
+          const usedParts = (checks._used_spareparts || []) as TicketSparepart[];
+          const matchingPart = usedParts.find(
+            (p) =>
+              (targetItem.product_id && p.product_id === targetItem.product_id) ||
+              p.product_name.toLowerCase() === targetItem.description.toLowerCase()
+          );
+
+          if (matchingPart) {
+            await this.toggleTicketSparepartStatus(ticketData as any, matchingPart.id, nextStatus);
+          }
+
+          const refreshedTicket = await supabase
+            .from("service_orders")
+            .select("unit_checks")
+            .eq("id", existing.ticket_id)
+            .maybeSingle();
+          const refreshedChecks = (refreshedTicket.data?.unit_checks || checks) as Record<string, any>;
+
+          await supabase
+            .from("service_orders")
+            .update({
+              unit_checks: {
+                ...refreshedChecks,
+                _latest_quotation: {
+                  ...(refreshedChecks._latest_quotation || {}),
+                  id: quotationId,
+                  quotation_number: existing.quotation_number,
+                  grand_total,
+                },
+              } as any,
+            })
+            .eq("id", existing.ticket_id);
+        }
+      } catch (err) {
+        console.warn("Failed to sync partial quotation item toggle to ticket:", err);
+      }
+    }
+
+    return updatedQuote;
   },
 
   async dismissTicketAccPopup(

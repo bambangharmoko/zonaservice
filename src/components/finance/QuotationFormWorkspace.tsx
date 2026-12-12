@@ -17,6 +17,7 @@ import {
   getQuotationPaymentTerms,
 } from "@/components/finance/QuotationPreviewDialog";
 import { CustomerAutocompleteInput } from "@/components/finance/CustomerAutocompleteInput";
+import { UnifiedInventoryModal } from "@/components/finance/UnifiedInventoryForm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,6 +47,7 @@ import {
   Info,
   ArrowRight,
   RotateCcw,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -59,6 +61,7 @@ interface QuotationItemDraft {
   unit_price: number;
   item_discount: number;
   is_sparepart?: boolean;
+  status?: "approved" | "cancelled";
 }
 
 export interface QuotationFormWorkspaceProps {
@@ -117,6 +120,7 @@ export function QuotationFormWorkspace({
   const [saveNewCustomer, setSaveNewCustomer] = useState(true);
   const [productSearch, setProductSearch] = useState("");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [newProductModalOpen, setNewProductModalOpen] = useState(false);
 
   // Form Fields
   const [customerName, setCustomerName] = useState("");
@@ -209,6 +213,7 @@ export function QuotationFormWorkspace({
         unit_price: it.unit_price,
         item_discount: it.item_discount || 0,
         is_sparepart: it.is_sparepart,
+        status: it.status === "cancelled" ? "cancelled" : "approved",
       }))
     );
     setDiscountType(editingQuotation.discount_type || "fixed");
@@ -347,7 +352,9 @@ export function QuotationFormWorkspace({
     const actionNote = checks._technician_action_note || "";
     setTechDiagnosis(actionNote || "Pengecekan komponen & kelistrikan modul selesai.");
 
-    const parts = (checks._used_spareparts || []) as TicketSparepart[];
+    const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
+      (p) => p.status !== "cancelled"
+    );
     const laborCost = Number(checks._service_labor_cost ?? order.estimated_cost ?? 0);
 
     const initialItems: QuotationItemDraft[] = [];
@@ -357,10 +364,11 @@ export function QuotationFormWorkspace({
         product_id: p.product_id || null,
         description: `Penggantian ${p.product_name}`,
         quantity: p.quantity,
-        unit: "Pcs",
+        unit: p.unit || "Pcs",
         unit_price: p.selling_price,
         item_discount: 0,
-        is_sparepart: true,
+        is_sparepart: !p.is_service,
+        status: "approved",
       });
     });
 
@@ -465,6 +473,16 @@ export function QuotationFormWorkspace({
     });
   };
 
+  const handleToggleItemStatus = (index: number) => {
+    setQuotationItems((prev) =>
+      prev.map((it, i) =>
+        i === index
+          ? { ...it, status: it.status === "cancelled" ? "approved" : "cancelled" }
+          : it
+      )
+    );
+  };
+
   const calcItemSubtotal = (it: QuotationItemDraft) => {
     const gross = (Number(it.unit_price) || 0) * (Number(it.quantity) || 1);
     const disc = Math.min(gross, Math.max(0, Number(it.item_discount) || 0));
@@ -472,7 +490,9 @@ export function QuotationFormWorkspace({
   };
 
   const formSubtotal = useMemo(() => {
-    return quotationItems.reduce((acc, it) => acc + calcItemSubtotal(it), 0);
+    return quotationItems
+      .filter((it) => it.status !== "cancelled")
+      .reduce((acc, it) => acc + calcItemSubtotal(it), 0);
   }, [quotationItems]);
 
   const formDiscount = useMemo(() => {
@@ -589,15 +609,60 @@ export function QuotationFormWorkspace({
         }
       }
 
-      const mappedItems = quotationItems.map((it) => ({
-        product_id: it.product_id || null,
-        description: it.description.trim(),
-        quantity: Number(it.quantity) || 1,
-        unit: it.unit.trim() || "Pcs",
-        unit_price: Number(it.unit_price) || 0,
-        item_discount: Number(it.item_discount) || 0,
-        is_sparepart: Boolean(it.is_sparepart),
-      }));
+      const mappedItems = await Promise.all(
+        quotationItems.map(async (it) => {
+          let resolvedProductId = it.product_id || null;
+          const trimmedDesc = it.description.trim();
+
+          // Mandatory Auto-Sync: any manual item entered in Goods Quotation without a Master Inventory link
+          // is automatically created in finance_products with stock = 0 (or Jasa if unit === "Jasa").
+          if (
+            quotationType === "goods" &&
+            !resolvedProductId &&
+            trimmedDesc &&
+            it.status !== "cancelled"
+          ) {
+            const existingByName = products.find(
+              (p) => p.name.toLowerCase() === trimmedDesc.toLowerCase()
+            );
+            if (existingByName) {
+              resolvedProductId = existingByName.id;
+            } else {
+              try {
+                const isSvcUnit = (it.unit || "").trim().toLowerCase() === "jasa";
+                const autoCreated = await financeService.createProduct({
+                  sku: null,
+                  name: trimmedDesc,
+                  category: isSvcUnit ? "Jasa" : "Sparepart",
+                  purchase_price: 0,
+                  selling_price: Number(it.unit_price) || 0,
+                  stock: 0,
+                  min_stock: isSvcUnit ? 0 : 2,
+                  unit: it.unit.trim() || (isSvcUnit ? "Jasa" : "Pcs"),
+                  is_service: isSvcUnit,
+                  description: "Auto-sync dari Form Penawaran Barang",
+                });
+                resolvedProductId = autoCreated.id;
+              } catch (syncErr) {
+                console.warn("Auto-sync product on quotation save warning:", syncErr);
+              }
+            }
+          }
+
+          return {
+            product_id: resolvedProductId,
+            description: trimmedDesc,
+            quantity: Number(it.quantity) || 1,
+            unit: it.unit.trim() || "Pcs",
+            unit_price: Number(it.unit_price) || 0,
+            item_discount: Number(it.item_discount) || 0,
+            is_sparepart: Boolean(it.is_sparepart),
+            status: (it.status === "cancelled" ? "cancelled" : "approved") as
+              | "approved"
+              | "cancelled",
+          };
+        })
+      );
 
       let savedQuote: FinanceQuotation;
       if (isEdit && editingQuotation) {
@@ -1006,16 +1071,26 @@ export function QuotationFormWorkspace({
                 ? "3. Rincian Penawaran Barang (Dari Stok / Custom)"
                 : "4. Rincian Estimasi Biaya (Itemized Table)"}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {quotationType === "goods" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-                  onClick={() => setProductPickerOpen(true)}
-                >
-                  <ShoppingCart className="h-3 w-3" /> Pilih dari Stok Barang
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                    onClick={() => setProductPickerOpen(true)}
+                  >
+                    <ShoppingCart className="h-3 w-3" /> Pilih dari Master Stok
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs bg-blue-600 hover:bg-blue-700 text-white gap-1"
+                    onClick={() => setNewProductModalOpen(true)}
+                  >
+                    <Plus className="h-3 w-3" /> Input Barang / Jasa Baru
+                  </Button>
+                </>
               )}
               <Button
                 type="button"
@@ -1025,7 +1100,7 @@ export function QuotationFormWorkspace({
                 onClick={handleAddCustomItem}
               >
                 <Plus className="h-3 w-3 mr-1" />{" "}
-                {quotationType === "goods" ? "Item Custom" : "Tambah Baris Biaya"}
+                {quotationType === "goods" ? "Baris Cepat" : "Tambah Baris Biaya"}
               </Button>
             </div>
           </div>
@@ -1034,7 +1109,7 @@ export function QuotationFormWorkspace({
             <div className="p-4 rounded-lg border border-dashed text-center text-muted-foreground space-y-2">
               <Package className="h-6 w-6 mx-auto opacity-50 text-emerald-500" />
               <p>Belum ada barang dipilih.</p>
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button
                   type="button"
                   size="sm"
@@ -1043,6 +1118,14 @@ export function QuotationFormWorkspace({
                   onClick={() => setProductPickerOpen(true)}
                 >
                   Pilih dari Master Stok Barang
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                  onClick={() => setNewProductModalOpen(true)}
+                >
+                  + Input Barang / Jasa Baru (Auto-Sync Stok)
                 </Button>
                 <Button
                   type="button"
@@ -1057,20 +1140,56 @@ export function QuotationFormWorkspace({
             </div>
           ) : (
             <div className="space-y-2">
-              {quotationItems.map((item, idx) => (
+              {quotationItems.map((item, idx) => {
+                const isCancelled = item.status === "cancelled";
+                return (
                 <div
                   key={idx}
-                  className="p-2.5 rounded-lg bg-muted/30 border space-y-2"
+                  className={`p-2.5 rounded-lg border space-y-2 transition-colors ${
+                    isCancelled ? "bg-rose-500/5 border-rose-500/30 opacity-75" : "bg-muted/30"
+                  }`}
                 >
                   <div className="flex items-center gap-2">
                     <Input
                       placeholder="Nama barang atau deskripsi jasa..."
                       value={item.description}
+                      disabled={isCancelled}
                       onChange={(e) =>
                         handleItemChange(idx, "description", e.target.value)
                       }
-                      className="h-8 text-xs flex-1"
+                      className={`h-8 text-xs flex-1 ${isCancelled ? "line-through text-muted-foreground" : ""}`}
                     />
+                    {isCancelled && (
+                      <Badge variant="destructive" className="text-[10px] shrink-0">
+                        Dibatalkan
+                      </Badge>
+                    )}
+                    <Button
+                      type="button"
+                      variant={isCancelled ? "outline" : "ghost"}
+                      size="sm"
+                      className={`h-8 px-2 text-[11px] shrink-0 gap-1 ${
+                        isCancelled
+                          ? "text-emerald-500 border-emerald-500/40 hover:bg-emerald-500/10"
+                          : "text-amber-500 hover:bg-amber-500/10"
+                      }`}
+                      onClick={() => handleToggleItemStatus(idx)}
+                      title={
+                        isCancelled
+                          ? "Aktifkan kembali item dalam penawaran"
+                          : "Batalkan item secara parsial & hitung ulang total"
+                      }
+                    >
+                      {isCancelled ? (
+                        <>
+                          <RotateCcw className="h-3 w-3" /> Aktifkan
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="h-3 w-3" /> Batalkan Item
+                        </>
+                      )}
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -1164,13 +1283,20 @@ export function QuotationFormWorkspace({
                       <label className="text-[10px] text-muted-foreground block mb-0.5">
                         Total Item
                       </label>
-                      <div className="font-mono text-xs font-bold text-foreground h-7 flex items-center justify-end">
+                      <div
+                        className={`font-mono text-xs font-bold h-7 flex items-center justify-end ${
+                          isCancelled
+                            ? "line-through text-muted-foreground"
+                            : "text-foreground"
+                        }`}
+                      >
                         {formatRupiah(calcItemSubtotal(item))}
                       </div>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               <datalist id="unit-presets-list">
                 {UNIT_PRESETS.map((u) => (
@@ -1518,14 +1644,27 @@ export function QuotationFormWorkspace({
           </DialogHeader>
 
           <div className="space-y-3 flex-1 overflow-hidden flex flex-col">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Cari nama barang, SKU, atau kategori..."
-                className="pl-9 h-9 text-xs"
-                value={productSearch}
-                onChange={(e) => setProductSearch(e.target.value)}
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Cari nama barang, SKU, atau kategori..."
+                  className="pl-9 h-9 text-xs"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0"
+                onClick={() => {
+                  setProductPickerOpen(false);
+                  setNewProductModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Barang / Jasa Baru
+              </Button>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
@@ -1609,6 +1748,29 @@ export function QuotationFormWorkspace({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* UNIFIED INVENTORY MODAL: INPUT BARANG / JASA BARU ON-THE-FLY -> AUTO-SYNC KE STOK */}
+      <UnifiedInventoryModal
+        open={newProductModalOpen}
+        onOpenChange={setNewProductModalOpen}
+        mode="quotation_goods"
+        onSuccess={(createdProd, qty) => {
+          const isSvc = Boolean(createdProd.is_service || createdProd.category === "Jasa");
+          setQuotationItems((prev) => [
+            ...prev,
+            {
+              product_id: createdProd.id,
+              description: createdProd.name,
+              quantity: Math.max(1, Number(qty) || 1),
+              unit: createdProd.unit || (isSvc ? "Jasa" : "Pcs"),
+              unit_price: createdProd.selling_price,
+              item_discount: 0,
+              is_sparepart: !isSvc,
+              status: "approved",
+            },
+          ]);
+        }}
+      />
 
       {/* MODAL PICKER: PILIH TIKET SERVIS */}
       <Dialog open={ticketSelectorOpen} onOpenChange={setTicketSelectorOpen}>

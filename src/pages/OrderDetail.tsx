@@ -59,7 +59,10 @@ import {
   PartyPopper,
   Copy,
   ShieldCheck,
+  XCircle,
+  RotateCcw,
 } from "lucide-react";
+import { UnifiedInventoryModal } from "@/components/finance/UnifiedInventoryForm";
 import {
   financeService,
   FinanceProduct,
@@ -311,9 +314,11 @@ export default function OrderDetailPage() {
   const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
   const [availableProducts, setAvailableProducts] = useState<FinanceProduct[]>([]);
   const [addPartModalOpen, setAddPartModalOpen] = useState(false);
+  const [newPartModalOpen, setNewPartModalOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [partQty, setPartQty] = useState<number>(1);
   const [addingPartLoading, setAddingPartLoading] = useState(false);
+  const [togglingPartId, setTogglingPartId] = useState<string | null>(null);
   const [techActionNote, setTechActionNote] = useState<string>("");
   const [techLaborCost, setTechLaborCost] = useState<number>(0);
   const [isPureService, setIsPureService] = useState<boolean>(false);
@@ -324,9 +329,8 @@ export default function OrderDetailPage() {
   const handleOpenAddPart = async () => {
     try {
       const prods = await financeService.getProducts();
-      const inStock = prods.filter((p) => p.stock > 0);
-      setAvailableProducts(inStock);
-      if (inStock.length > 0) setSelectedProductId(inStock[0].id);
+      setAvailableProducts(prods);
+      if (prods.length > 0) setSelectedProductId(prods[0].id);
       setPartQty(1);
       setAddPartModalOpen(true);
     } catch (err: any) {
@@ -345,10 +349,6 @@ export default function OrderDetailPage() {
       toast.error("Kuantitas harus minimal 1");
       return;
     }
-    if (prod.stock < partQty) {
-      toast.error(`Sisa stok tersedia hanya ${prod.stock} ${prod.unit}`);
-      return;
-    }
 
     setAddingPartLoading(true);
     try {
@@ -363,12 +363,51 @@ export default function OrderDetailPage() {
           _is_pure_service: false,
         },
       }));
-      toast.success(`Sparepart "${prod.name}" berhasil ditambahkan & stok dipotong (-${partQty})`);
+      const isServiceItem = Boolean(prod.is_service || prod.category === "Jasa");
+      const deducted = isServiceItem ? 0 : Math.min(Math.max(0, prod.stock), partQty);
+      toast.success(
+        deducted > 0
+          ? `Item "${prod.name}" berhasil ditambahkan & stok terpotong (-${deducted})`
+          : `Item "${prod.name}" berhasil ditambahkan ke estimasi tiket`
+      );
       setAddPartModalOpen(false);
     } catch (err: any) {
-      toast.error(err.message || "Gagal menambahkan sparepart");
+      toast.error(err.message || "Gagal menambahkan item");
     } finally {
       setAddingPartLoading(false);
+    }
+  };
+
+  const handleToggleSparepartStatus = async (
+    sparepartId: string,
+    nextStatus: "approved" | "cancelled"
+  ) => {
+    if (!order) return;
+    setTogglingPartId(sparepartId);
+    try {
+      const { updatedParts, estimatedCost } = await financeService.toggleTicketSparepartStatus(
+        order,
+        sparepartId,
+        nextStatus
+      );
+      setTicketSpareparts(updatedParts);
+      setOrder((prev: any) => ({
+        ...prev,
+        estimated_cost: estimatedCost,
+        unit_checks: {
+          ...(prev?.unit_checks || {}),
+          _used_spareparts: updatedParts,
+        },
+      }));
+      toast.success(
+        nextStatus === "cancelled"
+          ? "Item dibatalkan dari estimasi & total biaya diperbarui otomatis"
+          : "Item diaktifkan kembali & total biaya diperbarui"
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal memperbarui status item");
+    } finally {
+      setTogglingPartId(null);
     }
   };
 
@@ -1216,15 +1255,17 @@ export default function OrderDetailPage() {
       const laborCost = Number(currentChecks._service_labor_cost ?? order.estimated_cost ?? 0);
       const actionNote = currentChecks._technician_action_note || "";
 
-      // Auto-fill invoice items dari sparepart yang terpasang & estimasi jasa
+      // Auto-fill invoice items dari sparepart aktif (kecuali yang dibatalkan) & estimasi jasa
       const items: InvoiceItem[] = [];
 
-      parts.forEach((p) => {
-        items.push({
-          description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
-          amount: p.selling_price * p.quantity,
+      parts
+        .filter((p) => p.status !== "cancelled")
+        .forEach((p) => {
+          items.push({
+            description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+            amount: p.selling_price * p.quantity,
+          });
         });
-      });
 
       if (laborCost > 0 || actionNote) {
         items.push({
@@ -1280,16 +1321,17 @@ export default function OrderDetailPage() {
   const openConfirmationModal = () => {
     const diagUpdate = [...updates].reverse().find((u) => u.status === "Menunggu Persetujuan Pelanggan" && u.description);
     setConfirmDiagnosisData(diagUpdate?.description || techActionNote || "Tidak ada data diagnosa");
-    if (ticketSpareparts.length > 0) {
+    const activeParts = ticketSpareparts.filter((p) => p.status !== "cancelled");
+    if (activeParts.length > 0) {
       setConfirmSpareParts(
-        ticketSpareparts.map((p) => `${p.product_name} (x${p.quantity})`).join(", ")
+        activeParts.map((p) => `${p.product_name} (x${p.quantity})`).join(", ")
       );
     } else if (isPureService) {
       setConfirmSpareParts("Jasa Murni (Tanpa Sparepart)");
     } else {
       setConfirmSpareParts("");
     }
-    const partsTotal = ticketSpareparts.reduce(
+    const partsTotal = activeParts.reduce(
       (sum, p) => sum + p.selling_price * p.quantity,
       0
     );
@@ -1378,10 +1420,9 @@ export default function OrderDetailPage() {
             }
           : prev
       );
-      const partsTotal = ticketSpareparts.reduce(
-        (sum, p) => sum + p.selling_price * p.quantity,
-        0
-      );
+      const partsTotal = ticketSpareparts
+        .filter((p) => p.status !== "cancelled")
+        .reduce((sum, p) => sum + p.selling_price * p.quantity, 0);
       const totalEstimate = partsTotal + (Number(techLaborCost) || 0);
       const msg = financeService.buildCustomerApprovalWhatsAppMessage(order, token, {
         totalCost: totalEstimate > 0 ? totalEstimate : undefined,
@@ -1606,15 +1647,16 @@ export default function OrderDetailPage() {
     if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
       if (!validateEstimateForApproval()) return;
 
-      const partsTotal = ticketSpareparts.reduce(
+      const activeParts = ticketSpareparts.filter((p) => p.status !== "cancelled");
+      const partsTotal = activeParts.reduce(
         (sum, p) => sum + p.selling_price * p.quantity,
         0
       );
       const laborVal = Number(techLaborCost || 0);
       const totalEstimate = partsTotal + laborVal;
       const partsSummaryText =
-        ticketSpareparts.length > 0
-          ? ticketSpareparts
+        activeParts.length > 0
+          ? activeParts
               .map(
                 (p) =>
                   `${p.product_name} (${p.quantity}x @ Rp ${p.selling_price.toLocaleString("id-ID")})`
@@ -2871,15 +2913,25 @@ export default function OrderDetailPage() {
               </p>
             </div>
             {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleOpenAddPart}
-                className="text-xs h-8 gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10 shrink-0 self-start sm:self-auto"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Pilih Sparepart</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleOpenAddPart}
+                  className="text-xs h-8 gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Pilih dari Stok</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => setNewPartModalOpen(true)}
+                  className="text-xs h-8 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ Input Barang / Jasa Baru</span>
+                </Button>
+              </div>
             )}
           </CardHeader>
           <CardContent className="space-y-4 pt-1">
@@ -2887,7 +2939,7 @@ export default function OrderDetailPage() {
             {ticketSpareparts.length === 0 ? (
               <div className="space-y-2.5">
                 <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
-                  Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat menambahkan sparepart sekarang atau nanti saat pengerjaan.
+                  Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat memilih barang dari stok (termasuk stok 0) atau menginput barang/jasa baru on-the-fly.
                 </div>
                 <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
                   <Checkbox
@@ -2908,44 +2960,139 @@ export default function OrderDetailPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between">
-                  <span>Daftar Sparepart / Komponen Terpakai</span>
-                  <Badge variant="secondary" className="text-[10px]">
-                    {ticketSpareparts.length} Komponen
-                  </Badge>
+                <div className="text-[11px] font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between gap-2 flex-wrap">
+                  <span>Daftar Komponen / Jasa Terpakai</span>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="secondary" className="text-[10px]">
+                      {ticketSpareparts.filter((p) => p.status !== "cancelled").length} Aktif
+                    </Badge>
+                    {ticketSpareparts.some((p) => p.status === "cancelled") && (
+                      <Badge variant="destructive" className="text-[10px]">
+                        {ticketSpareparts.filter((p) => p.status === "cancelled").length} Dibatalkan
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <div className="divide-y divide-border/60 border rounded-lg bg-card/50 overflow-hidden">
-                  {ticketSpareparts.map((p) => (
-                    <div key={p.id} className="p-3 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-foreground truncate">{p.product_name}</p>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
-                          {p.sku && <span className="font-mono">SKU: {p.sku}</span>}
-                          <span>Kuantitas: <strong className="text-foreground">{p.quantity} item</strong></span>
-                          <span>Harga: Rp {p.selling_price.toLocaleString("id-ID")}</span>
+                  {ticketSpareparts.map((p) => {
+                    const isCancelled = p.status === "cancelled";
+                    const canPartialCancel =
+                      canUpdateStatus &&
+                      (order.status === "Diagnosa" ||
+                        order.status === "Menunggu Persetujuan Pelanggan");
+                    return (
+                      <div
+                        key={p.id}
+                        className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs transition-colors ${
+                          isCancelled ? "bg-rose-500/5 opacity-75" : ""
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p
+                              className={`font-semibold truncate ${
+                                isCancelled ? "line-through text-muted-foreground" : "text-foreground"
+                              }`}
+                            >
+                              {p.product_name}
+                            </p>
+                            {p.is_service && (
+                              <Badge variant="outline" className="text-[10px] border-indigo-400/40 text-indigo-400">
+                                Jasa
+                              </Badge>
+                            )}
+                            {isCancelled && (
+                              <Badge variant="destructive" className="text-[10px]">
+                                Dibatalkan
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
+                            {p.sku && <span className="font-mono">SKU: {p.sku}</span>}
+                            <span>
+                              Kuantitas: <strong className="text-foreground">{p.quantity} {p.unit || "item"}</strong>
+                            </span>
+                            <span>Harga: Rp {p.selling_price.toLocaleString("id-ID")}</span>
+                            {!isCancelled && p.stock_deducted === false && !p.is_service && (
+                              <span className="text-amber-500 font-medium">• Stok gudang 0 (Pre-order)</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span
+                            className={`font-bold ${
+                              isCancelled ? "line-through text-muted-foreground" : "text-emerald-400"
+                            }`}
+                          >
+                            Rp {(p.selling_price * p.quantity).toLocaleString("id-ID")}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {canPartialCancel && (
+                              <Button
+                                size="sm"
+                                variant={isCancelled ? "outline" : "ghost"}
+                                disabled={togglingPartId === p.id}
+                                onClick={() =>
+                                  handleToggleSparepartStatus(
+                                    p.id,
+                                    isCancelled ? "approved" : "cancelled"
+                                  )
+                                }
+                                className={`h-7 px-2 text-[11px] gap-1 ${
+                                  isCancelled
+                                    ? "text-emerald-500 border-emerald-500/40 hover:bg-emerald-500/10"
+                                    : "text-amber-500 hover:bg-amber-500/10"
+                                }`}
+                                title={
+                                  isCancelled
+                                    ? "Aktifkan kembali item ini"
+                                    : "Batalkan item secara parsial & hitung ulang total"
+                                }
+                              >
+                                {isCancelled ? (
+                                  <>
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span>Aktifkan</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle className="h-3 w-3" />
+                                    <span>Batalkan Item</span>
+                                  </>
+                                )}
+                              </Button>
+                            )}
+                            {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRemoveSparepart(p.id)}
+                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                                title="Hapus permanen dari tiket & kembalikan stok"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-bold text-emerald-400">
-                          Rp {(p.selling_price * p.quantity).toLocaleString("id-ID")}
-                        </span>
-                        {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleRemoveSparepart(p.id)}
-                            className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
-                            title="Hapus dari tiket & kembalikan stok"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between text-xs px-2 py-1.5 rounded bg-muted/40">
+                  <span className="text-muted-foreground font-medium">
+                    Subtotal Item Aktif (Tidak termasuk yang dibatalkan):
+                  </span>
+                  <span className="font-bold text-emerald-500 font-mono">
+                    Rp{" "}
+                    {ticketSpareparts
+                      .filter((p) => p.status !== "cancelled")
+                      .reduce((sum, p) => sum + p.selling_price * p.quantity, 0)
+                      .toLocaleString("id-ID")}
+                  </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground italic">
-                  * Stok barang di atas otomatis terpotong saat disimpan di tiket ini, dan tidak akan dipotong ulang saat nota kasir dibuat oleh Finance.
+                  * Stok barang yang tersedia otomatis terpotong saat ditambahkan, dan langsung dikembalikan jika item dibatalkan/dihapus. Item baru yang diinput langsung otomatis masuk ke Master Stok Barang.
                 </p>
               </div>
             )}
@@ -3605,22 +3752,24 @@ export default function OrderDetailPage() {
                   )}
                   <div className="space-y-1">
                     <p className="text-muted-foreground font-medium">Rincian Sparepart / Komponen:</p>
-                    {ticketSpareparts.length > 0 ? (
+                    {ticketSpareparts.filter((p) => p.status !== "cancelled").length > 0 ? (
                       <ul className="space-y-0.5 pl-3 list-disc text-foreground">
-                        {ticketSpareparts.map((p) => (
-                          <li key={p.id}>
-                            <span className="font-medium">{p.product_name}</span> ({p.quantity}x @ Rp{" "}
-                            {p.selling_price.toLocaleString("id-ID")}) ={" "}
-                            <strong>Rp {(p.selling_price * p.quantity).toLocaleString("id-ID")}</strong>
-                          </li>
-                        ))}
+                        {ticketSpareparts
+                          .filter((p) => p.status !== "cancelled")
+                          .map((p) => (
+                            <li key={p.id}>
+                              <span className="font-medium">{p.product_name}</span> ({p.quantity}x @ Rp{" "}
+                              {p.selling_price.toLocaleString("id-ID")}) ={" "}
+                              <strong>Rp {(p.selling_price * p.quantity).toLocaleString("id-ID")}</strong>
+                            </li>
+                          ))}
                       </ul>
                     ) : (
                       <p className="pl-2 font-medium text-foreground">
                         •{" "}
                         {isPureService
                           ? "Jasa Murni (Tanpa Sparepart)"
-                          : "Tidak ada sparepart dipilih (opsional pada estimasi awal)"}
+                          : "Tidak ada sparepart aktif (opsional pada estimasi awal)"}
                       </p>
                     )}
                   </div>
@@ -3635,10 +3784,10 @@ export default function OrderDetailPage() {
                     <span>
                       Rp{" "}
                       {(
-                        ticketSpareparts.reduce(
-                          (s, p) => s + p.selling_price * p.quantity,
-                          0
-                        ) + Number(techLaborCost || 0)
+                        ticketSpareparts
+                          .filter((p) => p.status !== "cancelled")
+                          .reduce((s, p) => s + p.selling_price * p.quantity, 0) +
+                        Number(techLaborCost || 0)
                       ).toLocaleString("id-ID")}
                     </span>
                   </div>
@@ -3940,32 +4089,54 @@ export default function OrderDetailPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Wrench className="h-5 w-5 text-emerald-500" />
-              <span>Pilih Sparepart dari Stok</span>
+              <span>Pilih / Tambah Komponen &amp; Jasa Estimasi</span>
             </DialogTitle>
             <DialogDescription>
-              Pilih komponen/barang yang diganti. Stok inventaris akan otomatis berkurang saat disimpan.
+              Pilih barang/jasa dari Master Stok (termasuk stok 0) atau buat item baru on-the-fly yang langsung tersinkronisasi ke Master Stok.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setAddPartModalOpen(false);
+                  setNewPartModalOpen(true);
+                }}
+                className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ Input Barang / Jasa Baru (Auto-Sync Master Stok)</span>
+              </Button>
+            </div>
+
             {availableProducts.length === 0 ? (
               <div className="p-4 rounded-lg bg-muted text-center text-muted-foreground">
-                Tidak ada stok barang/sparepart yang tersedia di inventaris.
+                Belum ada item di Master Stok Barang. Klik tombol biru di atas untuk membuat item baru.
               </div>
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Pilih Barang / Komponen</Label>
+                  <Label className="text-xs font-semibold">Pilih Barang / Jasa dari Master Stok</Label>
                   <Select value={selectedProductId} onValueChange={setSelectedProductId}>
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Pilih barang..." />
+                      <SelectValue placeholder="Pilih barang / jasa..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {availableProducts.map((p) => (
-                        <SelectItem key={p.id} value={p.id} className="text-xs">
-                          {p.name} (Sisa: {p.stock} {p.unit}) — Rp {p.selling_price.toLocaleString("id-ID")}
-                        </SelectItem>
-                      ))}
+                      {availableProducts.map((p) => {
+                        const isSvc = Boolean(p.is_service || p.category === "Jasa");
+                        return (
+                          <SelectItem key={p.id} value={p.id} className="text-xs">
+                            {p.name}{" "}
+                            {isSvc
+                              ? "(Layanan Jasa)"
+                              : `(Stok: ${p.stock} ${p.unit})`}{" "}
+                            — Rp {p.selling_price.toLocaleString("id-ID")}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </div>
@@ -3986,13 +4157,27 @@ export default function OrderDetailPage() {
                     {(() => {
                       const p = availableProducts.find((item) => item.id === selectedProductId);
                       if (!p) return null;
+                      const isSvc = Boolean(p.is_service || p.category === "Jasa");
                       return (
                         <>
                           <p className="font-semibold text-foreground">{p.name}</p>
                           <div className="flex justify-between text-muted-foreground">
                             <span>Kategori: {p.category}</span>
-                            <span>Sisa Stok: <strong className="text-foreground">{p.stock} {p.unit}</strong></span>
+                            <span>
+                              {isSvc ? (
+                                <strong className="text-indigo-400">Layanan Jasa</strong>
+                              ) : (
+                                <>
+                                  Sisa Stok: <strong className="text-foreground">{p.stock} {p.unit}</strong>
+                                </>
+                              )}
+                            </span>
                           </div>
+                          {!isSvc && p.stock === 0 && (
+                            <p className="text-amber-500 font-medium">
+                              Stok gudang saat ini 0 — tetap dapat ditambahkan ke estimasi tanpa memblokir input.
+                            </p>
+                          )}
                           <div className="flex justify-between pt-1 border-t border-border/40 font-semibold">
                             <span>Total Harga:</span>
                             <span className="text-emerald-400 font-bold">
@@ -4018,11 +4203,38 @@ export default function OrderDetailPage() {
               disabled={addingPartLoading || availableProducts.length === 0}
               className="gradient-primary"
             >
-              {addingPartLoading ? "Menyimpan & Memotong Stok..." : "Gunakan Sparepart"}
+              {addingPartLoading ? "Menyimpan..." : "Tambahkan ke Estimasi"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Unified Modal: Input Barang / Jasa Baru On-The-Fly -> Auto-Sync ke Master Stok & Tambah ke Tiket */}
+      <UnifiedInventoryModal
+        open={newPartModalOpen}
+        onOpenChange={setNewPartModalOpen}
+        mode="ticket_estimation"
+        defaultQuantity={partQty}
+        onSuccess={async (createdProd, qty) => {
+          if (!order) return;
+          const updated = await financeService.addSparepartToTicket(
+            order,
+            createdProd,
+            qty || 1,
+            user?.id
+          );
+          setTicketSpareparts(updated);
+          setIsPureService(false);
+          setOrder((prev: any) => ({
+            ...prev,
+            unit_checks: {
+              ...(prev?.unit_checks || {}),
+              _used_spareparts: updated,
+              _is_pure_service: false,
+            },
+          }));
+        }}
+      />
 
       {/* Rollback Siap diAmbil → Perbaikan (All roles, mandatory note) */}
       <Dialog open={rollbackToPerbaikanOpen} onOpenChange={setRollbackToPerbaikanOpen}>

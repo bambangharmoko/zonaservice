@@ -236,6 +236,30 @@ export function QuotationsManagementTab({
     }
   };
 
+  const handleToggleQuotationItemStatus = async (
+    quote: FinanceQuotation,
+    itemId: string,
+    nextStatus: "approved" | "cancelled"
+  ) => {
+    try {
+      const updated = await financeService.toggleQuotationItemStatus(
+        quote.id,
+        itemId,
+        nextStatus
+      );
+      setPreviewQuotation(updated);
+      setQuotations((prev) => prev.map((q) => (q.id === updated.id ? updated : q)));
+      toast.success(
+        nextStatus === "cancelled"
+          ? "Item penawaran dibatalkan & Grand Total / DP diperbarui otomatis"
+          : "Item penawaran diaktifkan kembali & total diperbarui"
+      );
+      await loadAllData(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal memperbarui status item penawaran");
+    }
+  };
+
   const handleRejectQuotation = async () => {
     if (!rejectConfirmTarget) return;
     setRejecting(true);
@@ -744,6 +768,14 @@ export function QuotationsManagementTab({
                             Ditolak
                           </Badge>
                         )}
+                        {quote.items?.some((it) => it.status === "cancelled") && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] border-rose-500/40 bg-rose-500/10 text-rose-500"
+                          >
+                            {quote.items.filter((it) => it.status === "cancelled").length} Item Dibatalkan
+                          </Badge>
+                        )}
                       </div>
 
                       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -1007,6 +1039,7 @@ export function QuotationsManagementTab({
         }}
         onApprove={(q) => setApproveConfirmTarget(q)}
         onReject={(q) => setRejectConfirmTarget(q)}
+        onToggleItemStatus={handleToggleQuotationItemStatus}
       />
 
       {/* PENGATURAN TANDA TANGAN DIGITAL & REKENING */}

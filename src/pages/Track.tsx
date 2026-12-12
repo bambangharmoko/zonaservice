@@ -635,12 +635,25 @@ export default function TrackPage() {
                           Rincian Sparepart / Komponen:
                         </span>
                         <ul className="space-y-0.5 pl-3 list-disc text-foreground">
-                          {tokenCheck.spareparts.map((sp: any, idx: number) => (
-                            <li key={idx}>
-                              {sp.product_name} ({sp.quantity || 1}x @ Rp{" "}
-                              {Number(sp.selling_price || 0).toLocaleString("id-ID")})
-                            </li>
-                          ))}
+                          {tokenCheck.spareparts.map((sp: any, idx: number) => {
+                            const isCancelled = sp.status === "cancelled";
+                            return (
+                              <li
+                                key={idx}
+                                className={
+                                  isCancelled ? "line-through text-muted-foreground opacity-70" : ""
+                                }
+                              >
+                                {sp.product_name} ({sp.quantity || 1}x @ Rp{" "}
+                                {Number(sp.selling_price || 0).toLocaleString("id-ID")})
+                                {isCancelled && (
+                                  <span className="ml-1.5 inline-block text-[10px] font-semibold text-rose-500 no-underline">
+                                    [Dibatalkan]
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     )}

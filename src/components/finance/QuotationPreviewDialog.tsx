@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FinanceQuotation, FinanceSettings, resolvePrimaryRole } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
@@ -20,6 +20,7 @@ import {
   XCircle,
   ExternalLink,
   Receipt,
+  RotateCcw,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { format, parseISO } from "date-fns";
@@ -475,38 +476,52 @@ export function QuotationDocumentView({
             </tr>
           </thead>
           <tbody>
-            {quote.items.map((it, idx) => (
-              <tr key={idx}>
-                <td className="border border-black p-1 text-center font-mono">
-                  {idx + 1}
-                </td>
-                <td className="border border-black p-1">
-                  <span className="font-medium">{it.description}</span>
-                  {it.is_sparepart && (
-                    <span className="text-[8.5px] text-neutral-500 block italic">
-                      Komponen / Suku Cadang
+            {quote.items.map((it, idx) => {
+              const isCancelled = it.status === "cancelled";
+              return (
+                <tr key={idx} className={isCancelled ? "bg-red-50/40 text-neutral-400" : ""}>
+                  <td className="border border-black p-1 text-center font-mono">
+                    {idx + 1}
+                  </td>
+                  <td className="border border-black p-1">
+                    <span className={`font-medium ${isCancelled ? "line-through" : ""}`}>
+                      {it.description}
                     </span>
-                  )}
-                  {(it.item_discount || 0) > 0 && (
-                    <span className="text-[8.5px] text-neutral-700 block italic">
-                      Potongan / Diskon item: -{formatRupiah(it.item_discount || 0)}
-                    </span>
-                  )}
-                </td>
-                <td className="border border-black p-1 text-center font-mono">
-                  {it.quantity}
-                </td>
-                <td className="border border-black p-1 text-center">
-                  {it.unit || (isGoods ? "Pcs" : it.is_sparepart ? "Pcs" : "Jasa")}
-                </td>
-                <td className="border border-black p-1 text-right font-mono">
-                  {formatRupiah(it.unit_price)}
-                </td>
-                <td className="border border-black p-1 text-right font-mono font-semibold">
-                  {formatRupiah(it.subtotal)}
-                </td>
-              </tr>
-            ))}
+                    {isCancelled && (
+                      <span className="ml-1.5 text-[8.5px] font-bold text-red-600 uppercase">
+                        [Dibatalkan]
+                      </span>
+                    )}
+                    {it.is_sparepart && !isCancelled && (
+                      <span className="text-[8.5px] text-neutral-500 block italic">
+                        Komponen / Suku Cadang
+                      </span>
+                    )}
+                    {(it.item_discount || 0) > 0 && !isCancelled && (
+                      <span className="text-[8.5px] text-neutral-700 block italic">
+                        Potongan / Diskon item: -{formatRupiah(it.item_discount || 0)}
+                      </span>
+                    )}
+                  </td>
+                  <td className={`border border-black p-1 text-center font-mono ${isCancelled ? "line-through" : ""}`}>
+                    {it.quantity}
+                  </td>
+                  <td className={`border border-black p-1 text-center ${isCancelled ? "line-through" : ""}`}>
+                    {it.unit || (isGoods ? "Pcs" : it.is_sparepart ? "Pcs" : "Jasa")}
+                  </td>
+                  <td className={`border border-black p-1 text-right font-mono ${isCancelled ? "line-through" : ""}`}>
+                    {formatRupiah(it.unit_price)}
+                  </td>
+                  <td className="border border-black p-1 text-right font-mono font-semibold">
+                    {isCancelled ? (
+                      <span className="line-through">{formatRupiah(it.subtotal)}</span>
+                    ) : (
+                      formatRupiah(it.subtotal)
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
             <tr>
@@ -693,6 +708,11 @@ interface QuotationPreviewDialogProps {
   onEdit?: (quote: FinanceQuotation) => void;
   onApprove?: (quote: FinanceQuotation) => void;
   onReject?: (quote: FinanceQuotation) => void;
+  onToggleItemStatus?: (
+    quote: FinanceQuotation,
+    itemId: string,
+    nextStatus: "approved" | "cancelled"
+  ) => Promise<void> | void;
   showManagementLink?: boolean;
 }
 
@@ -704,8 +724,10 @@ export function QuotationPreviewDialog({
   onEdit,
   onApprove,
   onReject,
+  onToggleItemStatus,
   showManagementLink = false,
 }: QuotationPreviewDialogProps) {
+  const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
   // Keep document.title synced with "<Company> - <QuotationNumber>"
   useEffect(() => {
     if (!quotation) return;
@@ -772,6 +794,67 @@ export function QuotationPreviewDialog({
               </Button>
             </div>
           </DialogHeader>
+
+          {/* Partial Item Cancellation Bar for Pending Quotations */}
+          {quotation?.status === "sent" &&
+            onToggleItemStatus &&
+            (quotation.items?.length || 0) > 0 && (
+              <div className="px-4 py-2.5 border-b bg-amber-500/5 text-xs space-y-2 print:hidden">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                    Kelola Persetujuan Item Parsial (Pending Konfirmasi):
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Batalkan item tertentu bila pelanggan hanya menyetujui sebagian item — total otomatis dihitung ulang.
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {quotation.items.map((it) => {
+                    const isCancelled = it.status === "cancelled";
+                    const busy = togglingItemId === it.id;
+                    return (
+                      <Button
+                        key={it.id}
+                        type="button"
+                        size="sm"
+                        variant={isCancelled ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!it.id) return;
+                          setTogglingItemId(it.id);
+                          try {
+                            await onToggleItemStatus(
+                              quotation,
+                              it.id,
+                              isCancelled ? "approved" : "cancelled"
+                            );
+                          } finally {
+                            setTogglingItemId(null);
+                          }
+                        }}
+                        className={`h-7 text-[11px] gap-1 ${
+                          isCancelled
+                            ? "border-rose-500/40 text-rose-500 hover:bg-rose-500/10"
+                            : "hover:bg-amber-500/15"
+                        }`}
+                      >
+                        {isCancelled ? (
+                          <RotateCcw className="h-3 w-3 text-emerald-500" />
+                        ) : (
+                          <XCircle className="h-3 w-3 text-amber-500" />
+                        )}
+                        <span className={isCancelled ? "line-through" : ""}>
+                          {it.description}
+                        </span>
+                        <span className="font-mono opacity-80">
+                          ({isCancelled ? "Aktifkan" : "Batalkan"})
+                        </span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
           {/* A4 Canvas */}
           <div className="flex-1 overflow-auto p-4 sm:p-6 bg-muted/30 flex justify-center">

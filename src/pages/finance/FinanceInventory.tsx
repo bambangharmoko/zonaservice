@@ -6,6 +6,7 @@ import {
   FinanceProduct,
   FinanceStockLog,
 } from "@/services/financeService";
+import { UnifiedInventoryModal } from "@/components/finance/UnifiedInventoryForm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,19 +65,6 @@ export default function FinanceInventory() {
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<FinanceProduct | null>(null);
 
-  // Form states
-  const [formData, setFormData] = useState({
-    sku: "",
-    name: "",
-    category: "Sparepart",
-    purchase_price: 0,
-    selling_price: 0,
-    stock: 0,
-    min_stock: 5,
-    unit: "pcs",
-    description: "",
-  });
-
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -120,81 +108,19 @@ export default function FinanceInventory() {
   }, [products, categoryFilter, search]);
 
   const totalAssetValue = useMemo(() => {
-    return products.reduce((sum, p) => sum + p.purchase_price * p.stock, 0);
+    return products
+      .filter((p) => !(p.is_service || p.category === "Jasa"))
+      .reduce((sum, p) => sum + p.purchase_price * p.stock, 0);
   }, [products]);
 
   const openAddModal = () => {
     setEditingProduct(null);
-    setFormData({
-      sku: `SKU-${Date.now().toString().slice(-6)}`,
-      name: "",
-      category: "Sparepart",
-      purchase_price: 0,
-      selling_price: 0,
-      stock: 10,
-      min_stock: 3,
-      unit: "pcs",
-      description: "",
-    });
     setProductModalOpen(true);
   };
 
   const openEditModal = (p: FinanceProduct) => {
     setEditingProduct(p);
-    setFormData({
-      sku: p.sku || "",
-      name: p.name,
-      category: p.category,
-      purchase_price: p.purchase_price,
-      selling_price: p.selling_price,
-      stock: p.stock,
-      min_stock: p.min_stock,
-      unit: p.unit || "pcs",
-      description: p.description || "",
-    });
     setProductModalOpen(true);
-  };
-
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) {
-      toast.error("Nama barang wajib diisi!");
-      return;
-    }
-
-    try {
-      if (editingProduct) {
-        await financeService.updateProduct(editingProduct.id, {
-          sku: formData.sku?.trim() || null,
-          name: formData.name.trim(),
-          category: formData.category,
-          purchase_price: Number(formData.purchase_price) || 0,
-          selling_price: Number(formData.selling_price) || 0,
-          stock: Number(formData.stock) || 0,
-          min_stock: Number(formData.min_stock) || 0,
-          unit: formData.unit || "pcs",
-          description: formData.description || null,
-        });
-        toast.success(`Produk "${formData.name}" berhasil diperbarui`);
-      } else {
-        await financeService.createProduct({
-          sku: formData.sku?.trim() || null,
-          name: formData.name.trim(),
-          category: formData.category,
-          purchase_price: Number(formData.purchase_price) || 0,
-          selling_price: Number(formData.selling_price) || 0,
-          stock: Number(formData.stock) || 0,
-          min_stock: Number(formData.min_stock) || 0,
-          unit: formData.unit || "pcs",
-          description: formData.description || null,
-        });
-        toast.success(`Produk "${formData.name}" berhasil ditambahkan`);
-      }
-      setProductModalOpen(false);
-      await loadData();
-    } catch (err: any) {
-      toast.error(err.message || "Gagal menyimpan produk");
-    }
   };
 
   const handleDeleteProduct = async () => {
@@ -328,7 +254,7 @@ export default function FinanceInventory() {
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] sm:text-xs text-muted-foreground uppercase font-semibold truncate">Stok Menipis / Kritis</p>
                 <p className="text-base sm:text-xl font-bold mt-0.5 sm:mt-1 text-amber-400 truncate">
-                  {products.filter((p) => p.stock <= p.min_stock).length} Produk
+                  {products.filter((p) => !(p.is_service || p.category === "Jasa") && p.stock <= p.min_stock).length} Produk
                 </p>
               </div>
               <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
@@ -391,8 +317,9 @@ export default function FinanceInventory() {
                     </tr>
                   ) : (
                     filteredProducts.map((p) => {
-                      const margin = p.selling_price - p.purchase_price;
-                      const isLowStock = p.stock <= p.min_stock;
+                      const isServiceItem = Boolean(p.is_service || p.category === "Jasa");
+                      const margin = isServiceItem ? p.selling_price : p.selling_price - p.purchase_price;
+                      const isLowStock = !isServiceItem && p.stock <= p.min_stock;
                       return (
                         <tr key={p.id} className="hover:bg-muted/20 transition-colors">
                           <td className="py-3 px-4">
@@ -402,64 +329,88 @@ export default function FinanceInventory() {
                                 SKU: {p.sku}
                               </p>
                             )}
+                            {isServiceItem && p.description && (
+                              <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
+                                {p.description}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-4">
-                            <Badge variant="outline" className="text-[10px] px-2 py-0.5">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] px-2 py-0.5 ${
+                                isServiceItem ? "border-indigo-400/40 bg-indigo-500/10 text-indigo-400" : ""
+                              }`}
+                            >
                               {p.category}
                             </Badge>
                           </td>
                           <td className="py-3 px-4 text-right text-muted-foreground font-mono">
-                            {formatRupiah(p.purchase_price)}
+                            {isServiceItem ? "-" : formatRupiah(p.purchase_price)}
                           </td>
                           <td className="py-3 px-4 text-right font-bold text-foreground font-mono">
                             {formatRupiah(p.selling_price)}
                           </td>
                           <td className="py-3 px-4 text-right text-emerald-400 font-mono font-medium">
-                            +{formatRupiah(margin)}
+                            {isServiceItem ? (
+                              <span className="text-[11px] text-indigo-400 font-sans">Tarif Jasa</span>
+                            ) : (
+                              `+${formatRupiah(margin)}`
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <Badge
-                              className={`text-[11px] font-bold ${
-                                p.stock === 0
-                                  ? "bg-rose-500/20 text-rose-400 border-rose-500/30"
-                                  : isLowStock
-                                  ? "bg-amber-500/20 text-amber-400 border-amber-500/30"
-                                  : "bg-emerald-600/20 text-emerald-400 border-emerald-500/30"
-                              }`}
-                            >
-                              {p.stock} {p.unit}
-                            </Badge>
+                            {isServiceItem ? (
+                              <Badge className="text-[11px] font-semibold bg-indigo-500/15 text-indigo-400 border-indigo-500/30">
+                                Layanan Jasa
+                              </Badge>
+                            ) : (
+                              <Badge
+                                className={`text-[11px] font-bold ${
+                                  p.stock === 0
+                                    ? "bg-rose-500/20 text-rose-400 border-rose-500/30"
+                                    : isLowStock
+                                    ? "bg-amber-500/20 text-amber-400 border-amber-500/30"
+                                    : "bg-emerald-600/20 text-emerald-400 border-emerald-500/30"
+                                }`}
+                              >
+                                {p.stock} {p.unit}
+                              </Badge>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setQuickStockTarget(p);
-                                  setQuickStockType("kulakan");
-                                  setQuickStockQty(5);
-                                }}
-                                className="h-7 px-2 text-xs text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 border-emerald-500/30"
-                                title="Tambah Stok / Kulakan Cepat"
-                              >
-                                <ArrowUpRight className="h-3 w-3 mr-1" />
-                                <span>Kulakan</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setQuickStockTarget(p);
-                                  setQuickStockType("adjustment");
-                                  setQuickStockQty(1);
-                                }}
-                                className="h-7 px-2 text-xs text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 border-amber-500/30"
-                                title="Penyesuaian Stok (Rusak / Hilang)"
-                              >
-                                <ArrowDownRight className="h-3 w-3 mr-1" />
-                                <span>Koreksi</span>
-                              </Button>
+                              {!isServiceItem && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setQuickStockTarget(p);
+                                      setQuickStockType("kulakan");
+                                      setQuickStockQty(5);
+                                    }}
+                                    className="h-7 px-2 text-xs text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 border-emerald-500/30"
+                                    title="Tambah Stok / Kulakan Cepat"
+                                  >
+                                    <ArrowUpRight className="h-3 w-3 mr-1" />
+                                    <span>Kulakan</span>
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setQuickStockTarget(p);
+                                      setQuickStockType("adjustment");
+                                      setQuickStockQty(1);
+                                    }}
+                                    className="h-7 px-2 text-xs text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 border-amber-500/30"
+                                    title="Penyesuaian Stok (Rusak / Hilang)"
+                                  >
+                                    <ArrowDownRight className="h-3 w-3 mr-1" />
+                                    <span>Koreksi</span>
+                                  </Button>
+                                </>
+                              )}
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -490,121 +441,16 @@ export default function FinanceInventory() {
           </CardContent>
         </Card>
 
-        {/* DIALOG: TAMBAH / EDIT BARANG */}
-        <Dialog open={productModalOpen} onOpenChange={setProductModalOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>
-                {editingProduct ? "Edit Detail Barang" : "Tambah Barang / Produk Baru"}
-              </DialogTitle>
-            </DialogHeader>
-
-            <form onSubmit={handleSaveProduct} className="space-y-3.5 py-1 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Kode / SKU (Opsional)</label>
-                  <Input
-                    placeholder="Contoh: PRD-SSD-512"
-                    value={formData.sku}
-                    onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Kategori</label>
-                  <Input
-                    placeholder="Sparepart / Aksesoris / Jasa"
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="h-8 text-xs"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">Nama Barang *</label>
-                <Input
-                  placeholder="Contoh: SSD NVMe 512GB Kingston"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="h-8 text-xs"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Harga Modal / Beli (Rp) *</label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={formData.purchase_price || ""}
-                    onChange={(e) => setFormData({ ...formData, purchase_price: Number(e.target.value) || 0 })}
-                    placeholder="0"
-                    className="h-8 text-xs text-right font-mono"
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Harga Jual (Rp) *</label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={formData.selling_price || ""}
-                    onChange={(e) => setFormData({ ...formData, selling_price: Number(e.target.value) || 0 })}
-                    placeholder="0"
-                    className="h-8 text-xs text-right font-mono font-bold text-emerald-400"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Stok Awal</label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={formData.stock || ""}
-                    onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) || 0 })}
-                    placeholder="0"
-                    className="h-8 text-xs text-right"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Min. Alert Stok</label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={formData.min_stock || ""}
-                    onChange={(e) => setFormData({ ...formData, min_stock: Number(e.target.value) || 0 })}
-                    placeholder="3"
-                    className="h-8 text-xs text-right"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">Satuan</label>
-                  <Input
-                    value={formData.unit}
-                    onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                    placeholder="pcs"
-                    className="h-8 text-xs"
-                  />
-                </div>
-              </div>
-
-              <DialogFooter className="pt-3">
-                <Button type="button" variant="outline" size="sm" onClick={() => setProductModalOpen(false)}>
-                  Batal
-                </Button>
-                <Button type="submit" size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                  Simpan Produk
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        {/* DIALOG: TAMBAH / EDIT BARANG (UNIFIED INVENTORY FORM) */}
+        <UnifiedInventoryModal
+          open={productModalOpen}
+          onOpenChange={setProductModalOpen}
+          mode="inventory"
+          editingProduct={editingProduct}
+          onSuccess={async () => {
+            await loadData();
+          }}
+        />
 
         {/* DIALOG: QUICK KULAKAN / PENYESUAIAN STOK */}
         <Dialog open={!!quickStockTarget} onOpenChange={(open) => !open && setQuickStockTarget(null)}>
