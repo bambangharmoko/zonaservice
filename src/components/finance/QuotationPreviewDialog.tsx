@@ -263,12 +263,7 @@ export function QuotationDocumentView({
 
   const companyTrim = quote.customer_company?.trim() || "";
   const nameTrim = quote.customer_name?.trim() || "";
-  const hasDistinctCompany = Boolean(
-    companyTrim && companyTrim.toLowerCase() !== nameTrim.toLowerCase()
-  );
-  const primaryRecipient = hasDistinctCompany
-    ? `${companyTrim} (UP: ${nameTrim})`
-    : companyTrim || nameTrim || "-";
+  const primaryRecipient = companyTrim || nameTrim || "-";
 
   const signatureUrl =
     (quote.digital_signature_url ?? settings.digital_signature_url ?? "").trim() ||
@@ -358,11 +353,6 @@ export function QuotationDocumentView({
                 </td>
                 <td className="font-bold text-black text-[11px]">
                   : {primaryRecipient}
-                  {quote.customer_phone?.trim() && (
-                    <span className="block text-[9.5px] font-normal text-neutral-700 mt-0.5">
-                      Telp / WA: {quote.customer_phone.trim()}
-                    </span>
-                  )}
                 </td>
               </tr>
             </tbody>

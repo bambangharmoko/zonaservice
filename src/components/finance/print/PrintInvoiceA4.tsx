@@ -65,7 +65,7 @@ export function PrintInvoiceA4({
     companyTrim && companyTrim.toLowerCase() !== nameTrim.toLowerCase()
   );
   const primaryRecipient = hasDistinctCompany
-    ? `${companyTrim} (UP: ${nameTrim})`
+    ? `${companyTrim} (${nameTrim})`
     : companyTrim || nameTrim || "-";
 
   const signer = resolvePrintSigner(
