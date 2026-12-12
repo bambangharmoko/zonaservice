@@ -1053,7 +1053,7 @@ export const financeService = {
           (invoices as any[]).map((inv) => inv.created_by)
         );
 
-        const mapped = (invoices as unknown as FinanceInvoice[]).map((inv) => {
+        const mapped: FinanceInvoice[] = (invoices as unknown as FinanceInvoice[]).map((inv): FinanceInvoice => {
           const cached = localById.get(inv.id);
           const actor = inv.created_by ? actorMap[inv.created_by] : undefined;
           const resolvedTicketNo =
@@ -1079,6 +1079,8 @@ export const financeService = {
             quotation_number: resolvedQuotationNo,
             is_tax_active: Boolean(inv.is_tax_active ?? cached?.is_tax_active),
           });
+          const resolvedDocFormat: InvoiceDocumentFormat =
+            resolvedDocCat === "invoice" ? "invoice_a4" : "struk_a6";
           const resolvedInvoiceType = getInvoiceTransactionType({
             ...inv,
             invoice_type: inv.invoice_type || cached?.invoice_type || null,
@@ -1091,8 +1093,7 @@ export const financeService = {
           return {
             ...inv,
             document_category: resolvedDocCat,
-            document_format:
-              resolvedDocCat === "invoice" ? "invoice_a4" : "struk_a6",
+            document_format: resolvedDocFormat,
             invoice_type: resolvedInvoiceType,
             quotation_id: inv.quotation_id || cached?.quotation_id || null,
             quotation_number: resolvedQuotationNo,
@@ -1659,11 +1660,11 @@ export const financeService = {
       const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
       setLocal(
         STORAGE_KEYS.QUOTATIONS,
-        localQuotes.map((q) =>
+        localQuotes.map((q): FinanceQuotation =>
           q.id === payload.quotation_id
             ? {
                 ...q,
-                status: "invoiced",
+                status: "invoiced" as const,
                 is_converted: true,
                 is_invoiced: true,
                 invoice_id: invoiceRecord.id,
@@ -2550,7 +2551,7 @@ export const financeService = {
           (quotes as any[]).map((q) => q.created_by)
         );
 
-        const dbList = (quotes as unknown as FinanceQuotation[]).map((q) => {
+        const dbList: FinanceQuotation[] = (quotes as unknown as FinanceQuotation[]).map((q): FinanceQuotation => {
           const cached = localById.get(q.id);
           const linkedInv = activeInvByQuoteId.get(q.id);
           const actor = q.created_by ? actorMap[q.created_by] : undefined;
@@ -3514,7 +3515,7 @@ export const financeService = {
       );
 
       if (rows && Array.isArray(rows) && rows.length > 0) {
-        const mapped = (rows as unknown as FinanceDeliveryOrder[]).map((r) => {
+        const mapped: FinanceDeliveryOrder[] = (rows as unknown as FinanceDeliveryOrder[]).map((r): FinanceDeliveryOrder => {
           const items = Array.isArray(r.items) ? r.items : [];
           return {
             ...r,
