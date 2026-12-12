@@ -19,12 +19,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Wrench, Package, Sparkles } from "lucide-react";
+import { Wrench, Package, Sparkles, RefreshCw } from "lucide-react";
 import {
   financeService,
   FinanceProduct,
   STANDARD_INVENTORY_CATEGORIES,
   STANDARD_UNIT_OPTIONS,
+  getCategorySkuPrefix,
+  generateNextSkuForCategory,
 } from "@/services/financeService";
 
 export type UnifiedInventoryMode = "inventory" | "ticket_estimation" | "quotation_goods";
@@ -54,6 +56,8 @@ export function UnifiedInventoryForm({
   const [selectedCategory, setSelectedCategory] = useState<string>("Sparepart");
   const [customCategory, setCustomCategory] = useState("");
   const [sku, setSku] = useState("");
+  const [isSkuManuallyEdited, setIsSkuManuallyEdited] = useState(false);
+  const [existingProducts, setExistingProducts] = useState<FinanceProduct[]>([]);
   const [purchasePrice, setPurchasePrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
   const [stock, setStock] = useState(mode === "inventory" ? "10" : "0");
@@ -62,6 +66,19 @@ export function UnifiedInventoryForm({
   const [description, setDescription] = useState("");
   const [quantity, setQuantity] = useState(String(Math.max(1, defaultQuantity)));
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    financeService
+      .getProducts()
+      .then((list) => {
+        if (active) setExistingProducts(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (editingProduct) {
@@ -76,6 +93,7 @@ export function UnifiedInventoryForm({
         setCustomCategory(existingCat === "Lainnya" ? "" : existingCat);
       }
       setSku(editingProduct.sku || "");
+      setIsSkuManuallyEdited(Boolean(editingProduct.sku));
       setPurchasePrice(String(editingProduct.purchase_price ?? 0));
       setSellingPrice(String(editingProduct.selling_price ?? 0));
       setStock(String(editingProduct.stock ?? 0));
@@ -93,6 +111,7 @@ export function UnifiedInventoryForm({
       setSelectedCategory(initialCat);
       setCustomCategory("");
       setSku("");
+      setIsSkuManuallyEdited(false);
       setPurchasePrice("");
       setSellingPrice("");
       setStock(mode === "inventory" ? "10" : "0");
@@ -105,9 +124,34 @@ export function UnifiedInventoryForm({
 
   const isServiceCategory = selectedCategory === "Jasa";
   const isCustomCategory = selectedCategory === "Lainnya";
+  const effectiveCategory = isCustomCategory
+    ? customCategory.trim() || "Lainnya"
+    : selectedCategory;
+  const autoCategorySku = generateNextSkuForCategory(
+    effectiveCategory,
+    editingProduct
+      ? existingProducts.filter((p) => p.id !== editingProduct.id)
+      : existingProducts
+  );
+  const activeSkuPrefix =
+    autoCategorySku.split("-")[0] || getCategorySkuPrefix(effectiveCategory);
+
+  useEffect(() => {
+    if (!isSkuManuallyEdited) {
+      setSku(autoCategorySku);
+    }
+  }, [autoCategorySku, isSkuManuallyEdited]);
 
   const handleCategoryChange = (val: string) => {
     setSelectedCategory(val);
+    if (!isEditing) {
+      setIsSkuManuallyEdited(false);
+    } else if (editingProduct) {
+      const oldPrefix = getCategorySkuPrefix(editingProduct.category);
+      if ((sku || "").toUpperCase().startsWith(`${oldPrefix}-`)) {
+        setIsSkuManuallyEdited(false);
+      }
+    }
     if (val === "Licensi" && unit === "Pcs") {
       setUnit("Lisensi");
     } else if (val !== "Jasa" && val !== "Licensi" && unit === "Jasa") {
@@ -143,7 +187,7 @@ export function UnifiedInventoryForm({
     let parsedStock = 0;
     let parsedMinStock = 0;
     let finalUnit = "Jasa";
-    let finalSku: string | null = null;
+    const finalSku: string | null = sku.trim() || autoCategorySku;
 
     if (!isServiceCategory) {
       parsedBuy = Number(purchasePrice || 0);
@@ -154,7 +198,6 @@ export function UnifiedInventoryForm({
       parsedStock = Math.max(0, Number(stock || 0));
       parsedMinStock = Math.max(0, Number(minStock || 0));
       finalUnit = unit.trim() || "Pcs";
-      finalSku = sku.trim() || null;
     }
 
     const parsedQty = Math.max(1, Number(quantity) || 1);
@@ -270,10 +313,15 @@ export function UnifiedInventoryForm({
 
         {isServiceCategory ? (
           <>
-            <div className="sm:col-span-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2 flex items-center gap-2 text-xs text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-200">
-              <Wrench className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Mode <strong>Jasa Service</strong>: Harga modal & stok fisik tidak diperlukan dan otomatis diset 0.
+            <div className="sm:col-span-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2 flex items-center justify-between gap-2 text-xs text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-200">
+              <div className="flex items-center gap-2">
+                <Wrench className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Mode <strong>Jasa Service</strong>: Harga modal & stok fisik otomatis diset 0.
+                </span>
+              </div>
+              <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/30 shrink-0">
+                Kode: {sku || autoCategorySku}
               </span>
             </div>
 
@@ -319,14 +367,37 @@ export function UnifiedInventoryForm({
         ) : (
           <>
             <div>
-              <Label htmlFor="unified-sku">Kode / SKU Barang</Label>
-              <Input
-                id="unified-sku"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="Kosongkan untuk auto-generate"
-                className="mt-1"
-              />
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="unified-sku">Kode / SKU Barang</Label>
+                <span className="text-[10px] font-mono text-primary font-semibold">
+                  Prefix: {activeSkuPrefix}-XXXX
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1">
+                <Input
+                  id="unified-sku"
+                  value={sku}
+                  onChange={(e) => {
+                    setIsSkuManuallyEdited(true);
+                    setSku(e.target.value);
+                  }}
+                  placeholder={`Auto: ${autoCategorySku}`}
+                  className="font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  title={`Generate ulang SKU otomatis untuk kategori ${effectiveCategory}`}
+                  onClick={() => {
+                    setIsSkuManuallyEdited(false);
+                    setSku(autoCategorySku);
+                  }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
 
             <div>

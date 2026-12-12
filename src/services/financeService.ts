@@ -10,6 +10,96 @@ export const STANDARD_INVENTORY_CATEGORIES = [
   "Lainnya",
 ] as const;
 
+export const CATEGORY_SKU_PREFIX_MAP: Record<string, string> = {
+  sparepart: "SRP",
+  jasa: "JSA",
+  licensi: "LCS",
+  lisensi: "LCS",
+  aksesoris: "AKS",
+  "barang habis pakai": "BHP",
+};
+
+export function getCategorySkuPrefix(category?: string | null): string {
+  const raw = (category || "").trim();
+  const lower = raw.toLowerCase();
+  if (!lower) return "ITM";
+  if (CATEGORY_SKU_PREFIX_MAP[lower]) return CATEGORY_SKU_PREFIX_MAP[lower];
+
+  const words = raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  let code = "";
+  if (words.length >= 3) {
+    code = `${words[0][0]}${words[1][0]}${words[2][0]}`;
+  } else if (words.length === 2) {
+    code =
+      words[0].length >= 2
+        ? `${words[0].slice(0, 2)}${words[1][0]}`
+        : `${words[0][0]}${words[1].slice(0, 2)}`;
+  } else if (words.length === 1) {
+    code = words[0].slice(0, 3);
+  }
+  code = code.padEnd(3, "X").slice(0, 3);
+
+  const reserved = new Set(Object.values(CATEGORY_SKU_PREFIX_MAP));
+  if (reserved.has(code)) {
+    code = `K${code.slice(0, 2)}`;
+  }
+  return code;
+}
+
+export function generateNextSkuForCategory(
+  category: string,
+  existingProducts: Array<{ sku?: string | null; category?: string | null }> = []
+): string {
+  const basePrefix = getCategorySkuPrefix(category);
+  const normCategory = (category || "").trim().toLowerCase();
+
+  // Guarantee the selected prefix is NOT already owned by another category
+  let prefix = basePrefix;
+  let suffixAttempt = 1;
+  while (
+    existingProducts.some((p) => {
+      const pCat = (p.category || "").trim().toLowerCase();
+      const pSku = (p.sku || "").trim().toUpperCase();
+      return (
+        pCat &&
+        normCategory &&
+        pCat !== normCategory &&
+        pSku.startsWith(`${prefix}-`)
+      );
+    })
+  ) {
+    suffixAttempt += 1;
+    prefix = `${basePrefix.slice(0, 2)}${suffixAttempt}`;
+    if (suffixAttempt > 99) break;
+  }
+
+  const regex = new RegExp(`^${prefix}-(\\d+)$`, "i");
+  let maxSeq = 0;
+  for (const p of existingProducts) {
+    const match = (p.sku || "").trim().match(regex);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!Number.isNaN(num) && num > maxSeq) {
+        maxSeq = num;
+      }
+    }
+  }
+  let nextSeq = maxSeq + 1;
+  const usedSkus = new Set(
+    existingProducts.map((p) => (p.sku || "").trim().toUpperCase()).filter(Boolean)
+  );
+  let candidate = `${prefix}-${String(nextSeq).padStart(4, "0")}`;
+  while (usedSkus.has(candidate.toUpperCase())) {
+    nextSeq += 1;
+    candidate = `${prefix}-${String(nextSeq).padStart(4, "0")}`;
+  }
+  return candidate;
+}
+
 export const STANDARD_UNIT_OPTIONS = [
   "Pcs",
   "Unit",
@@ -811,7 +901,7 @@ export function getTicketApprovedQuotation(
 const DEFAULT_PRODUCTS: FinanceProduct[] = [
   {
     id: "prod-1",
-    sku: "PRD-SSD-256",
+    sku: "SRP-0001",
     name: "SSD NVMe 256GB PCIe Gen3",
     category: "Sparepart",
     purchase_price: 240000,
@@ -824,7 +914,7 @@ const DEFAULT_PRODUCTS: FinanceProduct[] = [
   },
   {
     id: "prod-2",
-    sku: "PRD-RAM-8D4",
+    sku: "SRP-0002",
     name: "RAM DDR4 8GB 3200MHz SODIMM",
     category: "Sparepart",
     purchase_price: 260000,
@@ -837,7 +927,7 @@ const DEFAULT_PRODUCTS: FinanceProduct[] = [
   },
   {
     id: "prod-3",
-    sku: "PRD-THM-MX4",
+    sku: "AKS-0001",
     name: "Thermal Paste Arctic MX-4 4g",
     category: "Aksesoris",
     purchase_price: 65000,
@@ -850,7 +940,7 @@ const DEFAULT_PRODUCTS: FinanceProduct[] = [
   },
   {
     id: "prod-4",
-    sku: "PRD-ADP-65W",
+    sku: "AKS-0002",
     name: "Adaptor Laptop ASUS Original 19V 3.42A 65W",
     category: "Aksesoris",
     purchase_price: 135000,
@@ -863,14 +953,15 @@ const DEFAULT_PRODUCTS: FinanceProduct[] = [
   },
   {
     id: "prod-5",
-    sku: "PRD-JSA-CLN",
+    sku: "JSA-0001",
     name: "Jasa Deep Cleaning & Repaste Cooling",
     category: "Jasa",
     purchase_price: 0,
     selling_price: 150000,
-    stock: 999,
+    stock: 0,
     min_stock: 0,
-    unit: "layanan",
+    unit: "Jasa",
+    is_service: true,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -934,11 +1025,22 @@ export const financeService = {
   async createProduct(payload: Omit<FinanceProduct, "id" | "created_at" | "updated_at">): Promise<FinanceProduct> {
     const now = new Date().toISOString();
     const isService = Boolean(payload.is_service || payload.category === "Jasa");
+    const existingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
+
+    const manualSku = payload.sku?.trim() || "";
+    if (manualSku) {
+      const duplicate = existingProducts.find(
+        (p) => (p.sku || "").trim().toLowerCase() === manualSku.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(
+          `Kode / SKU "${manualSku}" sudah dipakai oleh "${duplicate.name}" (Kategori: ${duplicate.category}). Gunakan kode yang berbeda.`
+        );
+      }
+    }
+
     const generatedSku =
-      payload.sku?.trim() ||
-      (isService
-        ? `JSA-${Date.now().toString().slice(-6)}`
-        : `SKU-${Date.now().toString().slice(-6)}`);
+      manualSku || generateNextSkuForCategory(payload.category || "Sparepart", existingProducts);
 
     const normalizedPayload: Omit<FinanceProduct, "id" | "created_at" | "updated_at"> = {
       ...payload,
@@ -1027,8 +1129,37 @@ export const financeService = {
         : updates.category !== undefined
         ? updates.category === "Jasa"
         : undefined;
+
+    const existingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
+    const currentItem = existingProducts.find((p) => p.id === id);
+    const nextCategory = updates.category ?? currentItem?.category ?? "Sparepart";
+
+    let resolvedSku = updates.sku !== undefined ? updates.sku?.trim() || null : undefined;
+    if (resolvedSku) {
+      const duplicate = existingProducts.find(
+        (p) => p.id !== id && (p.sku || "").trim().toLowerCase() === resolvedSku!.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(
+          `Kode / SKU "${resolvedSku}" sudah dipakai oleh "${duplicate.name}" (Kategori: ${duplicate.category}).`
+        );
+      }
+    } else if (
+      updates.sku === null ||
+      (updates.category &&
+        currentItem?.category &&
+        updates.category.toLowerCase() !== currentItem.category.toLowerCase() &&
+        updates.sku === undefined)
+    ) {
+      resolvedSku = generateNextSkuForCategory(
+        nextCategory,
+        existingProducts.filter((p) => p.id !== id)
+      );
+    }
+
     const normalizedUpdates: Partial<FinanceProduct> = {
       ...updates,
+      ...(resolvedSku !== undefined ? { sku: resolvedSku } : {}),
       ...(typeof isService === "boolean" ? { is_service: isService } : {}),
     };
     try {
