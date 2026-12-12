@@ -37,7 +37,6 @@ export default defineConfig(({ mode: _mode }) => ({
         globIgnores: [
           "firebase-messaging-sw.js", 
           "staff-notifications-sw.js",
-          "zohoverify/**",
           "assets/async/*.js"
         ],
         // Rollup input untuk SW (TypeScript)
