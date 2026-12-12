@@ -149,9 +149,11 @@ export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
                     <div className="flex justify-between gap-2">
                       <span className="text-neutral-600 shrink-0">Pelanggan:</span>
                       <span className="font-bold text-black text-right">
-                        {invoice.customer_company
+                        {invoice.customer_company &&
+                        invoice.customer_company.trim().toLowerCase() !==
+                          (invoice.customer_name || "").trim().toLowerCase()
                           ? `${invoice.customer_name} (${invoice.customer_company})`
-                          : invoice.customer_name}
+                          : invoice.customer_name || invoice.customer_company}
                       </span>
                     </div>
                   )}

@@ -301,9 +301,11 @@ async function renderA6PageCanvas(options: {
     );
     drawMetaRow(
       "Pelanggan:",
-      invoice.customer_company
+      invoice.customer_company &&
+      invoice.customer_company.trim().toLowerCase() !==
+        (invoice.customer_name || "").trim().toLowerCase()
         ? `${invoice.customer_name} (${invoice.customer_company})`
-        : invoice.customer_name,
+        : invoice.customer_name || invoice.customer_company,
       true
     );
     if (invoice.customer_phone) {

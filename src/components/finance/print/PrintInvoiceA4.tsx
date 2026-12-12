@@ -59,9 +59,14 @@ export function PrintInvoiceA4({
         `Konfirmasi Invoice ${invoice.invoice_number}`
       )}`;
 
-  const primaryRecipient = invoice.customer_company?.trim()
-    ? `${invoice.customer_company.trim()} (${invoice.customer_name})`
-    : invoice.customer_name;
+  const companyTrim = invoice.customer_company?.trim() || "";
+  const nameTrim = invoice.customer_name?.trim() || "";
+  const hasDistinctCompany = Boolean(
+    companyTrim && companyTrim.toLowerCase() !== nameTrim.toLowerCase()
+  );
+  const primaryRecipient = hasDistinctCompany
+    ? `${companyTrim} (UP: ${nameTrim})`
+    : companyTrim || nameTrim || "-";
 
   const signer = resolvePrintSigner(
     profile,
@@ -362,8 +367,8 @@ export function PrintInvoiceA4({
             <tr>
               <td className="w-1/2 align-top">
                 <p className="font-bold">Penerima / Pembeli,</p>
-                <p className="text-[9.5px] text-neutral-700">
-                  Customer / Pihak Pembeli
+                <p className="text-[9.5px] text-neutral-700 font-semibold">
+                  {companyTrim || "Customer / Pihak Pembeli"}
                 </p>
                 <div className="h-20" />
               </td>
@@ -386,10 +391,12 @@ export function PrintInvoiceA4({
             <tr>
               <td>
                 <p className="font-bold underline">
-                  ( {primaryRecipient || "................................................"} )
+                  ( {nameTrim || companyTrim || "................................................"} )
                 </p>
                 <p className="text-[9px] text-neutral-600">
-                  Customer / Stempel Instansi
+                  {companyTrim
+                    ? `${companyTrim} • Stempel Instansi`
+                    : "Customer / Stempel Instansi"}
                 </p>
               </td>
               <td>

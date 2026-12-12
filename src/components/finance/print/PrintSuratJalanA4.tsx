@@ -59,9 +59,15 @@ export function PrintSuratJalanA4({
   );
   const signatureUrl = (settings?.digital_signature_url || "").trim() || null;
 
-  const recipientHeader = deliveryOrder.recipient_company?.trim()
-    ? `${deliveryOrder.recipient_company.trim()} (UP: ${deliveryOrder.recipient_name})`
-    : deliveryOrder.recipient_name;
+  const companyTrim = deliveryOrder.recipient_company?.trim() || "";
+  const nameTrim = deliveryOrder.recipient_name?.trim() || "";
+  const contactTrim = deliveryOrder.contact_person?.trim() || "";
+  const hasDistinctCompany = Boolean(
+    companyTrim && companyTrim.toLowerCase() !== nameTrim.toLowerCase()
+  );
+  const recipientHeader = hasDistinctCompany
+    ? `${companyTrim} (UP: ${nameTrim})`
+    : companyTrim || nameTrim || "-";
 
   return (
     <div
@@ -238,7 +244,9 @@ export function PrintSuratJalanA4({
             <tr>
               <td className="w-1/3 align-top px-2">
                 <p className="font-bold">Yang Menerima,</p>
-                <p className="text-[9.5px] text-neutral-700">Customer / Instansi</p>
+                <p className="text-[9.5px] text-neutral-700 font-semibold">
+                  {companyTrim || "Customer / Instansi"}
+                </p>
                 <div className="h-20" />
               </td>
               <td className="w-1/3 align-top px-2">
@@ -265,9 +273,13 @@ export function PrintSuratJalanA4({
             <tr>
               <td className="px-2">
                 <p className="font-bold underline">
-                  ( {deliveryOrder.contact_person || deliveryOrder.recipient_name || "............................"} )
+                  ( {contactTrim || nameTrim || companyTrim || "............................"} )
                 </p>
-                <p className="text-[9px] text-neutral-600">Nama &amp; Stempel</p>
+                <p className="text-[9px] text-neutral-600">
+                  {companyTrim
+                    ? `${companyTrim} • Nama & Stempel`
+                    : "Nama & Stempel"}
+                </p>
               </td>
               <td className="px-2">
                 <p className="font-bold underline">

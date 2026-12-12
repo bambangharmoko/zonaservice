@@ -261,9 +261,14 @@ export function QuotationDocumentView({
     quote.quotation_type === "goods" ||
     (!quote.ticket_id && !quote.ticket_number);
 
-  const primaryRecipient = quote.customer_company?.trim()
-    ? quote.customer_company.trim()
-    : quote.customer_name;
+  const companyTrim = quote.customer_company?.trim() || "";
+  const nameTrim = quote.customer_name?.trim() || "";
+  const hasDistinctCompany = Boolean(
+    companyTrim && companyTrim.toLowerCase() !== nameTrim.toLowerCase()
+  );
+  const primaryRecipient = hasDistinctCompany
+    ? `${companyTrim} (UP: ${nameTrim})`
+    : companyTrim || nameTrim || "-";
 
   const signatureUrl =
     (quote.digital_signature_url ?? settings.digital_signature_url ?? "").trim() ||
@@ -353,6 +358,11 @@ export function QuotationDocumentView({
                 </td>
                 <td className="font-bold text-black text-[11px]">
                   : {primaryRecipient}
+                  {quote.customer_phone?.trim() && (
+                    <span className="block text-[9.5px] font-normal text-neutral-700 mt-0.5">
+                      Telp / WA: {quote.customer_phone.trim()}
+                    </span>
+                  )}
                 </td>
               </tr>
             </tbody>
@@ -667,7 +677,10 @@ export function QuotationDocumentView({
           <tbody>
             <tr>
               <td className="w-1/2 align-top">
-                <p className="font-bold">Disetujui Oleh</p>
+                <p className="font-bold">Disetujui Oleh,</p>
+                <p className="text-neutral-700 font-semibold">
+                  {companyTrim || "Pelanggan / Pihak Pemesan"}
+                </p>
                 <div className="h-16" />
               </td>
               <td className="w-1/2 align-top">
@@ -686,7 +699,14 @@ export function QuotationDocumentView({
             </tr>
             <tr>
               <td>
-                <p className="font-bold underline">( Nama / Stempel Instansi )</p>
+                <p className="font-bold underline">
+                  ( {nameTrim || companyTrim || "Nama / Stempel Instansi"} )
+                </p>
+                <p className="text-[9px] text-neutral-600">
+                  {companyTrim
+                    ? `${companyTrim} • Nama / Stempel Instansi`
+                    : "Customer / Pelanggan"}
+                </p>
               </td>
               <td>
                 <p className="font-bold underline">( {signerName} )</p>
