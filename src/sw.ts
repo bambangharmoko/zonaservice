@@ -79,6 +79,7 @@ registerRoute(
       denylist: [
         /\/firebase-messaging-sw\.js/,
         /\/staff-notifications-sw\.js/,
+        /\/zohoverify\//,
         /\/realtime\//,
         /\/assets\//,
       ],
