@@ -3,6 +3,9 @@ project_id = "wytbkueaymkpbwmbvkul"
 [functions.notify-status-change]
 verify_jwt = false
 
+[functions.notify-staff-update]
+verify_jwt = false
+
 [functions.get-firebase-config]
 verify_jwt = false
 

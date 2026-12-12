@@ -444,6 +444,25 @@ export default function OrderDetailPage() {
         unit_checks: updatedChecks,
         estimated_cost: techLaborCost,
       }));
+      if (user?.id) {
+        const activePartsTotal = ticketSpareparts
+          .filter((p) => p.status !== "cancelled")
+          .reduce((s, p) => s + p.selling_price * p.quantity, 0);
+        const estSummary = `${techActionNote.trim() || "Estimasi diperbarui"} (Total Estimasi: Rp ${(
+          activePartsTotal + (Number(techLaborCost) || 0)
+        ).toLocaleString("id-ID")})`;
+        supabase.functions
+          .invoke("notify-staff-update", {
+            body: {
+              order_id: order.id,
+              status: order.status,
+              updated_by: user.id,
+              action: "estimate_update",
+              note_content: estSummary,
+            },
+          })
+          .catch((err) => console.warn("Failed to notify estimate update:", err));
+      }
       toast.success("Keterangan tindakan, mode sparepart & estimasi jasa berhasil disimpan");
     } catch (err: any) {
       toast.error(err.message || "Gagal menyimpan keterangan tindakan");
@@ -546,30 +565,33 @@ export default function OrderDetailPage() {
     return { profileMap, roleMap };
   };
 
-  const insertServiceUpdate = async (payload: any) => {
+  const insertServiceUpdate = async (
+    payload: any,
+    options?: { skipPush?: boolean }
+  ) => {
     const { data, error } = await supabase.from("service_updates").insert(payload).select("id").single();
     if (error) throw error;
 
-    let actionType = "status_update";
-    const desc = payload.description || "";
-    if (desc.startsWith("[ALASAN TERLAMBAT]")) {
-      actionType = "delay_reason";
-    } else if (desc.startsWith("[EDIT DATA]")) {
-      actionType = "edit_data";
-    }
-
-    supabase.functions.invoke("notify-staff-update", {
-      body: {
-        update_id: data.id,
-        order_id: payload.order_id,
-        status: payload.status,
-        updated_by: payload.updated_by,
-        action: actionType,
-        note_content: desc
+    if (!options?.skipPush) {
+      let actionType = "status_update";
+      const desc = payload.description || "";
+      if (desc.startsWith("[ALASAN TERLAMBAT]")) {
+        actionType = "delay_reason";
+      } else if (desc.startsWith("[EDIT DATA]")) {
+        actionType = "edit_data";
       }
-    }).catch(console.error);
 
-
+      supabase.functions.invoke("notify-staff-update", {
+        body: {
+          update_id: data.id,
+          order_id: payload.order_id,
+          status: payload.status,
+          updated_by: payload.updated_by,
+          action: actionType,
+          note_content: desc,
+        },
+      }).catch(console.error);
+    }
 
     return { data, error };
   };
@@ -2098,19 +2120,23 @@ export default function OrderDetailPage() {
         .eq("id", order.id);
       if (error) throw error;
 
-      await insertServiceUpdate({
-        order_id: order.id,
-        status: order.status as any,
-        description: isReassignAction
-          ? `[REASSIGN TEKNISI] Tiket dialihkan kepada ${targetName} oleh ${profile?.full_name || "Staff"}`
-          : `[PENUGASAN TEKNISI] Tiket ditugaskan kepada ${targetName} oleh ${profile?.full_name || "Staff"}`,
-        updated_by: user.id,
-      });
+      await insertServiceUpdate(
+        {
+          order_id: order.id,
+          status: order.status as any,
+          description: isReassignAction
+            ? `[REASSIGN TEKNISI] Tiket dialihkan kepada ${targetName} oleh ${profile?.full_name || "Staff"}`
+            : `[PENUGASAN TEKNISI] Tiket ditugaskan kepada ${targetName} oleh ${profile?.full_name || "Staff"}`,
+          updated_by: user.id,
+        },
+        { skipPush: true }
+      );
 
-      // Send push / Telegram / WhatsApp notification to assigned technician if applicable
+      // Send single deduplicated push notification for ticket assignment
       supabase.functions.invoke("notify-staff-update", {
         body: {
           order_id: order.id,
+          status: order.status,
           action: "ticket_assigned",
           updated_by: user.id,
           assigned_to: selectedTechId,

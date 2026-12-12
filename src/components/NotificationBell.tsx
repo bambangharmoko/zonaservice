@@ -19,6 +19,7 @@ interface Notification {
   title: string;
   message: string;
   order_id: string | null;
+  target_url?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -26,7 +27,7 @@ interface Notification {
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const navigate = useNavigate();
 
   const fetchNotifications = useCallback(async () => {
@@ -116,8 +117,12 @@ export function NotificationBell() {
 
   const handleClick = async (n: Notification) => {
     if (!n.is_read) markAsRead(n.id);
+    setOpen(false);
+    if (n.target_url) {
+      navigate(n.target_url);
+      return;
+    }
     if (n.order_id) {
-      setOpen(false);
       const { data } = await supabase
         .from("service_orders")
         .select("ticket_number")
@@ -138,8 +143,21 @@ export function NotificationBell() {
         const { registerSwAndGetToken } = await import("@/lib/firebase");
         const fcmToken = await registerSwAndGetToken();
         if (fcmToken) {
+          const activeRole = roles.includes("owner")
+            ? "owner"
+            : roles.includes("admin")
+            ? "admin"
+            : roles.includes("finance")
+            ? "finance"
+            : roles.includes("technician")
+            ? "technician"
+            : null;
           const { error } = await supabase.functions.invoke("subscribe-staff-push-token", {
-            body: { fcm_token: fcmToken, user_agent: navigator.userAgent },
+            body: {
+              fcm_token: fcmToken,
+              user_agent: navigator.userAgent,
+              active_role: activeRole,
+            },
           });
           if (error) throw error;
           toast.success("Push Notifikasi berhasil diaktifkan!");

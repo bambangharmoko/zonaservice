@@ -371,6 +371,22 @@ export default function TrackPage() {
         type: decisionModalType,
         message: parsed.message,
       });
+      // Notify assigned technician, admin, finance, & owner via Web Push (verified via approval_token)
+      supabase.functions
+        .invoke("notify-staff-update", {
+          body: {
+            order_id: order.id,
+            ticket_number: order.ticket_number,
+            approval_token: approvalToken,
+            action: "customer_decision",
+            decision: decisionModalType,
+            status: parsed.new_status || (decisionModalType === "approved" ? "Disetujui Pelanggan" : "Cancelled"),
+            reason: decisionModalType === "cancelled" ? cancelReason.trim() || null : null,
+            quotation_number: tokenCheck?.quotation_number || null,
+          },
+        })
+        .catch((err) => console.warn("Failed to notify staff of customer decision:", err));
+
       setDecisionModalType(null);
       setCancelReason("");
       await fetchData();

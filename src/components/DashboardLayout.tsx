@@ -75,8 +75,32 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleCloseSidebar = () => setSidebarOpen(false);
     window.addEventListener("close-sidebar", handleCloseSidebar);
-    return () => window.removeEventListener("close-sidebar", handleCloseSidebar);
-  }, []);
+
+    const handlePushNavigate = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      if (typeof target === "string" && target.startsWith("/")) {
+        navigate(target);
+      }
+    };
+    window.addEventListener("push-navigate", handlePushNavigate);
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "NOTIFICATION_CLICK" && typeof event.data?.url === "string") {
+        navigate(event.data.url);
+      }
+    };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    }
+
+    return () => {
+      window.removeEventListener("close-sidebar", handleCloseSidebar);
+      window.removeEventListener("push-navigate", handlePushNavigate);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+      }
+    };
+  }, [navigate]);
 
   const handleSignOut = async () => {
     await signOut();

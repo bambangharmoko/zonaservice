@@ -25,6 +25,21 @@ export function useStaffRealtimeNotifications() {
   // Simpan timestamp terakhir registrasi token untuk rate-limit re-registration
   const lastTokenRegRef = useRef<number>(0);
 
+  const activeRole = roles.includes("owner")
+    ? "owner"
+    : roles.includes("admin")
+    ? "admin"
+    : roles.includes("finance")
+    ? "finance"
+    : roles.includes("technician")
+    ? "technician"
+    : null;
+
+  // Reset rate limit segera ketika akun atau role aktif berubah agar token selalu terikat ke akun & role terbaru
+  useEffect(() => {
+    lastTokenRegRef.current = 0;
+  }, [user?.id, activeRole]);
+
   useEffect(() => {
     if (loading || !isAuthInitialized || !user || !session?.access_token || !isApproved) return;
     if (!canUseNotifications()) return;
@@ -43,12 +58,16 @@ export function useStaffRealtimeNotifications() {
           return;
         }
         const { data, error } = await supabase.functions.invoke("subscribe-staff-push-token", {
-          body: { fcm_token: fcmToken, user_agent: navigator.userAgent },
+          body: {
+            fcm_token: fcmToken,
+            user_agent: navigator.userAgent,
+            active_role: activeRole,
+          },
         });
         if (error || data?.error) {
           throw error || new Error(data.error);
         }
-        console.info("[Staff-SW] Push token berhasil didaftarkan.");
+        console.info(`[Staff-SW] Push token terdaftar (${activeRole || "staff"}).`);
       } catch (err) {
         console.error("[Staff-SW] Gagal mendaftarkan push token:", err);
         // Reset rate limit agar bisa retry lebih cepat jika gagal
@@ -82,17 +101,33 @@ export function useStaffRealtimeNotifications() {
     const unsubscribeFCM = onForegroundMessage((payload: any) => {
       const title = payload?.notification?.title || payload?.data?.title || "Update Tiket";
       const body = payload?.notification?.body || payload?.data?.body || "";
-      window.dispatchEvent(new Event("staff-data-refresh"));
-      toast(title, { description: body });
-      const data = {
-        ...(payload?.data || {}),
-        url: payload?.data?.url || (payload?.data?.order_id
+      const targetUrl =
+        payload?.data?.url ||
+        (payload?.data?.order_id
           ? `/dashboard/orders/${payload.data.ticket_number || payload.data.order_id}`
-          : "/dashboard"),
-      };
-      showForegroundNotification(title, body, data).catch((error) =>
-        console.warn("[Staff-SW] Foreground notification gagal:", error)
-      );
+          : "/dashboard");
+
+      window.dispatchEvent(new Event("staff-data-refresh"));
+      toast(title, {
+        description: body,
+        action: {
+          label: "Buka",
+          onClick: () => {
+            window.dispatchEvent(new CustomEvent("push-navigate", { detail: targetUrl }));
+          },
+        },
+      });
+
+      // Tampilkan OS system notification bila jendela sedang tidak fokus/minimized agar tidak double banner di dalam tab
+      if (!document.hasFocus() || document.visibilityState !== "visible") {
+        const data = {
+          ...(payload?.data || {}),
+          url: targetUrl,
+        };
+        showForegroundNotification(title, body, data).catch((error) =>
+          console.warn("[Staff-SW] Foreground notification gagal:", error)
+        );
+      }
     });
 
     window.addEventListener("focus", handleFocusRegister);
@@ -103,7 +138,7 @@ export function useStaffRealtimeNotifications() {
       window.removeEventListener("focus", handleFocusRegister);
       document.removeEventListener("visibilitychange", handleVisibilityRegister);
     };
-  }, [isApproved, isAuthInitialized, loading, session?.access_token, user]);
+  }, [activeRole, isApproved, isAuthInitialized, loading, session?.access_token, user]);
 
   useEffect(() => {
     if (loading || !isAuthInitialized || !user || !session?.access_token || !isApproved || roles.length === 0) return;

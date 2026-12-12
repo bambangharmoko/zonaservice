@@ -1246,6 +1246,20 @@ export default function CreateOrderPage() {
           await withTimeout(uploadOrderPhotos(createdOrder.id, unit.photos), REQUEST_TIMEOUT_MS, CREATE_ORDER_ERROR_MESSAGE);
         }
 
+        // Trigger push notification to Technicians, Finance, Owner, & other Admins for new ticket
+        supabase.functions
+          .invoke("notify-staff-update", {
+            body: {
+              order_id: createdOrder.id,
+              ticket_number: createdOrder.ticket_number,
+              status: initialStatus,
+              updated_by: user.id,
+              action: "ticket_created",
+              assigned_to: payload.assigned_technician || null,
+            },
+          })
+          .catch((err) => console.warn("Failed to notify staff on new ticket:", err));
+
         createdTickets.push({ id: createdOrder.id, ticket_number: createdOrder.ticket_number, unit });
       }
 

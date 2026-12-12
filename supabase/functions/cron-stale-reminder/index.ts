@@ -110,6 +110,7 @@ Deno.serve(async (req) => {
     // Persiapan FCM Service Account jika tersedia
     let accessToken = "";
     let fcmProjectId = "";
+    const invalidTokenIds: string[] = [];
     const fcmRaw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
     if (fcmRaw) {
       try {
@@ -152,6 +153,7 @@ Deno.serve(async (req) => {
 
         for (const tokenRow of pushTokens || []) {
           try {
+            const targetPath = `/dashboard/orders/${orders[0].ticket_number}`;
             const fcmRes = await fetch(
               `https://fcm.googleapis.com/v1/projects/${fcmProjectId}/messages:send`,
               {
@@ -163,13 +165,22 @@ Deno.serve(async (req) => {
                 body: JSON.stringify({
                   message: {
                     token: tokenRow.fcm_token,
-                    notification: {
+                    data: {
                       title,
                       body: message,
-                    },
-                    data: {
+                      order_id: orders[0].id || "",
                       ticket_number: orders[0].ticket_number,
-                      url: `/dashboard/orders/${orders[0].ticket_number}`,
+                      event_type: "stale_reminder",
+                      tag: `zs-stale-${techId}-${Date.now()}`,
+                      url: targetPath,
+                    },
+                    webpush: {
+                      headers: {
+                        Urgency: "high",
+                      },
+                      fcm_options: {
+                        link: targetPath,
+                      },
                     },
                   },
                 }),
@@ -178,12 +189,28 @@ Deno.serve(async (req) => {
 
             if (fcmRes.ok) {
               pushSentCount++;
+            } else {
+              const errTxt = await fcmRes.text();
+              if (
+                fcmRes.status === 404 ||
+                fcmRes.status === 400 ||
+                /UNREGISTERED|INVALID_ARGUMENT/i.test(errTxt)
+              ) {
+                invalidTokenIds.push(tokenRow.id);
+              }
             }
           } catch (pushErr) {
             console.warn(`[FCM] Gagal kirim ke token teknisi ${techId}:`, pushErr);
           }
         }
       }
+    }
+
+    if (invalidTokenIds.length > 0) {
+      await supabase
+        .from("staff_push_tokens")
+        .update({ is_active: false })
+        .in("id", invalidTokenIds);
     }
 
     return new Response(

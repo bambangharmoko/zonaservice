@@ -1976,6 +1976,31 @@ export const financeService = {
     const localInvoices = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
     setLocal(STORAGE_KEYS.INVOICES, [invoiceRecord, ...localInvoices]);
 
+    // 8. Broadcast push notification for Struk / Invoice issuance
+    void supabase.functions
+      .invoke("notify-staff-update", {
+        body: {
+          action: "finance_event",
+          order_id: payload.ticket_id || null,
+          ticket_number: payload.ticket_number || null,
+          updated_by: resolvedCreatorId || null,
+          finance_event: {
+            event_type: "invoice_created",
+            document_id: invoiceRecord.id,
+            document_number: invoiceRecord.invoice_number,
+            document_category: resolvedCategory,
+            customer_name: payload.customer_company?.trim()
+              ? `${payload.customer_company.trim()} (${payload.customer_name})`
+              : payload.customer_name,
+            grand_total: invoiceRecord.grand_total,
+            finance_url: `/dashboard/finance/documents?tab=${resolvedCategory}&invoiceId=${encodeURIComponent(
+              invoiceRecord.id || invoiceRecord.invoice_number
+            )}`,
+          },
+        },
+      })
+      .catch((err) => console.warn("Push notification on invoice_created failed:", err));
+
     return invoiceRecord;
   },
 
@@ -2156,6 +2181,30 @@ export const financeService = {
         : inv
     );
     setLocal(STORAGE_KEYS.INVOICES, updatedInvoices);
+
+    // 5. Notify staff & technician about voided invoice/struk
+    void supabase.functions
+      .invoke("notify-staff-update", {
+        body: {
+          action: "finance_event",
+          order_id: invoice.ticket_id || null,
+          ticket_number: invoice.ticket_number || null,
+          updated_by: actorId || null,
+          finance_event: {
+            event_type: "invoice_voided",
+            document_id: invoice.id,
+            document_number: invoice.invoice_number,
+            document_category: invoice.document_category || "struk",
+            customer_name: invoice.customer_company || invoice.customer_name,
+            grand_total: invoice.grand_total,
+            reason: cleanReason,
+            finance_url: `/dashboard/finance/documents?tab=${
+              invoice.document_category === "invoice" ? "invoice" : "struk"
+            }&invoiceId=${encodeURIComponent(invoice.id || invoice.invoice_number)}`,
+          },
+        },
+      })
+      .catch((err) => console.warn("Push notification on invoice_voided failed:", err));
   },
 
   async updateInvoice(
@@ -3670,6 +3719,28 @@ export const financeService = {
       }
     }
 
+    // Notify Technician (if service ticket), Admin, Owner, & other Finance staff
+    void supabase.functions
+      .invoke("notify-staff-update", {
+        body: {
+          action: "finance_event",
+          order_id: quotationRecord.ticket_id || null,
+          ticket_number: quotationRecord.ticket_number || null,
+          updated_by: payload.created_by || null,
+          finance_event: {
+            event_type: "quotation_created",
+            document_id: quotationRecord.id,
+            document_number: quotationRecord.quotation_number,
+            customer_name: quotationRecord.customer_company || quotationRecord.customer_name,
+            grand_total: quotationRecord.grand_total,
+            finance_url: `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+              quotationRecord.id
+            )}`,
+          },
+        },
+      })
+      .catch((err) => console.warn("Push notification on quotation_created failed:", err));
+
     return quotationRecord;
   },
 
@@ -3887,6 +3958,35 @@ export const financeService = {
       } catch (err) {
         console.warn("Failed to sync quotation status to service ticket:", err);
       }
+    }
+
+    if (newStatus === "approved" || newStatus === "rejected" || newStatus === "expired") {
+      const evtType =
+        newStatus === "approved"
+          ? "quotation_approved"
+          : newStatus === "rejected"
+          ? "quotation_rejected"
+          : "quotation_expired";
+      void supabase.functions
+        .invoke("notify-staff-update", {
+          body: {
+            action: "finance_event",
+            order_id: updatedQuote.ticket_id || null,
+            ticket_number: updatedQuote.ticket_number || null,
+            updated_by: options?.userId || null,
+            finance_event: {
+              event_type: evtType,
+              document_id: updatedQuote.id,
+              document_number: updatedQuote.quotation_number,
+              customer_name: updatedQuote.customer_company || updatedQuote.customer_name,
+              grand_total: updatedQuote.grand_total,
+              finance_url: `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                updatedQuote.id
+              )}`,
+            },
+          },
+        })
+        .catch((err) => console.warn("Push notification on quotation status change failed:", err));
     }
 
     return updatedQuote;
@@ -4216,6 +4316,35 @@ export const financeService = {
       } catch (err) {
         console.warn("Failed to sync partial quotation item toggle to ticket:", err);
       }
+    }
+
+    if (newStatus === "approved" || newStatus === "rejected" || newStatus === "expired") {
+      const evtType =
+        newStatus === "approved"
+          ? "quotation_approved"
+          : newStatus === "rejected"
+          ? "quotation_rejected"
+          : "quotation_expired";
+      void supabase.functions
+        .invoke("notify-staff-update", {
+          body: {
+            action: "finance_event",
+            order_id: updatedQuote.ticket_id || null,
+            ticket_number: updatedQuote.ticket_number || null,
+            updated_by: options?.userId || null,
+            finance_event: {
+              event_type: evtType,
+              document_id: updatedQuote.id,
+              document_number: updatedQuote.quotation_number,
+              customer_name: updatedQuote.customer_company || updatedQuote.customer_name,
+              grand_total: updatedQuote.grand_total,
+              finance_url: `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                updatedQuote.id
+              )}`,
+            },
+          },
+        })
+        .catch((err) => console.warn("Push notification on quotation status change failed:", err));
     }
 
     return updatedQuote;
@@ -4628,6 +4757,44 @@ export const financeService = {
         ? local.map((d, i) => (i === existsIdx ? record : d))
         : [record, ...local];
     setLocal(STORAGE_KEYS.DELIVERY_ORDERS, updatedLocal);
+
+    if (!existing) {
+      let linkedTicketNumber: string | null = null;
+      let linkedTicketId: string | null = null;
+      if (record.invoice_id) {
+        const matchedInv = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []).find(
+          (inv) => inv.id === record.invoice_id || inv.invoice_number === record.invoice_number
+        );
+        linkedTicketId = matchedInv?.ticket_id || null;
+        linkedTicketNumber = matchedInv?.ticket_number || null;
+      } else if (record.quotation_id) {
+        const matchedQuote = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []).find(
+          (q) => q.id === record.quotation_id || q.quotation_number === record.quotation_number
+        );
+        linkedTicketId = matchedQuote?.ticket_id || null;
+        linkedTicketNumber = matchedQuote?.ticket_number || null;
+      }
+      void supabase.functions
+        .invoke("notify-staff-update", {
+          body: {
+            action: "finance_event",
+            order_id: linkedTicketId,
+            ticket_number: linkedTicketNumber,
+            updated_by: record.created_by || null,
+            finance_event: {
+              event_type: "delivery_order_created",
+              document_id: record.id,
+              document_number: record.delivery_number,
+              customer_name: record.recipient_company || record.recipient_name,
+              grand_total: 0,
+              finance_url: `/dashboard/finance/documents?tab=surat_jalan&sjId=${encodeURIComponent(
+                record.id
+              )}`,
+            },
+          },
+        })
+        .catch((err) => console.warn("Push notification on delivery_order_created failed:", err));
+    }
 
     return record;
   },

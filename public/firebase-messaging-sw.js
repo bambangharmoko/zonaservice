@@ -59,9 +59,13 @@ const showMessageNotification = (payload) => {
         ? `/track/${encodeURIComponent(data.ticket_number)}`
         : "/");
 
-    const tag = data.order_id
-      ? `staff-ticket-${data.order_id}`
-      : data.ticket_number || "service-update";
+    const tag =
+      data.tag ||
+      (data.order_id
+        ? `zs-order-${data.order_id}-${data.event_type || data.status || "upd"}`
+        : data.ticket_number
+        ? `zs-ticket-${data.ticket_number}-${data.status || "upd"}`
+        : `zs-push-${Date.now()}`);
 
     self.registration
       .showNotification(title, {
@@ -70,6 +74,7 @@ const showMessageNotification = (payload) => {
         badge: "/icon-192.png",
         vibrate: [200, 100, 200],
         tag,
+        renotify: true,
         data: { ...data, url: targetPath },
         requireInteraction: true,
       })

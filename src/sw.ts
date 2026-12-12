@@ -222,8 +222,14 @@ self.addEventListener("push", (event: PushEvent) => {
   const icon = notification.icon || "/icon-192.png";
   const badge = notification.badge || "/icon-192.png";
   
-  // Tag penting agar OS (Android/iOS) bisa meng-overwrite notifikasi ganda
-  const tag = data.order_id ? `staff-ticket-${data.order_id}` : (data.ticket_number || "zonaservice-push");
+  // Tag unik per event agar update berurutan tidak saling menimpa secara diam-diam
+  const tag =
+    data.tag ||
+    (data.order_id
+      ? `zs-order-${data.order_id}-${data.event_type || data.status || "upd"}`
+      : data.ticket_number
+      ? `zs-ticket-${data.ticket_number}-${data.status || "upd"}`
+      : `zs-push-${Date.now()}`);
 
   // Tentukan URL target berdasarkan konteks notifikasi
   const targetUrl =
@@ -241,6 +247,7 @@ self.addEventListener("push", (event: PushEvent) => {
       badge,
       vibrate: [200, 100, 200],
       tag,
+      renotify: true,
       data: { ...data, url: targetUrl },
       requireInteraction: true,
     } as any)
@@ -274,23 +281,33 @@ self.addEventListener("notificationclick", (event: NotificationEvent) => {
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        // Cari tab yang sudah membuka URL target
+      .then(async (clientList) => {
+        // 1. Cari tab yang sudah membuka URL target persis
         for (const client of clientList) {
           if (client.url === absoluteUrl && "focus" in client) {
             return (client as WindowClient).focus();
           }
         }
-        // Cari tab yang membuka origin yang sama dan navigasikan
+        // 2. Cari tab dengan origin sama -> fokuskan & kirim pesan navigasi SPA + fallback navigate()
         for (const client of clientList) {
-          if (
-            new URL(client.url).origin === self.location.origin &&
-            "navigate" in client
-          ) {
-            return (client as WindowClient).navigate(absoluteUrl).then((c) => c?.focus());
+          try {
+            if (new URL(client.url).origin === self.location.origin) {
+              const winClient = client as WindowClient;
+              try {
+                winClient.postMessage({ type: "NOTIFICATION_CLICK", url: targetPath });
+                if ("focus" in winClient) return await winClient.focus();
+              } catch {
+                if ("navigate" in winClient) {
+                  const navigated = await winClient.navigate(absoluteUrl);
+                  return navigated?.focus();
+                }
+              }
+            }
+          } catch {
+            // fallback ke client berikutnya
           }
         }
-        // Buka tab baru
+        // 3. Buka jendela baru
         return self.clients.openWindow(absoluteUrl);
       })
   );

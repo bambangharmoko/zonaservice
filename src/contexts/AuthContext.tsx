@@ -362,6 +362,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await (supabase.rpc as any)("remove_push_token", { token_to_remove: activeToken });
           localStorage.removeItem("active_fcm_token");
         }
+        await Promise.race([
+          unregisterFCMToken(),
+          new Promise((resolve) => setTimeout(resolve, 1200)),
+        ]);
         await closeAllNotifications();
       } catch (err) {
         console.warn("Gagal membersihkan FCM token saat logout:", err);

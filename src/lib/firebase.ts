@@ -238,18 +238,21 @@ export const showForegroundNotification = async (title: string, body: string, da
   const registration = await getMessagingRegistration();
   if (!registration) return;
 
-  const tag = data.order_id
-    ? `staff-ticket-${data.order_id}`
-    : data.ticket_number || "service-update";
+  const tag =
+    data.tag ||
+    (data.order_id
+      ? `zs-order-${data.order_id}-${data.event_type || data.status || "upd"}`
+      : data.ticket_number || `zs-fg-${Date.now()}`);
 
   await registration.showNotification(title, {
     body,
     icon: "/icon-192.png",
     badge: "/icon-192.png",
     tag,
+    renotify: true,
     data,
     requireInteraction: true,
-  });
+  } as NotificationOptions);
 };
 
 export const onForegroundMessage = (cb: (payload: unknown) => void) => {
