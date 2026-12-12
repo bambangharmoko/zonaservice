@@ -25,6 +25,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { toast } from "sonner";
+import { printDomElementInIframe } from "@/components/finance/print/printUtils";
 
 const OFFICIAL_TERMS = [
   {
@@ -218,129 +219,30 @@ export function sendQuotationWhatsApp(
 }
 
 export function printQuotationA4(quote: FinanceQuotation) {
-  const pdfTitle = getQuotationPdfFilename(quote);
-  const safeHtmlTitle = pdfTitle
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  const prevDocTitle = document.title;
-  document.title = pdfTitle;
-
-  const printNode = document.getElementById("printable-quotation");
-  if (!printNode) {
-    window.print();
-    document.title = prevDocTitle;
-    return;
-  }
-
-  const iframe = document.createElement("iframe");
-  iframe.id = "quotation-print-frame";
-  iframe.style.position = "fixed";
-  iframe.style.right = "0";
-  iframe.style.bottom = "0";
-  iframe.style.width = "0";
-  iframe.style.height = "0";
-  iframe.style.border = "0";
-  iframe.style.visibility = "hidden";
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
-    window.print();
-    document.title = prevDocTitle;
-    return;
-  }
-
-  let styles = "";
-  document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
-    styles += el.outerHTML;
+  printDomElementInIframe({
+    elementId: "printable-quotation",
+    documentTitle: getQuotationPdfFilename(quote),
+    wrapperId: "quotation-print-sheet",
+    paperWidthCss: "210mm",
+    pageCss: `
+      @page {
+        size: A4 portrait;
+        margin: 8mm 12mm 8mm 12mm;
+      }
+    `,
+    extraPrintCss: `
+      #quotation-print-sheet > #printable-quotation {
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        min-height: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        min-width: 0 !important;
+      }
+    `,
   });
-
-  doc.open();
-  doc.write(`
-    <!DOCTYPE html>
-    <html lang="id">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>${safeHtmlTitle}</title>
-        ${styles}
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: 8mm 12mm 8mm 12mm;
-          }
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background-color: #ffffff !important;
-            color: #000000 !important;
-            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          * {
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            box-sizing: border-box;
-          }
-          #quotation-print-sheet {
-            width: 100% !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-          }
-          #quotation-print-sheet > div {
-            box-shadow: none !important;
-            border: none !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            min-height: 0 !important;
-            max-width: 100% !important;
-          }
-        </style>
-      </head>
-      <body>
-        <div id="quotation-print-sheet">
-          ${printNode.innerHTML}
-        </div>
-      </body>
-    </html>
-  `);
-  doc.close();
-
-  const triggerPrint = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } catch (err) {
-      console.error("Print iframe failed, fallback to window.print():", err);
-      window.print();
-    } finally {
-      setTimeout(() => {
-        document.title = prevDocTitle;
-        try {
-          document.body.removeChild(iframe);
-        } catch {}
-      }, 1500);
-    }
-  };
-
-  const imgs = Array.from(doc.querySelectorAll("img"));
-  const imgPromises = imgs.map((img) => {
-    if (img.complete) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      img.onload = () => resolve();
-      img.onerror = () => resolve();
-      setTimeout(resolve, 1500);
-    });
-  });
-
-  setTimeout(() => {
-    Promise.all(imgPromises).then(triggerPrint);
-  }, 250);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -405,7 +307,7 @@ export function QuotationDocumentView({
         </div>
 
         <div className="text-center flex-1">
-          <h1 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
+          <h1 className="text-lg font-black tracking-wider uppercase text-black leading-tight">
             ZONA SERVICE BALIKPAPAN
           </h1>
           <p className="text-[10px] font-semibold text-neutral-800 mt-0.5">
@@ -429,7 +331,7 @@ export function QuotationDocumentView({
 
       {/* Judul Surat & Nomor Penawaran */}
       <div className="text-center mb-3">
-        <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wide border-b border-black inline-block pb-0.5">
+        <h2 className="text-sm font-bold uppercase tracking-wide border-b border-black inline-block pb-0.5">
           {isGoods
             ? "SURAT PENAWARAN HARGA BARANG & KOMPONEN"
             : "SURAT PENAWARAN BIAYA PERBAIKAN"}
@@ -689,19 +591,19 @@ export function QuotationDocumentView({
           <div>
             <span className="text-neutral-600 block text-[8.5px]">Bank</span>
             <span className="font-bold text-black">
-              {settings.bank_name || "BCA"}
+              {settings.bank_name || "Bank Mandiri"}
             </span>
           </div>
           <div>
             <span className="text-neutral-600 block text-[8.5px]">Nomor Rekening</span>
             <span className="font-mono font-bold text-black">
-              {settings.bank_account_number || "781-562-6567"}
+              {settings.bank_account_number || "1490013639838"}
             </span>
           </div>
           <div>
             <span className="text-neutral-600 block text-[8.5px]">Atas Nama</span>
             <span className="font-bold text-black">
-              {settings.bank_account_holder || "Bambang Harmoko"}
+              {settings.bank_account_holder || "BAMBANG HARMOKO"}
             </span>
           </div>
         </div>
@@ -872,12 +774,12 @@ export function QuotationPreviewDialog({
           </DialogHeader>
 
           {/* A4 Canvas */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
+          <div className="flex-1 overflow-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
             {quotation && (
               <div
                 id="printable-quotation"
-                className="bg-white text-black w-full max-w-[800px] shadow-lg rounded-sm border border-neutral-300 p-6 sm:p-10 font-sans text-xs leading-relaxed h-fit"
-                style={{ minHeight: "1100px" }}
+                className="bg-white text-black w-full min-w-[680px] max-w-[794px] shadow-lg rounded-sm border border-neutral-300 p-8 font-sans text-xs leading-relaxed h-fit print:border-0 print:shadow-none print:p-0 print:min-w-0 print:max-w-none print:rounded-none"
+                style={{ minHeight: "1050px" }}
               >
                 <QuotationDocumentView quote={quotation} settings={settings} />
               </div>

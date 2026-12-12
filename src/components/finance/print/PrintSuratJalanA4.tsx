@@ -13,6 +13,7 @@ export function printSuratJalanA4(deliveryOrder: FinanceDeliveryOrder) {
     elementId: "printable-surat-jalan-a4",
     documentTitle: `SuratJalan-${deliveryOrder.delivery_number}-A4`,
     wrapperId: "surat-jalan-a4-print-sheet",
+    paperWidthCss: "210mm",
     pageCss: `
       @page {
         size: A4 portrait;
@@ -20,13 +21,15 @@ export function printSuratJalanA4(deliveryOrder: FinanceDeliveryOrder) {
       }
     `,
     extraPrintCss: `
-      #surat-jalan-a4-print-sheet > div {
-        box-shadow: none !important;
+      #surat-jalan-a4-print-sheet > #printable-surat-jalan-a4 {
         border: none !important;
+        box-shadow: none !important;
         padding: 0 !important;
         margin: 0 !important;
         min-height: 0 !important;
         max-width: 100% !important;
+        width: 100% !important;
+        min-width: 0 !important;
       }
     `,
   });
@@ -63,7 +66,7 @@ export function PrintSuratJalanA4({
   return (
     <div
       id="printable-surat-jalan-a4"
-      className="bg-white text-black w-full max-w-[800px] mx-auto p-6 sm:p-10 font-sans text-xs leading-relaxed border border-neutral-300 shadow-lg rounded-sm print:border-0 print:shadow-none print:p-0"
+      className="bg-white text-black w-full min-w-[680px] max-w-[794px] mx-auto p-8 font-sans text-xs leading-relaxed border border-neutral-300 shadow-lg rounded-sm print:border-0 print:shadow-none print:p-0 print:min-w-0 print:max-w-none print:rounded-none"
       style={{ minHeight: "1050px" }}
     >
       {/* A. Kop Header Resmi */}
@@ -79,7 +82,7 @@ export function PrintSuratJalanA4({
         </div>
 
         <div className="text-center flex-1">
-          <h1 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
+          <h1 className="text-lg font-black tracking-wider uppercase text-black leading-tight">
             {STORE_INFO.name}
           </h1>
           <p className="text-[10px] font-semibold text-neutral-800 mt-0.5">
@@ -105,7 +108,7 @@ export function PrintSuratJalanA4({
 
       {/* B. Judul Surat Jalan */}
       <div className="text-center mb-4">
-        <h2 className="text-sm sm:text-base font-black uppercase tracking-wider border-b-2 border-black inline-block pb-0.5">
+        <h2 className="text-base font-black uppercase tracking-wider border-b-2 border-black inline-block pb-0.5">
           SURAT JALAN (DELIVERY ORDER)
         </h2>
         <p className="text-[10.5px] font-mono font-bold text-black mt-1">
@@ -114,7 +117,7 @@ export function PrintSuratJalanA4({
       </div>
 
       {/* C. Data Tujuan Pengiriman & Referensi Invoice */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-[10.5px]">
+      <div className="grid grid-cols-2 gap-3 mb-4 text-[10.5px]">
         <div className="border border-black p-2.5 bg-neutral-50 space-y-1">
           <p className="text-[9px] font-bold uppercase tracking-wider text-neutral-600">
             TUJUAN PENGIRIMAN / PENERIMA

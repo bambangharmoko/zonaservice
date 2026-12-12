@@ -247,11 +247,28 @@ async function renderA6PageCanvas(options: {
     const txBadge =
       getInvoiceTransactionType(invoice) === "jasa" ? "JASA" : "PENJUALAN";
 
-    ctx.textAlign = "center";
+    ctx.font = `bold 13px ${MONO_FONT}`;
+    const titleStr = "STRUK NOTA TRANSAKSI";
+    const titleW = ctx.measureText(titleStr).width;
+    ctx.font = `bold 10px ${MONO_FONT}`;
+    const badgeW = ctx.measureText(txBadge).width + 12;
+    const totalTitleW = titleW + 8 + badgeW;
+    const startTitleX = centerX - totalTitleW / 2;
+
+    ctx.textAlign = "left";
     ctx.fillStyle = "#000000";
     ctx.font = `bold 13px ${MONO_FONT}`;
-    ctx.fillText(`STRUK NOTA TRANSAKSI [${txBadge}]`, centerX, curY);
-    curY += 17;
+    ctx.fillText(titleStr, startTitleX, curY);
+
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(startTitleX + titleW + 8, curY - 12, badgeW, 16);
+    ctx.font = `bold 10px ${MONO_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText(txBadge, startTitleX + titleW + 8 + badgeW / 2, curY - 1);
+
+    curY += 18;
+    ctx.textAlign = "center";
     ctx.font = `bold 14px ${MONO_FONT}`;
     ctx.fillText(`NO: ${invoice.invoice_number}`, centerX, curY);
 
@@ -296,12 +313,12 @@ async function renderA6PageCanvas(options: {
       drawMetaRow("Ref. Penawaran:", invoice.quotation_number, true);
     }
     if (invoice.ticket_number) {
-      drawMetaRow("Ref. Tiket Servis:", `#${invoice.ticket_number}`, true);
+      drawMetaRow("Ref. Tiket:", `#${invoice.ticket_number}`, true);
     }
     if (invoice.device_info) {
       drawMetaRow("Perangkat:", invoice.device_info);
     }
-    drawMetaRow("Kasir / Petugas:", invoice.author_name || "Petugas");
+    drawMetaRow("Kasir:", invoice.author_name || "Petugas", true);
 
     if (invoice.status === "void") {
       curY += 4;
@@ -342,17 +359,26 @@ async function renderA6PageCanvas(options: {
   curY += 14;
 
   items.forEach((item) => {
+    const tagText = item.is_from_ticket ? "[Servis]" : "";
+    let tagW = 0;
+    if (tagText) {
+      ctx.font = `italic 9.5px ${MONO_FONT}`;
+      tagW = ctx.measureText(tagText).width + 8;
+    }
+
     ctx.textAlign = "left";
     ctx.font = `bold 11px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
-    const nameLine = item.is_from_ticket
-      ? `${item.product_name} [Servis]`
-      : item.product_name;
-
-    const wrappedNames = wrapText(ctx, nameLine, usableWidth - 12);
+    const wrappedNames = wrapText(ctx, item.product_name, usableWidth - tagW - 8);
     wrappedNames.forEach((n, idx) => {
       ctx.fillText(n, leftX, curY + idx * 14);
     });
+    if (tagText) {
+      ctx.textAlign = "right";
+      ctx.font = `italic 9.5px ${MONO_FONT}`;
+      ctx.fillStyle = "#333333";
+      ctx.fillText(tagText, rightX, curY);
+    }
     curY += wrappedNames.length * 14;
 
     ctx.textAlign = "left";
@@ -428,33 +454,55 @@ async function renderA6PageCanvas(options: {
     drawDashedLine(curY);
     curY += 14;
 
-    // Masa Garansi ringkas
+    // Masa Garansi ringkas (matching bg-neutral-50 panel in PrintStrukA6)
     const warrantyDuration = invoice.warranty_duration ?? 0;
     const warrantyText =
       warrantyDuration > 0 ? `${warrantyDuration} Hari Kalender` : "Tanpa Garansi";
+    const noteLines = invoice.warranty_notes
+      ? wrapText(ctx, `Ketentuan: ${invoice.warranty_notes}`, usableWidth - 12)
+      : [];
+    const boxHeight =
+      20 +
+      (warrantyDuration > 0 && invoice.warranty_end_date ? 15 : 0) +
+      noteLines.length * 12;
+
+    ctx.fillStyle = "#fafafa";
+    ctx.fillRect(leftX, curY - 12, usableWidth, boxHeight);
+
     ctx.textAlign = "left";
     ctx.font = `bold 10.5px ${MONO_FONT}`;
     ctx.fillStyle = "#000000";
-    ctx.fillText("Masa Garansi:", leftX, curY);
+    ctx.fillText("Masa Garansi:", leftX + 6, curY);
     ctx.textAlign = "right";
-    ctx.fillText(warrantyText, rightX, curY);
+    ctx.fillText(warrantyText, rightX - 6, curY);
     curY += 15;
 
     if (warrantyDuration > 0 && invoice.warranty_end_date) {
       ctx.textAlign = "left";
       ctx.font = `10px ${MONO_FONT}`;
       ctx.fillStyle = "#444444";
-      ctx.fillText("Berlaku Hingga:", leftX, curY);
+      ctx.fillText("Berlaku Hingga:", leftX + 6, curY);
       ctx.textAlign = "right";
       ctx.font = `bold 10px ${MONO_FONT}`;
       ctx.fillStyle = "#000000";
       ctx.fillText(
         safeFormatDate(invoice.warranty_end_date, "dd MMMM yyyy"),
-        rightX,
+        rightX - 6,
         curY
       );
       curY += 15;
     }
+
+    if (noteLines.length > 0) {
+      ctx.textAlign = "left";
+      ctx.font = `italic 9.5px ${MONO_FONT}`;
+      ctx.fillStyle = "#555555";
+      noteLines.forEach((line) => {
+        ctx.fillText(line, leftX + 6, curY);
+        curY += 12;
+      });
+    }
+    curY += 4;
 
     drawDashedLine(curY);
     curY += 14;
@@ -486,9 +534,7 @@ async function renderA6PageCanvas(options: {
     curY += 18;
   }
 
-  const finalHeight = fixedA6Height
-    ? 848
-    : Math.min(maxHeight, Math.max(848, Math.ceil(curY + 26)));
+  const finalHeight = Math.max(848, Math.ceil(curY + 32));
 
   const finalCanvas = document.createElement("canvas");
   finalCanvas.width = width;
@@ -498,16 +544,17 @@ async function renderA6PageCanvas(options: {
 
   finalCtx.fillStyle = "#ffffff";
   finalCtx.fillRect(0, 0, width, finalHeight);
+  const copyHeight = Math.min(maxHeight, Math.ceil(curY + 4), finalHeight - 28);
   finalCtx.drawImage(
     workCanvas,
     0,
     0,
     width,
-    Math.min(maxHeight, finalHeight - 28),
+    copyHeight,
     0,
     0,
     width,
-    Math.min(maxHeight, finalHeight - 28)
+    copyHeight
   );
 
   // Page numbering footer at bottom-right corner

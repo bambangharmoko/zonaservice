@@ -60,9 +60,9 @@ const DEFAULT_SETTINGS: FinanceSettings = {
   digital_signature_url: null,
   signer_name: "Bambang Harmoko",
   signer_title: "Finance",
-  bank_name: "BCA",
-  bank_account_number: "781-562-6567",
-  bank_account_holder: "Bambang Harmoko",
+  bank_name: "Bank Mandiri",
+  bank_account_number: "1490013639838",
+  bank_account_holder: "BAMBANG HARMOKO",
 };
 
 export default function FinanceDocuments({
@@ -424,7 +424,7 @@ export default function FinanceDocuments({
                 setActiveTab("quotations");
                 setSignatureSignal((s) => s + 1);
               }}
-              title="Atur Tanda Tangan Digital & Rekening BCA"
+              title="Atur Tanda Tangan Digital & Rekening Bank Mandiri"
             >
               <PenTool className="h-4 w-4 text-primary" />
               <span>TTD Digital &amp; Rekening</span>

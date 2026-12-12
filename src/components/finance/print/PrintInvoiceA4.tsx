@@ -14,6 +14,7 @@ export function printInvoiceA4(invoice: FinanceInvoice) {
     elementId: "printable-invoice-a4",
     documentTitle: `Invoice-${invoice.invoice_number}-A4`,
     wrapperId: "invoice-a4-print-sheet",
+    paperWidthCss: "210mm",
     pageCss: `
       @page {
         size: A4 portrait;
@@ -21,13 +22,15 @@ export function printInvoiceA4(invoice: FinanceInvoice) {
       }
     `,
     extraPrintCss: `
-      #invoice-a4-print-sheet > div {
-        box-shadow: none !important;
+      #invoice-a4-print-sheet > #printable-invoice-a4 {
         border: none !important;
+        box-shadow: none !important;
         padding: 0 !important;
         margin: 0 !important;
         min-height: 0 !important;
         max-width: 100% !important;
+        width: 100% !important;
+        min-width: 0 !important;
       }
     `,
   });
@@ -38,7 +41,7 @@ export function printInvoiceA4(invoice: FinanceInvoice) {
  * - Kop Header Resmi + Logo QR
  * - Data Tujuan Penagihan (Customer/Instansi, Alamat, Telepon)
  * - Tabel Rincian Lengkap (No | Deskripsi | Qty | Satuan | Harga Satuan | Total Nominal)
- * - Informasi Rekening Bank BCA (781-562-6567 a.n Bambang Harmoko)
+ * - Informasi Rekening Bank Mandiri (1490013639838 a.n BAMBANG HARMOKO)
  * - 2 Slot Tanda Tangan Wajib: Kiri (Penerima / Pembeli) & Kanan (Hormat Kami - Zona Service Balikpapan)
  */
 export function PrintInvoiceA4({
@@ -72,7 +75,7 @@ export function PrintInvoiceA4({
   return (
     <div
       id="printable-invoice-a4"
-      className="bg-white text-black w-full max-w-[800px] mx-auto p-6 sm:p-10 font-sans text-xs leading-relaxed border border-neutral-300 shadow-lg rounded-sm print:border-0 print:shadow-none print:p-0"
+      className="bg-white text-black w-full min-w-[680px] max-w-[794px] mx-auto p-8 font-sans text-xs leading-relaxed border border-neutral-300 shadow-lg rounded-sm print:border-0 print:shadow-none print:p-0 print:min-w-0 print:max-w-none print:rounded-none"
       style={{ minHeight: "1050px" }}
     >
       {/* A. Kop Header Resmi */}
@@ -88,7 +91,7 @@ export function PrintInvoiceA4({
         </div>
 
         <div className="text-center flex-1">
-          <h1 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
+          <h1 className="text-lg font-black tracking-wider uppercase text-black leading-tight">
             {STORE_INFO.name}
           </h1>
           <p className="text-[10px] font-semibold text-neutral-800 mt-0.5">
@@ -111,8 +114,8 @@ export function PrintInvoiceA4({
       </div>
 
       {/* B. Judul Invoice & Metadata */}
-      <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-4">
-        <div className="flex-1 border border-black p-2.5 bg-neutral-50 rounded-none w-full">
+      <div className="flex flex-row justify-between items-start gap-4 mb-4">
+        <div className="flex-1 border border-black p-2.5 bg-neutral-50 rounded-none min-w-0">
           <p className="text-[9px] font-bold uppercase tracking-wider text-neutral-600 mb-1">
             TAGIHAN KEPADA (BILL TO)
           </p>
@@ -125,7 +128,7 @@ export function PrintInvoiceA4({
           </p>
         </div>
 
-        <div className="w-full sm:w-72 shrink-0 border border-black p-2.5">
+        <div className="w-72 shrink-0 border border-black p-2.5">
           <h2 className="text-sm font-black uppercase tracking-wider text-black border-b border-black pb-1 mb-1.5">
             INVOICE RESMI
           </h2>
@@ -331,19 +334,19 @@ export function PrintInvoiceA4({
           <div>
             <span className="text-neutral-600 block text-[9px]">Bank</span>
             <span className="font-bold text-black text-xs">
-              {settings.bank_name || "BCA"}
+              {settings.bank_name || "Bank Mandiri"}
             </span>
           </div>
           <div>
             <span className="text-neutral-600 block text-[9px]">Nomor Rekening</span>
             <span className="font-mono font-bold text-black text-xs">
-              {settings.bank_account_number || "781-562-6567"}
+              {settings.bank_account_number || "1490013639838"}
             </span>
           </div>
           <div>
             <span className="text-neutral-600 block text-[9px]">Atas Nama</span>
             <span className="font-bold text-black text-xs">
-              {settings.bank_account_holder || "Bambang Harmoko"}
+              {settings.bank_account_holder || "BAMBANG HARMOKO"}
             </span>
           </div>
         </div>

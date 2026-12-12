@@ -763,10 +763,10 @@ export function SuratJalanFormWorkspace({
               className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
             >
               <Printer className="h-4 w-4" />
-              <span>Cetak Surat Jalan (A4)</span>
+              <span>Cetak / Simpan PDF (A4)</span>
             </Button>
           </DialogHeader>
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
+          <div className="flex-1 overflow-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
             {previewDelivery && (
               <PrintSuratJalanA4
                 deliveryOrder={previewDelivery}

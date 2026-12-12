@@ -256,10 +256,24 @@ const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   digital_signature_url: null,
   signer_name: "Bambang Harmoko",
   signer_title: "Finance",
-  bank_name: "BCA",
-  bank_account_number: "781-562-6567",
-  bank_account_holder: "Bambang Harmoko",
+  bank_name: "Bank Mandiri",
+  bank_account_number: "1490013639838",
+  bank_account_holder: "BAMBANG HARMOKO",
 };
+
+function normalizeLegacyBankSettings(s: FinanceSettings): FinanceSettings {
+  const num = (s.bank_account_number || "").replace(/\s|-/g, "");
+  const name = (s.bank_name || "").trim().toLowerCase();
+  if (num === "7815626567" || (name === "bca" && (!num || num === "7815626567"))) {
+    return {
+      ...s,
+      bank_name: "Bank Mandiri",
+      bank_account_number: "1490013639838",
+      bank_account_holder: "BAMBANG HARMOKO",
+    };
+  }
+  return s;
+}
 
 function formatDateDDMMYYYY(date = new Date()): string {
   const day = String(date.getDate()).padStart(2, "0");
@@ -2446,9 +2460,8 @@ export const financeService = {
   },
 
   async getFinanceSettings(): Promise<FinanceSettings> {
-    const local = getLocal<FinanceSettings>(
-      STORAGE_KEYS.SETTINGS,
-      DEFAULT_FINANCE_SETTINGS
+    const local = normalizeLegacyBankSettings(
+      getLocal<FinanceSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_FINANCE_SETTINGS)
     );
     try {
       const { data, error } = await supabase
@@ -2458,13 +2471,14 @@ export const financeService = {
         .maybeSingle();
 
       if (!error && data) {
-        const merged: FinanceSettings = {
+        const merged = normalizeLegacyBankSettings({
           ...DEFAULT_FINANCE_SETTINGS,
           ...(data as any),
-        };
+        });
         setLocal(STORAGE_KEYS.SETTINGS, merged);
         return merged;
       }
+      setLocal(STORAGE_KEYS.SETTINGS, local);
       return local;
     } catch {
       return local;
@@ -2489,9 +2503,9 @@ export const financeService = {
         digital_signature_url: updated.digital_signature_url || null,
         signer_name: updated.signer_name || "Bambang Harmoko",
         signer_title: updated.signer_title || "Finance",
-        bank_name: updated.bank_name || "BCA",
-        bank_account_number: updated.bank_account_number || "781-562-6567",
-        bank_account_holder: updated.bank_account_holder || "Bambang Harmoko",
+        bank_name: updated.bank_name || "Bank Mandiri",
+        bank_account_number: updated.bank_account_number || "1490013639838",
+        bank_account_holder: updated.bank_account_holder || "BAMBANG HARMOKO",
         updated_at: updated.updated_at,
         updated_by: payload.updated_by || null,
       });

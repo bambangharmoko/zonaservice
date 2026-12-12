@@ -74,14 +74,53 @@ export function resolvePrintSigner(
 }
 
 /**
+ * Collects all active stylesheet CSS text synchronously for same-origin sheets
+ * and falls back to <link> tags for cross-origin sheets so the print iframe
+ * renders 100% deterministically with identical styles to the preview.
+ */
+function collectDocumentStylesHtml(): string {
+  const chunks: string[] = [];
+
+  try {
+    Array.from(document.styleSheets).forEach((sheet) => {
+      try {
+        const rules = sheet.cssRules;
+        if (rules && rules.length > 0) {
+          let cssText = "";
+          for (let i = 0; i < rules.length; i++) {
+            cssText += `${rules[i].cssText}\n`;
+          }
+          chunks.push(`<style data-cloned-sheet="true">${cssText}</style>`);
+          return;
+        }
+      } catch {
+        // Cross-origin stylesheet (e.g. Google Fonts) - keep via <link> below
+      }
+
+      if (sheet.href) {
+        chunks.push(`<link rel="stylesheet" href="${sheet.href}" />`);
+      }
+    });
+  } catch {
+    // Fallback if styleSheets enumeration fails
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
+      chunks.push(el.outerHTML);
+    });
+  }
+
+  return chunks.join("\n");
+}
+
+/**
  * Shared isolated iframe print helper that guarantees exact @page paper size (A6 or A4)
- * without modal overlay interference or blank extra pages.
+ * and identical WYSIWYG layout to the on-screen preview without modal overlay interference.
  */
 export function printDomElementInIframe(options: {
   elementId: string;
   documentTitle: string;
   pageCss: string;
   wrapperId: string;
+  paperWidthCss?: string;
   fontFamilyCss?: string;
   extraPrintCss?: string;
 }) {
@@ -90,6 +129,7 @@ export function printDomElementInIframe(options: {
     documentTitle,
     pageCss,
     wrapperId,
+    paperWidthCss = "210mm",
     fontFamilyCss = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
     extraPrintCss = "",
   } = options;
@@ -105,35 +145,40 @@ export function printDomElementInIframe(options: {
     return;
   }
 
+  // Size iframe to actual paper width (not 0x0) so layout and breakpoints never collapse
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
-  iframe.style.right = "0";
-  iframe.style.bottom = "0";
-  iframe.style.width = "0";
-  iframe.style.height = "0";
+  iframe.style.left = "-99999px";
+  iframe.style.top = "0";
+  iframe.style.width = paperWidthCss;
+  iframe.style.height = "100vh";
   iframe.style.border = "0";
-  iframe.style.visibility = "hidden";
+  iframe.style.opacity = "0";
+  iframe.style.pointerEvents = "none";
   document.body.appendChild(iframe);
 
   const doc = iframe.contentWindow?.document;
   if (!doc) {
+    try {
+      document.body.removeChild(iframe);
+    } catch {}
     window.print();
     document.title = prevTitle;
     return;
   }
 
-  let styles = "";
-  document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
-    styles += el.outerHTML;
-  });
+  const styles = collectDocumentStylesHtml();
+  const baseHref =
+    typeof window !== "undefined" ? `${window.location.origin}/` : "/";
 
   doc.open();
   doc.write(`
     <!DOCTYPE html>
-    <html lang="id">
+    <html lang="id" style="color-scheme: light;">
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <base href="${baseHref}" />
         <title>${safeTitle}</title>
         ${styles}
         <style>
@@ -141,15 +186,18 @@ export function printDomElementInIframe(options: {
           html, body {
             margin: 0 !important;
             padding: 0 !important;
+            width: 100% !important;
             background-color: #ffffff !important;
             color: #000000 !important;
             font-family: ${fontFamilyCss} !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+            color-adjust: exact !important;
           }
           * {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+            color-adjust: exact !important;
             box-sizing: border-box;
           }
           #${wrapperId} {
@@ -160,19 +208,30 @@ export function printDomElementInIframe(options: {
             background: #ffffff !important;
             color: #000000 !important;
           }
+          #${wrapperId} > #${elementId} {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+          }
           ${extraPrintCss}
         </style>
       </head>
       <body>
         <div id="${wrapperId}">
-          ${printNode.innerHTML}
+          ${printNode.outerHTML}
         </div>
       </body>
     </html>
   `);
   doc.close();
 
+  let printed = false;
   const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
@@ -191,8 +250,19 @@ export function printDomElementInIframe(options: {
     }
   };
 
-  const imgs = Array.from(doc.querySelectorAll("img"));
-  const imgPromises = imgs.map((img) => {
+  const linkPromises = Array.from(
+    doc.querySelectorAll('link[rel="stylesheet"]')
+  ).map((link) => {
+    const l = link as HTMLLinkElement;
+    if (l.sheet) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      l.onload = () => resolve();
+      l.onerror = () => resolve();
+      setTimeout(resolve, 1500);
+    });
+  });
+
+  const imgPromises = Array.from(doc.querySelectorAll("img")).map((img) => {
     if (img.complete) return Promise.resolve();
     return new Promise<void>((resolve) => {
       img.onload = () => resolve();
@@ -201,7 +271,14 @@ export function printDomElementInIframe(options: {
     });
   });
 
-  setTimeout(() => {
-    Promise.all(imgPromises).then(triggerPrint);
-  }, 250);
+  const fontPromise =
+    doc.fonts && typeof doc.fonts.ready?.then === "function"
+      ? doc.fonts.ready.catch(() => undefined)
+      : Promise.resolve();
+
+  Promise.all([...linkPromises, ...imgPromises, fontPromise]).then(() => {
+    requestAnimationFrame(() => {
+      setTimeout(triggerPrint, 80);
+    });
+  });
 }

@@ -19,6 +19,7 @@ export function printStrukA6(invoice: FinanceInvoice) {
     elementId: "printable-struk-a6",
     documentTitle: `Struk-${invoice.invoice_number}-A6`,
     wrapperId: "struk-a6-print-sheet",
+    paperWidthCss: "105mm",
     fontFamilyCss:
       'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
     pageCss: `
@@ -28,15 +29,22 @@ export function printStrukA6(invoice: FinanceInvoice) {
       }
     `,
     extraPrintCss: `
+      #struk-a6-print-sheet > #printable-struk-a6 {
+        display: block !important;
+      }
       .a6-page {
         width: 97mm !important;
-        min-height: 138mm !important;
+        max-width: 97mm !important;
+        min-height: 136mm !important;
         margin: 0 auto !important;
-        padding: 0 !important;
+        padding: 2mm 2.5mm !important;
         box-shadow: none !important;
         border: none !important;
+        border-radius: 0 !important;
         page-break-after: always;
         break-after: page;
+        page-break-inside: avoid;
+        break-inside: avoid;
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
@@ -69,8 +77,8 @@ export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
       {pages.map((page) => (
         <div
           key={page.pageNumber}
-          className="a6-page font-mono text-black text-[9px] leading-snug w-full max-w-[360px] mx-auto p-3.5 sm:p-4 bg-white border border-neutral-300 rounded shadow-sm print:border-0 print:rounded-none print:shadow-none print:p-0 flex flex-col justify-between select-text"
-          style={{ minHeight: "485px" }}
+          className="a6-page font-mono text-black text-[9px] leading-snug w-full max-w-[366px] mx-auto p-3.5 bg-white border border-neutral-300 rounded shadow-sm print:border-0 print:rounded-none print:shadow-none flex flex-col justify-between select-text"
+          style={{ minHeight: "515px" }}
         >
           <div>
             {/* Kop Header Resmi */}

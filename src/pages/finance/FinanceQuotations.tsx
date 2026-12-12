@@ -96,9 +96,9 @@ export function QuotationsManagementTab({
     digital_signature_url: null,
     signer_name: "Bambang Harmoko",
     signer_title: "Finance",
-    bank_name: "BCA",
-    bank_account_number: "781-562-6567",
-    bank_account_holder: "Bambang Harmoko",
+    bank_name: "Bank Mandiri",
+    bank_account_number: "1490013639838",
+    bank_account_holder: "BAMBANG HARMOKO",
   });
 
   const [loading, setLoading] = useState(true);
@@ -1028,7 +1028,7 @@ export function QuotationsManagementTab({
                 : null
             );
           }
-          toast.success("Pengaturan TTD Digital & Rekening BCA berhasil disimpan!");
+          toast.success("Pengaturan TTD Digital & Rekening Bank Mandiri berhasil disimpan!");
         }}
       />
 

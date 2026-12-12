@@ -46,12 +46,12 @@ export function SignaturePadDialog({
   const [signerTitle, setSignerTitle] = useState(
     settings.signer_title || "Finance"
   );
-  const [bankName, setBankName] = useState(settings.bank_name || "BCA");
+  const [bankName, setBankName] = useState(settings.bank_name || "Bank Mandiri");
   const [bankAccountNumber, setBankAccountNumber] = useState(
-    settings.bank_account_number || "781-562-6567"
+    settings.bank_account_number || "1490013639838"
   );
   const [bankAccountHolder, setBankAccountHolder] = useState(
-    settings.bank_account_holder || "Bambang Harmoko"
+    settings.bank_account_holder || "BAMBANG HARMOKO"
   );
   const [saving, setSaving] = useState(false);
 
@@ -65,9 +65,9 @@ export function SignaturePadDialog({
       setSignatureUrl(settings.digital_signature_url || "");
       setSignerName(settings.signer_name || "Bambang Harmoko");
       setSignerTitle(settings.signer_title || "Finance");
-      setBankName(settings.bank_name || "BCA");
-      setBankAccountNumber(settings.bank_account_number || "781-562-6567");
-      setBankAccountHolder(settings.bank_account_holder || "Bambang Harmoko");
+      setBankName(settings.bank_name || "Bank Mandiri");
+      setBankAccountNumber(settings.bank_account_number || "1490013639838");
+      setBankAccountHolder(settings.bank_account_holder || "BAMBANG HARMOKO");
       setHasDrawn(false);
     }
   }, [open, settings]);
@@ -181,9 +181,9 @@ export function SignaturePadDialog({
         digital_signature_url: signatureUrl.trim() || null,
         signer_name: signerName.trim() || "Bambang Harmoko",
         signer_title: signerTitle.trim() || "Finance",
-        bank_name: bankName.trim() || "BCA",
-        bank_account_number: bankAccountNumber.trim() || "781-562-6567",
-        bank_account_holder: bankAccountHolder.trim() || "Bambang Harmoko",
+        bank_name: bankName.trim() || "Bank Mandiri",
+        bank_account_number: bankAccountNumber.trim() || "1490013639838",
+        bank_account_holder: bankAccountHolder.trim() || "BAMBANG HARMOKO",
         updated_by: userId || null,
       });
       toast.success("Pengaturan Tanda Tangan Digital & Rekening berhasil disimpan!");
@@ -352,7 +352,7 @@ export function SignaturePadDialog({
                   <Input
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
-                    placeholder="BCA"
+                    placeholder="Bank Mandiri"
                     className="h-8 text-xs"
                   />
                 </div>
@@ -361,7 +361,7 @@ export function SignaturePadDialog({
                   <Input
                     value={bankAccountNumber}
                     onChange={(e) => setBankAccountNumber(e.target.value)}
-                    placeholder="781-562-6567"
+                    placeholder="1490013639838"
                     className="h-8 text-xs font-mono"
                   />
                 </div>
@@ -370,7 +370,7 @@ export function SignaturePadDialog({
                   <Input
                     value={bankAccountHolder}
                     onChange={(e) => setBankAccountHolder(e.target.value)}
-                    placeholder="Bambang Harmoko"
+                    placeholder="BAMBANG HARMOKO"
                     className="h-8 text-xs"
                   />
                 </div>

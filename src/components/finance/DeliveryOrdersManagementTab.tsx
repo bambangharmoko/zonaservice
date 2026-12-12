@@ -394,11 +394,11 @@ export function DeliveryOrdersManagementTab({
                 onClick={() => previewTarget && printSuratJalanA4(previewTarget)}
                 className="h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
               >
-                <Printer className="h-3.5 w-3.5" /> Cetak Surat Jalan (A4)
+                <Printer className="h-3.5 w-3.5" /> Cetak / Simpan PDF (A4)
               </Button>
             </div>
           </DialogHeader>
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
+          <div className="flex-1 overflow-auto p-4 sm:p-6 bg-muted/30 flex justify-center">
             {previewTarget && (
               <PrintSuratJalanA4
                 deliveryOrder={previewTarget}

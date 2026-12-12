@@ -65,9 +65,9 @@ const DEFAULT_SETTINGS: FinanceSettings = {
   digital_signature_url: null,
   signer_name: "Bambang Harmoko",
   signer_title: "Finance",
-  bank_name: "BCA",
-  bank_account_number: "781-562-6567",
-  bank_account_holder: "Bambang Harmoko",
+  bank_name: "Bank Mandiri",
+  bank_account_number: "1490013639838",
+  bank_account_holder: "BAMBANG HARMOKO",
 };
 
 export function ReceiptPreviewDialog({
@@ -336,7 +336,7 @@ export function ReceiptPreviewDialog({
                     {docMode === "struk_a6"
                       ? "Ukuran A6 Portrait • Tanpa TTD"
                       : docMode === "invoice_a4"
-                      ? "Ukuran A4 Portrait • BCA & 2 Slot TTD"
+                      ? "Ukuran A4 Portrait • Bank Mandiri & 2 Slot TTD"
                       : "Ukuran A4 Portrait • Tanpa Harga & 3 Slot TTD"}
                   </Badge>
                   <span className="text-xs font-mono text-muted-foreground font-semibold">
@@ -402,7 +402,7 @@ export function ReceiptPreviewDialog({
           )}
 
           {/* Document Preview Viewport */}
-          <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/30 flex justify-center">
+          <div className="flex-1 overflow-auto p-3 sm:p-6 bg-muted/30 flex justify-center">
             {effectiveInvoice && docMode === "struk_a6" && (
               <div ref={printAreaRef} className="w-full flex justify-center h-fit">
                 <PrintStrukA6 invoice={effectiveInvoice} />
@@ -559,7 +559,7 @@ export function ReceiptPreviewDialog({
                   className="h-9 text-xs gap-1.5 gradient-primary font-semibold"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>Cetak Invoice (A4)</span>
+                  <span>Cetak / Simpan PDF (A4)</span>
                 </Button>
               </div>
             )}
@@ -592,7 +592,7 @@ export function ReceiptPreviewDialog({
                     className="h-9 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    <span>Cetak Surat Jalan (A4)</span>
+                    <span>Cetak / Simpan PDF (A4)</span>
                   </Button>
                 )}
               </div>

@@ -107,9 +107,9 @@ export default function FinancePOS() {
     digital_signature_url: null,
     signer_name: "Bambang Harmoko",
     signer_title: "Finance",
-    bank_name: "BCA",
-    bank_account_number: "781-562-6567",
-    bank_account_holder: "Bambang Harmoko",
+    bank_name: "Bank Mandiri",
+    bank_account_number: "1490013639838",
+    bank_account_holder: "BAMBANG HARMOKO",
   });
   const [searchProduct, setSearchProduct] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
@@ -959,7 +959,7 @@ export default function FinancePOS() {
               size="sm"
               className="text-xs h-9 gap-1.5"
               onClick={() => setSignatureModalOpen(true)}
-              title="Atur Tanda Tangan Digital & Rekening BCA"
+              title="Atur Tanda Tangan Digital & Rekening Bank Mandiri"
             >
               <PenTool className="h-4 w-4 text-primary" />
               <span>TTD Digital &amp; Rekening</span>
