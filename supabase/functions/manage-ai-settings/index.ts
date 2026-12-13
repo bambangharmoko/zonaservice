@@ -249,7 +249,7 @@ export const DEFAULT_READY_STOCK = [
 
 const STORAGE_FILE_PATH = "config/ai_training_settings.json";
 
-async function verifyOwnerCaller(req: Request, admin: ReturnType<typeof createClient>) {
+async function verifyOwnerCaller(req: Request, admin: any) {
   const authHeader = req.headers.get("Authorization") || "";
   if (!authHeader.startsWith("Bearer ")) {
     return { error: "Autentikasi diperlukan.", status: 401 as const };
@@ -270,8 +270,10 @@ async function verifyOwnerCaller(req: Request, admin: ReturnType<typeof createCl
     admin.from("user_roles").select("role").eq("user_id", user.id),
   ]);
 
-  const isOwner = Boolean(roles?.some((r: { role: string }) => r.role === "owner"));
-  if (!profile?.is_approved || !isOwner) {
+  const approved = Boolean((profile as { is_approved?: boolean | null } | null)?.is_approved);
+  const roleRows = (roles as Array<{ role: string }> | null) ?? [];
+  const isOwner = roleRows.some((r) => r.role === "owner");
+  if (!approved || !isOwner) {
     return { error: "Akses ditolak: Hanya Owner terverifikasi yang dapat mengelola pengaturan AI.", status: 403 as const };
   }
 
