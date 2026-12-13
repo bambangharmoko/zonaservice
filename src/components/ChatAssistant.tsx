@@ -28,7 +28,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const CHAT_STORAGE_KEY = "zona_service_ai_chat_history";
+const CHAT_STORAGE_KEY = "zontra_ai_chat_history_v3";
+const PREV_CHAT_STORAGE_KEY = "zona_service_ai_chat_history";
 const LEGACY_CHAT_STORAGE_KEY = atob("c3VwZXJib3RfY2hhdF9oaXN0b3J5");
 const LEGACY_BRAND_REGEX = new RegExp(
   atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8c3VwZXJib3R8YXV0aG9yaXplZFxzK3NlcnZpY2V8Z2FyYW5zaVxzK3Jlc21pXHMrYXN1c3wwODExW1wtXHNdPzU0MA=="),
@@ -38,7 +39,7 @@ const LEGACY_BRAND_REGEX = new RegExp(
 const INITIAL_GREETING: ChatMessage = {
   id: "welcome-msg",
   sender: "bot",
-  text: `Halo! Saya **Zona Service AI**, asisten virtual resmi dari **Zona Service Balikpapan**. Ada keluhan pada laptop atau PC desktop Anda yang bisa saya bantu cek?`,
+  text: `Halo! Saya **ZONTRA AI**, asisten virtual resmi dari **Zona Service Balikpapan**. Ada keluhan pada laptop atau PC desktop Anda yang bisa saya bantu cek?`,
   timestamp: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
 };
 
@@ -59,6 +60,7 @@ export function ChatAssistant() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
       sessionStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
+      sessionStorage.removeItem(PREV_CHAT_STORAGE_KEY);
       const saved = sessionStorage.getItem(CHAT_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -125,6 +127,7 @@ export function ChatAssistant() {
   const handleResetChat = () => {
     try {
       sessionStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
+      sessionStorage.removeItem(PREV_CHAT_STORAGE_KEY);
       sessionStorage.removeItem(CHAT_STORAGE_KEY);
     } catch {
       // ignore
@@ -212,7 +215,7 @@ export function ChatAssistant() {
       const errMsg: ChatMessage = {
         id: `bot-err-${Date.now()}`,
         sender: "bot",
-        text: `Maaf, terjadi kendala saat memproses jawaban: **${err.message || "Koneksi terputus"}**\n\nSilakan coba tanyakan kembali, atau hubungi Customer Service kami di WhatsApp: [0811-540-4999](https://wa.me/628115404999).`,
+        text: `Maaf, terjadi kendala saat memproses jawaban: **${err.message || "Koneksi terputus"}**\n\nSilakan coba tanyakan kembali, atau hubungi Customer Service kami di WhatsApp: [+62 851-1708-1297](https://wa.me/6285117081297).`,
         timestamp: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
       };
       setMessages((prev) => [...prev, errMsg]);
@@ -373,9 +376,9 @@ export function ChatAssistant() {
               <div className="flex items-start justify-between gap-2 mb-1">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
                   <div className="w-4 h-4 rounded-full bg-white p-0.5 border border-primary/20 flex items-center justify-center overflow-hidden shrink-0">
-                    <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                    <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
                   </div>
-                  <span>Zona Service AI</span>
+                  <span>ZONTRA AI</span>
                 </div>
                 <button
                   onClick={(e) => {
@@ -388,7 +391,7 @@ export function ChatAssistant() {
                 </button>
               </div>
               <p className="text-xs text-muted-foreground leading-snug">
-                Halo! Ada yang perlu dicek? Tanya status servis, troubleshooting, atau harga ke Zona Service AI!
+                Halo! Ada yang perlu dicek? Tanya status servis, troubleshooting, atau harga ke ZONTRA AI!
               </p>
             </motion.div>
           )}
@@ -403,18 +406,18 @@ export function ChatAssistant() {
             setIsOpen((prev) => !prev);
           }}
           className="relative flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-blue-600 via-primary to-blue-700 text-white rounded-full shadow-lg shadow-primary/30 hover:shadow-primary/50 transition-all group"
-          aria-label="Buka Chatbot Zona Service AI"
+          aria-label="Buka Chatbot ZONTRA AI"
         >
           <div className="relative">
             <div className="w-6 h-6 rounded-full bg-white p-0.5 flex items-center justify-center overflow-hidden shadow-xs">
-              <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain group-hover:scale-110 transition-transform" />
+              <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain group-hover:scale-110 transition-transform" />
             </div>
             <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
             </span>
           </div>
-          <span className="font-semibold text-sm tracking-wide hidden sm:inline">Tanya Zona Service AI</span>
+          <span className="font-semibold text-sm tracking-wide hidden sm:inline">Tanya ZONTRA AI</span>
         </motion.button>
       </div>
 
@@ -435,13 +438,13 @@ export function ChatAssistant() {
             <div className="bg-gradient-to-r from-sidebar via-sidebar to-sidebar/95 text-sidebar-foreground px-4 py-3 border-b border-sidebar-border flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-white p-1 border border-sidebar-border/40 flex items-center justify-center relative shrink-0 shadow-sm overflow-hidden">
-                  <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                  <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-sidebar" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-sm sm:text-base text-sidebar-primary-foreground tracking-wide">
-                      Zona Service AI
+                      ZONTRA AI
                     </h3>
                     <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -493,7 +496,7 @@ export function ChatAssistant() {
                   >
                     {isBot && (
                       <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                        <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                        <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
                       </div>
                     )}
                     <div
@@ -502,6 +505,11 @@ export function ChatAssistant() {
                         : "bg-primary text-primary-foreground rounded-tr-none"
                         }`}
                     >
+                      {isBot && (
+                        <div className="text-[10px] font-bold text-primary mb-1 tracking-wide">
+                          ZONTRA AI
+                        </div>
+                      )}
                       {renderMessageContent(msg.text)}
                       <div
                         className={`text-[10px] mt-1 text-right ${isBot ? "text-muted-foreground/60" : "text-primary-foreground/70"
@@ -523,11 +531,11 @@ export function ChatAssistant() {
               {loading && (
                 <div className="flex items-start gap-2.5 justify-start">
                   <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                    <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                    <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
                   </div>
                   <div className="bg-card border border-border text-card-foreground rounded-2xl rounded-tl-none px-4 py-3 text-sm shadow-sm flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                    <span className="text-xs text-muted-foreground">Zona Service AI sedang memeriksa data & menganalisa...</span>
+                    <span className="text-xs text-muted-foreground">ZONTRA AI sedang memeriksa data &amp; menganalisa...</span>
                   </div>
                 </div>
               )}
@@ -553,7 +561,7 @@ export function ChatAssistant() {
             <div className="p-3 bg-card border-t border-border flex items-center gap-2">
               <Input
                 ref={inputRef}
-                placeholder="Tulis pertanyaan anda...."
+                placeholder="Tanyakan keluhan laptop/PC Anda ke ZONTRA AI..."
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={(e) => {
@@ -578,7 +586,7 @@ export function ChatAssistant() {
             {/* Sub-footer quick WA link */}
             <div className="px-3 py-1.5 bg-muted/40 text-[10px] text-muted-foreground flex items-center justify-between border-t border-border/30">
               <span className="flex items-center gap-1">
-                <Info className="w-3 h-3 text-primary" /> Powered by Zona Service AI Agent
+                <Info className="w-3 h-3 text-primary" /> Powered by ZONTRA AI
               </span>
               <a
                 href="https://wa.me/6285117081297"

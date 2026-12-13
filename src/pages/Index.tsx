@@ -633,7 +633,7 @@ export default function IndexPage() {
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-semibold transition-all cursor-pointer"
                   >
                     <Bot className="h-3.5 w-3.5" />
-                    <span>Tanya Estimasi ke Zona Service AI</span>
+                    <span>Tanya Estimasi ke ZONTRA AI</span>
                   </button>
                 </div>
               </motion.div>
@@ -642,7 +642,7 @@ export default function IndexPage() {
           </motion.div>
         </section>
 
-        {/* ═══ ZONA SERVICE AI CONSULTATION SECTION ═══ */}
+        {/* ═══ ZONTRA AI CONSULTATION SECTION ═══ */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
           <motion.div
             initial="hidden"
@@ -659,25 +659,25 @@ export default function IndexPage() {
               <div>
                 <motion.div variants={itemVariants} className="inline-flex items-center gap-2 bg-blue-600/15 border border-blue-500/30 rounded-full px-3.5 py-1 mb-4">
                   <Sparkles className="h-3.5 w-3.5 text-blue-400" />
-                  <span className="text-xs font-semibold text-blue-300 tracking-wide">Zona Service AI Tech & Care</span>
+                  <span className="text-xs font-semibold text-blue-300 tracking-wide">ZONTRA AI • Zona Service Balikpapan</span>
                 </motion.div>
 
                 <motion.h2 variants={itemVariants} className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-white leading-tight mb-4 tracking-tight">
                   Konsultasi Instan dengan{" "}
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-300">
-                    Zona Service AI
+                    ZONTRA AI
                   </span>
                 </motion.h2>
 
                 <motion.p variants={itemVariants} className="text-slate-400 text-sm sm:text-base mb-7 leading-relaxed font-normal">
-                  Asisten virtual Zona Service AI siap membantu konsultasi awal seputar keluhan hardware maupun software laptop dan PC desktop Anda, cek ketersediaan sparepart, hingga perkiraan biaya perbaikan secara cepat.
+                  ZONTRA AI siap membantu konsultasi awal seputar keluhan hardware maupun software laptop dan PC desktop Anda, cek ketersediaan sparepart, hingga perkiraan biaya perbaikan secara cepat.
                 </motion.p>
 
                 <motion.div variants={itemVariants} className="flex flex-wrap gap-3">
                   <motion.button
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    onClick={() => openBot("Halo Zona Service AI, tolong jelaskan layanan apa saja yang ada di Zona Service.")}
+                    onClick={() => openBot("Halo ZONTRA AI, tolong jelaskan layanan apa saja yang ada di Zona Service.")}
                     className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-blue-600/20 transition-all cursor-pointer"
                   >
                     <Bot className="h-4 w-4" />
