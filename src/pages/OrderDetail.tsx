@@ -2365,14 +2365,14 @@ export default function OrderDetailPage() {
           {/* Header & QR Codes */}
           <div className="flex justify-between items-center mb-2">
             <div className="flex flex-col items-center gap-1 w-24">
-              <QRCodeSVG value="https://wa.me/628115404999" size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
+              <QRCodeSVG value="https://wa.me/6285117081297" size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
               <p className="text-[9px] font-medium mt-1 text-center leading-tight">WhatsApp Kami</p>
             </div>
 
             <div className="text-center flex-1 px-2">
               <h1 className="text-base font-bold uppercase mb-0.5">Formulir Tanda Terima Servis / Perbaikan</h1>
-              <h2 className="text-sm font-bold">Zona Service</h2>
-              <p className="text-[9px]">Jl Ahmad Yani No 118 | Telp/WA: 0811-5404-999 | IG: @superkomputer | Tokopedia: superkomputer </p>
+              <h2 className="text-sm font-bold">Zona Service Balikpapan</h2>
+              <p className="text-[9px]">Jalan Karya Mukti II No 28 RT 26 | Telp/WA: +62 851-1708-1297 | Email: zonaservicebalikpapan@gmail.com</p>
             </div>
 
             <div className="flex flex-col items-center gap-1 w-24">

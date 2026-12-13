@@ -404,14 +404,14 @@ export default function TrackPage() {
         {/* Header & QR Codes */}
         <div className="flex justify-between items-center mb-2">
           <div className="flex flex-col items-center gap-1 w-24">
-            <QRCodeSVG value="https://wa.me/628115404999" size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
+            <QRCodeSVG value="https://wa.me/6285117081297" size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
             <p className="text-[9px] font-medium mt-1 text-center leading-tight">WhatsApp Kami</p>
           </div>
 
           <div className="text-center flex-1 px-2">
             <h1 className="text-base font-bold uppercase mb-0.5">Formulir Tanda Terima Servis / Perbaikan</h1>
-            <h2 className="text-sm font-bold">Zona Service</h2>
-            <p className="text-[9px]">Jl Ahmad Yani No 118 | Telp/WA: 0811-5404-999 | IG: @superkomputer | Tokopedia: superkomputer </p>
+            <h2 className="text-sm font-bold">Zona Service Balikpapan</h2>
+            <p className="text-[9px]">Jalan Karya Mukti II No 28 RT 26 | Telp/WA: +62 851-1708-1297 | Email: zonaservicebalikpapan@gmail.com</p>
           </div>
 
           <div className="flex flex-col items-center gap-1 w-24">
@@ -1231,12 +1231,17 @@ export default function TrackPage() {
         <Card>
           <CardContent className="p-4 text-center space-y-2">
             <p className="text-sm font-medium">Butuh Bantuan?</p>
-            <div className="flex justify-center gap-4 text-sm">
-              <a href="tel:+628115404999" className="flex items-center gap-1 text-primary hover:underline">
-                <Phone className="h-3 w-3" /> Telepon
+            <div className="flex justify-center gap-4 text-sm flex-wrap">
+              <a
+                href="https://wa.me/6285117081297"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 text-primary hover:underline"
+              >
+                <Phone className="h-3 w-3" /> +62 851-1708-1297
               </a>
-              <a href="mailto:marketing@superkomputer.net" className="flex items-center gap-1 text-primary hover:underline">
-                <Mail className="h-3 w-3" /> Email
+              <a href="mailto:zonaservicebalikpapan@gmail.com" className="flex items-center gap-1 text-primary hover:underline">
+                <Mail className="h-3 w-3" /> zonaservicebalikpapan@gmail.com
               </a>
             </div>
           </CardContent>

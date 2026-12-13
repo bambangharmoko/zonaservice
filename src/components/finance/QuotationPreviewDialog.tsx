@@ -197,7 +197,7 @@ export function sendQuotationWhatsApp(
       `\nMohon konfirmasi apabila penawaran pengadaan barang ini disetujui agar dapat segera kami proses. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
       `Jalan Karya Mukti II No 28 RT 26\n` +
-      `WhatsApp: 0851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`
+      `WhatsApp: +62 851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`
     : `Yth. Bapak/Ibu/Instansi *${recipientLabel}*,\n\n` +
       `Sehubungan dengan pengecekan unit *${quote.device_info}* dengan No. Tiket *#${quote.ticket_number}*, kami dari *Zona Service Balikpapan* telah menerbitkan *Surat Penawaran Resmi*:\n\n` +
       `📄 *Nomor Penawaran:* ${quote.quotation_number}\n` +
@@ -211,7 +211,7 @@ export function sendQuotationWhatsApp(
       `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
       `Jalan Karya Mukti II No 28 RT 26\n` +
-      `WhatsApp: 0851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`;
+      `WhatsApp: +62 851-1708-1297 | Email: zonaservicebalikpapan@gmail.com`;
 
   window.open(
     `https://wa.me/${formattedPhone}?text=${encodeURIComponent(bodyMessage)}`,
@@ -315,7 +315,7 @@ export function QuotationDocumentView({
             Spesialis Service Laptop, Komputer, Maintenance & Pengadaan Barang / Komponen
           </p>
           <p className="text-[9px] text-neutral-600 mt-0.5">
-            Jalan Karya Mukti II No 28 RT 26 • WhatsApp: 0851-1708-1297 • Email: zonaservicebalikpapan@gmail.com
+            Jalan Karya Mukti II No 28 RT 26 • WhatsApp: +62 851-1708-1297 • Email: zonaservicebalikpapan@gmail.com
           </p>
         </div>
 

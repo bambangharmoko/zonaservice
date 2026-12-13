@@ -4,8 +4,8 @@ import { id as idLocale } from "date-fns/locale";
 export const STORE_INFO = {
   name: "ZONA SERVICE BALIKPAPAN",
   subtitle: "Spesialis Service Laptop, Komputer, Maintenance & Pengadaan Barang / Komponen",
-  address: "Jl. Karya Mukti II No 28 RT 26, Balikpapan",
-  phone: "0851-1708-1297",
+  address: "Jalan Karya Mukti II No 28 RT 26",
+  phone: "+62 851-1708-1297",
   email: "zonaservicebalikpapan@gmail.com",
   whatsappUrl: "https://wa.me/6285117081297",
 };

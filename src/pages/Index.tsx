@@ -15,24 +15,15 @@ import {
   Cpu,
   Camera,
   Store,
-  Building2,
   ChevronRight,
   Loader2,
   Bot,
   Sparkles,
-  ArrowRight,
   Wifi,
   CheckCircle2,
   Circle,
   Activity,
-  Users,
-  Check,
   BadgeCheck,
-  HardDrive,
-  Laptop,
-  Shield,
-  FileText,
-  BadgePercent,
   X,
 } from "lucide-react";
 import { AppLogo } from "@/components/AppLogo";
@@ -53,17 +44,6 @@ interface OrderResult {
   service_type: string;
   created_at: string;
 }
-
-const partners = [
-  "PT. WEIR MINERALS INDONESIA",
-  "PT. SANDVIK Mining & Oil",
-  "PT. Pandega Citra Niaga & Kelola",
-  "GRAND TJOKRO HOTEL",
-  "PT. Energy Logistic",
-  "PT. ESCO Weir Indonesia",
-  "SD Maria Goretti",
-  "SKH F Asisi",
-];
 
 const SERVICE_STEPS = [
   { step: "01", label: "Konsultasi & Masuk", desc: "Penerimaan & registrasi unit" },
@@ -257,22 +237,10 @@ export default function IndexPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Sistem Online
               </span>
-              <span className="text-[11px] text-slate-400 font-medium">
-                Authorized ASUS Service Center
-              </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <a
-              href="https://www.tokopedia.com/superkomputer"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-800/60"
-            >
-              <Store className="h-3.5 w-3.5 text-blue-400" />
-              <span>Official Store</span>
-            </a>
             <motion.button
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
@@ -323,7 +291,7 @@ export default function IndexPage() {
                 variants={itemVariants}
                 className="text-slate-400 text-sm sm:text-base md:text-lg mb-8 leading-relaxed max-w-2xl mx-auto font-normal"
               >
-                Pantau progres reparasi laptop, PC desktop, CCTV, dan klaim garansi resmi ASUS langsung dari meja teknisi Zona Service Balikpapan.
+                Cek status perbaikan laptop, PC desktop, dan masa garansi servis secara transparan dan real-time langsung dari tim teknisi Zona Service Balikpapan.
               </motion.p>
 
               {/* Primary Focal Point: The Tracking Command Bar */}
@@ -377,14 +345,12 @@ export default function IndexPage() {
                 {/* Quick Interactive Chips */}
                 <div className="flex flex-wrap items-center justify-center gap-2 mt-3 text-xs">
                   <span className="text-slate-500 text-[11px] font-medium">Contoh cepat:</span>
-                  {["F26001", "G26028", "Cek via Nomor HP", "Klaim ASUS"].map((sample) => (
+                  {["F26001", "G26028", "Cek via Nomor HP"].map((sample) => (
                     <button
                       key={sample}
                       onClick={() => {
                         if (sample === "Cek via Nomor HP") {
-                          setSearchInput("0811");
-                        } else if (sample === "Klaim ASUS") {
-                          openBot("Bagaimana prosedur klaim garansi resmi ASUS di Zona Service?");
+                          setSearchInput("0851");
                         } else {
                           setSearchInput(sample);
                           handleSearch(sample);
@@ -546,132 +512,14 @@ export default function IndexPage() {
                 Transparansi & Keandalan Servis
               </motion.h2>
               <motion.p variants={itemVariants} className="text-slate-400 text-sm mt-3 leading-relaxed">
-                Empat fondasi utama yang menjamin perangkat Anda ditangani dengan aman, cepat, dan presisi oleh tim teknisi bersertifikat.
+                Komitmen transparansi garansi servis toko dan estimasi biaya perbaikan laptop serta PC desktop Anda oleh tim teknisi Zona Service Balikpapan.
               </motion.p>
             </div>
 
-            {/* Asymmetrical Bento Grid */}
+            {/* Balanced 2-Module Feature Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-5">
 
-              {/* MODULE 1: Live Status & Telemetry Simulator (Span 2 col) */}
-              <motion.div
-                variants={itemVariants}
-                whileHover={{ y: -3, transition: { duration: 0.2 } }}
-                className="md:col-span-2 relative rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/90 via-[#0a1224] to-slate-900/90 p-6 sm:p-7 overflow-hidden group shadow-lg"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
-                      <Activity className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-base sm:text-lg font-bold text-white">Pelacakan Status Real-Time</h3>
-                      <p className="text-xs text-slate-400">Live Status & Event Log Teknisi</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Live Sync Aktif
-                    </span>
-                  </div>
-                </div>
-
-                {/* Simulated Telemetry Interface */}
-                <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-4 font-sans text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-blue-400">#F26042</span>
-                      <span className="text-slate-500">•</span>
-                      <span className="text-slate-300 font-medium">ASUS ROG Strix G15</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px] font-bold border border-blue-500/30">
-                      Pengerjaan (75%)
-                    </span>
-                  </div>
-
-                  {/* Telemetry Timeline Events */}
-                  <div className="space-y-3 pt-3">
-                    <div className="flex items-start gap-3">
-                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
-                      <div className="flex-1 flex items-baseline justify-between text-slate-400">
-                        <span className="text-slate-300">Unit diterima di meja counter servis & registrasi barcode</span>
-                        <span className="text-[10px] text-slate-500 font-mono">09:30 WITA</span>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
-                      <div className="flex-1 flex items-baseline justify-between text-slate-400">
-                        <span className="text-slate-300">Diagnosa: Short-circuit VRM motherboard telah teratasi</span>
-                        <span className="text-[10px] text-slate-500 font-mono">11:15 WITA</span>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse mt-1.5 shrink-0" />
-                      <div className="flex-1 flex items-baseline justify-between text-slate-300 font-medium">
-                        <span>Stress testing suhu GPU 3DMark & pemantauan kestabilan</span>
-                        <span className="text-[10px] text-blue-400 font-mono">Real-Time</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-5 flex items-center justify-between text-xs text-slate-400 pt-3 border-t border-slate-800/60">
-                  <span>Pelanggan menerima notifikasi otomatis saat unit selesai</span>
-                  <span className="text-blue-400 font-medium flex items-center gap-1">
-                    Transparansi 100% <ChevronRight className="h-3.5 w-3.5" />
-                  </span>
-                </div>
-              </motion.div>
-
-              {/* MODULE 2: Technician Availability & On-Duty Status (Span 1 col) */}
-              <motion.div
-                variants={itemVariants}
-                whileHover={{ y: -3, transition: { duration: 0.2 } }}
-                className="relative rounded-2xl border border-slate-800 bg-slate-900/90 p-6 overflow-hidden group shadow-lg flex flex-col justify-between"
-              >
-                <div>
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-4">
-                    <Users className="h-5 w-5" />
-                  </div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="text-base font-bold text-white">Ketersediaan Teknisi</h3>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-                      On-Duty
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 mb-4">Tim teknisi lab bersertifikasi resmi yang siap melayani unit Anda.</p>
-
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
-                      <span className="text-slate-300">Teknisi Bertugas Hari Ini</span>
-                      <span className="font-bold text-white font-mono">5 Teknisi</span>
-                    </div>
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
-                      <span className="text-slate-300">Waktu Diagnosa Awal</span>
-                      <span className="font-bold text-emerald-400 font-mono">&lt; 24 Jam</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-slate-800 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                      <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                      <span>Authorized ASUS Service Engineer</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                      <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                      <span>BGA Rework & Micro-Soldering Lab</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-3 border-t border-slate-800/80 text-[11px] text-slate-500 flex items-center justify-between">
-                  <span>Tingkat Kepuasan Kerja</span>
-                  <span className="text-emerald-400 font-bold font-mono">98.6%</span>
-                </div>
-              </motion.div>
-
-              {/* MODULE 3: Warranty Transparency & Quality Guarantee (Span 1 col) */}
+              {/* MODULE 1: Warranty Transparency & Quality Guarantee (Span 1 col) */}
               <motion.div
                 variants={itemVariants}
                 whileHover={{ y: -3, transition: { duration: 0.2 } }}
@@ -682,31 +530,31 @@ export default function IndexPage() {
                     <ShieldCheck className="h-5 w-5" />
                   </div>
                   <h3 className="text-base font-bold text-white mb-1">Transparansi Garansi</h3>
-                  <p className="text-xs text-slate-400 mb-4">Ketenangan pikiran dengan jaminan garansi toko dan garansi resmi.</p>
+                  <p className="text-xs text-slate-400 mb-4">Jaminan garansi servis toko Zona Service Balikpapan sesuai rincian masa garansi pada nota transaksi.</p>
 
                   <div className="space-y-2">
                     <div className="p-2.5 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
                       <div className="flex items-center justify-between font-semibold text-slate-200">
-                        <span>Hardware Servis</span>
-                        <span className="text-amber-400 font-bold">1 Bulan</span>
+                        <span>Garansi Servis Hardware</span>
+                        <span className="text-amber-400 font-bold">Sesuai Nota</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Garansi toko untuk perbaikan komponen perangkat keras</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Garansi toko untuk perbaikan &amp; penggantian komponen laptop/PC</p>
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
                       <div className="flex items-center justify-between font-semibold text-slate-200">
-                        <span>Software & OS</span>
+                        <span>Garansi Software &amp; OS</span>
                         <span className="text-amber-400 font-bold">1 Minggu</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Jaminan kestabilan instalasi dan driver resmi</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Jaminan kestabilan instalasi sistem dan driver</p>
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
                       <div className="flex items-center justify-between font-semibold text-slate-200">
-                        <span>Garansi Resmi ASUS</span>
-                        <span className="text-blue-400 font-bold">Hingga 2 Thn</span>
+                        <span>Riwayat Garansi Digital</span>
+                        <span className="text-emerald-400 font-bold">Transparan</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Bebas biaya suku cadang bagi unit bergaransi ASUS</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Masa berlaku garansi tercatat jelas di nota &amp; pelacakan tiket</p>
                     </div>
                   </div>
                 </div>
@@ -821,7 +669,7 @@ export default function IndexPage() {
                 </motion.h2>
 
                 <motion.p variants={itemVariants} className="text-slate-400 text-sm sm:text-base mb-7 leading-relaxed font-normal">
-                  Ditenagai oleh <strong className="text-slate-200">Google Gemini & Hybrid RAG</strong>. Dapatkan diagnosa awal seputar kendala hardware/software, cek stok sparepart, dan syarat klaim garansi ASUS dalam hitungan detik.
+                  Asisten virtual Zona Service AI siap membantu konsultasi awal seputar keluhan hardware maupun software laptop dan PC desktop Anda, cek ketersediaan sparepart, hingga perkiraan biaya perbaikan secara cepat.
                 </motion.p>
 
                 <motion.div variants={itemVariants} className="flex flex-wrap gap-3">
@@ -859,9 +707,9 @@ export default function IndexPage() {
                   {
                     icon: ShieldCheck,
                     iconColor: "text-emerald-400",
-                    title: "Authorized ASUS",
-                    desc: "Klaim garansi & perbaikan resmi",
-                    prompt: "Apakah Zona Service melayani klaim garansi resmi ASUS?",
+                    title: "Garansi Servis Toko",
+                    desc: "Ketentuan & masa garansi perbaikan",
+                    prompt: "Bagaimana ketentuan garansi servis toko di Zona Service Balikpapan?",
                   },
                   {
                     icon: Wrench,
@@ -874,7 +722,7 @@ export default function IndexPage() {
                     icon: Clock,
                     iconColor: "text-sky-400",
                     title: "Jam & Lokasi",
-                    desc: "Info operasional Jl. Ahmad Yani",
+                    desc: "Jalan Karya Mukti II No 28 RT 26",
                     prompt: "Toko Zona Service buka jam berapa dan dimana alamat lengkapnya?",
                   },
                 ].map((card) => (
@@ -893,42 +741,6 @@ export default function IndexPage() {
                 ))}
               </motion.div>
             </div>
-          </motion.div>
-        </section>
-
-        {/* ═══ REKANAN STRATEGIS ═══ */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
-          <motion.div
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, margin: "-60px" }}
-            variants={containerVariants}
-          >
-            <div className="text-center max-w-xl mx-auto mb-8">
-              <motion.span variants={itemVariants} className="text-[11px] font-bold text-blue-400 tracking-widest uppercase mb-1 inline-block">
-                Rekanan Korporat
-              </motion.span>
-              <motion.h2 variants={itemVariants} className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                Dipercaya oleh Institusi Terkemuka
-              </motion.h2>
-              <motion.p variants={itemVariants} className="text-xs text-slate-400 mt-2">
-                Dipercaya oleh berbagai perusahaan multinasional dan institusi pendidikan di Kalimantan Timur.
-              </motion.p>
-            </div>
-
-            <motion.div variants={containerVariants} className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-4xl mx-auto">
-              {partners.map((name) => (
-                <motion.div
-                  key={name}
-                  variants={itemVariants}
-                  whileHover={{ y: -2, transition: { duration: 0.15 } }}
-                  className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-800/80 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-800/60 transition-all shadow-xs"
-                >
-                  <Building2 className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-300 leading-snug truncate">{name}</span>
-                </motion.div>
-              ))}
-            </motion.div>
           </motion.div>
         </section>
 
@@ -969,39 +781,44 @@ export default function IndexPage() {
               <div>
                 <AppLogo className="h-7 w-auto mb-3" />
                 <p className="text-slate-400 leading-relaxed mb-4 max-w-xs font-normal">
-                  Authorized Service Center ASUS & Pusat Servis Komputer All-Brand di Balikpapan, Kalimantan Timur.
+                  Pusat layanan perbaikan independen untuk laptop dan PC desktop di Balikpapan, Kalimantan Timur.
                 </p>
                 <div className="flex items-center gap-2 text-slate-300 font-medium">
                   <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  <span>Suku Cadang & Lisensi Resmi</span>
+                  <span>Garansi Servis Toko &amp; Transparansi Biaya</span>
                 </div>
               </div>
 
               {/* Kontak Col */}
               <div>
-                <h4 className="text-sm font-bold text-slate-200 mb-3.5">Kontak & Alamat</h4>
+                <h4 className="text-sm font-bold text-slate-200 mb-3.5">Kontak &amp; Alamat</h4>
                 <div className="space-y-2.5">
                   <div className="flex items-start gap-2.5">
                     <MapPin className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
                     <a
-                      href="https://maps.app.goo.gl/37n98csWeGpB4siH8"
+                      href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="hover:text-blue-300 transition-colors leading-relaxed"
                     >
-                      Jl. Ahmad Yani No.118, Balikpapan, Kalimantan Timur
+                      Jalan Karya Mukti II No 28 RT 26
                     </a>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Phone className="h-4 w-4 text-blue-400 shrink-0" />
-                    <a href="tel:+628115404999" className="hover:text-blue-300 transition-colors font-mono">
-                      0811-540-4999
+                    <a
+                      href="https://wa.me/6285117081297"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-blue-300 transition-colors font-mono"
+                    >
+                      +62 851-1708-1297
                     </a>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Mail className="h-4 w-4 text-blue-400 shrink-0" />
-                    <a href="mailto:marketing@superkomputer.net" className="hover:text-blue-300 transition-colors">
-                      marketing@superkomputer.net
+                    <a href="mailto:zonaservicebalikpapan@gmail.com" className="hover:text-blue-300 transition-colors">
+                      zonaservicebalikpapan@gmail.com
                     </a>
                   </div>
                 </div>
@@ -1017,16 +834,16 @@ export default function IndexPage() {
                   </div>
                   <div className="flex items-center gap-2.5 text-slate-500">
                     <Clock className="h-4 w-4 shrink-0" />
-                    <span>Minggu & Hari Libur Nasional: Tutup</span>
+                    <span>Minggu &amp; Hari Libur Nasional: Tutup</span>
                   </div>
                 </div>
                 <a
-                  href="https://maps.app.goo.gl/37n98csWeGpB4siH8"
+                  href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-4 inline-flex items-center gap-1.5 text-blue-400 hover:text-blue-300 transition-colors font-semibold"
                 >
-                  <MapPin className="h-3.5 w-3.5" /> Petunjuk Arah Google Maps
+                  <MapPin className="h-3.5 w-3.5" /> Lihat Lokasi di Google Maps
                 </a>
               </div>
             </div>

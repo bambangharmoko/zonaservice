@@ -63,7 +63,7 @@ export function openDirectWhatsApp(phone: string, text: string = "") {
   }, 1600);
 }
 
-export function openDirectWhatsAppFromUrl(rawUrl: string, defaultPhone = "628115404999") {
+export function openDirectWhatsAppFromUrl(rawUrl: string, defaultPhone = "6285117081297") {
   let phone = defaultPhone;
   let text = "";
 

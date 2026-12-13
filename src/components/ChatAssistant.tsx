@@ -31,16 +31,16 @@ interface ChatMessage {
 const INITIAL_GREETING: ChatMessage = {
   id: "welcome-msg",
   sender: "bot",
-  text: `Halo! 👋 Selamat datang di **Zona Service Balikpapan**. Saya **Zona Service AI**, asisten AI pintar Anda.\n\nSaya bisa membantu Anda:\n- 🔍 **Cek Status Servis Real-time** (sebutkan nomor tiket Anda, contoh: *F26001*, atau nomor HP terdaftar)\n- ⏳ **Cek Sisa Masa Garansi Toko** (1 Bulan Hardware / 1 Minggu Software)\n- 💻 **Konsultasi Servis & Troubleshooting** Laptop, PC Desktop, CCTV, & Jaringan\n- 🛡️ **Info Layanan Authorized Service Resmi ASUS & Multi-Brand Non-Garansi**\n- 🔑 **Penjualan Lisensi Resmi Windows & Office Original (Rp 150.000)**\n- ⏱️ **Jam Operasional, Lokasi, & Estimasi Biaya Servis**\n\nAda yang bisa saya bantu hari ini?`,
+  text: `Halo! 👋 Selamat datang di **Zona Service Balikpapan**. Saya **Zona Service AI**, asisten virtual Anda.\n\nSaya bisa membantu Anda:\n- 🔍 **Cek Status Servis Real-time** (sebutkan nomor tiket Anda, contoh: *F26001*, atau nomor HP terdaftar)\n- ⏳ **Cek Sisa Masa Garansi Servis Toko** (sesuai catatan garansi pada nota transaksi)\n- 💻 **Konsultasi Servis & Troubleshooting** Laptop & PC Desktop\n- 🛠️ **Info Layanan Perbaikan Hardware, Software, & Upgrade Komponen**\n- ⏱️ **Jam Operasional, Lokasi, & Estimasi Biaya Servis**\n\nAda yang bisa saya bantu hari ini?`,
   timestamp: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
 };
 
 const QUICK_PROMPTS = [
   { label: "🔍 Cek Status Servis", prompt: "Saya ingin mengecek status pengerjaan tiket servis saya." },
   { label: "⏳ Cek Masa Garansi Toko", prompt: "Saya pernah servis di Zona Service dan sudah selesai. Apakah bisa bantu cek sisa masa garansi unit saya?" },
-  { label: "🛡️ Garansi Resmi ASUS", prompt: "Bagaimana prosedur klaim garansi resmi ASUS di Zona Service?" },
-  { label: "💻 Servis Laptop Multi-Brand", prompt: "Apakah melayani servis laptop Lenovo, Acer, HP, Dell yang mati total atau rusak hardware?" },
-  { label: "🔑 Lisensi Windows/Office", prompt: "Berapa harga lisensi resmi Windows dan Office original di Zona Service?" },
+  { label: "🛡️ Ketentuan Garansi Servis", prompt: "Bagaimana ketentuan garansi servis toko di Zona Service Balikpapan?" },
+  { label: "💻 Servis Laptop & PC", prompt: "Apakah melayani servis laptop dan PC desktop yang mati total atau rusak hardware?" },
+  { label: "🔑 Lisensi Windows/Office", prompt: "Berapa harga instalasi Windows dan Office di Zona Service?" },
   { label: "📍 Jam Buka & Lokasi", prompt: "Dimana alamat toko Zona Service Balikpapan dan jam operasionalnya?" },
 ];
 
@@ -568,14 +568,14 @@ export function ChatAssistant() {
                 <Info className="w-3 h-3 text-primary" /> Powered by Zona Service AI Agent
               </span>
               <a
-                href="https://wa.me/628115404999"
+                href="https://wa.me/6285117081297"
                 onClick={(e) => {
                   e.preventDefault();
-                  openDirectWhatsApp("628115404999", "Halo Admin Zona Service, saya butuh bantuan.");
+                  openDirectWhatsApp("6285117081297", "Halo Admin Zona Service, saya butuh bantuan.");
                 }}
                 className="text-primary hover:underline flex items-center gap-1 font-medium cursor-pointer"
               >
-                <Headphones className="w-3 h-3" /> CS WhatsApp (08115404999)
+                <Headphones className="w-3 h-3" /> CS WhatsApp (+62 851-1708-1297)
               </a>
             </div>
           </motion.div>
