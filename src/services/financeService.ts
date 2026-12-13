@@ -4318,35 +4318,6 @@ export const financeService = {
       }
     }
 
-    if (newStatus === "approved" || newStatus === "rejected" || newStatus === "expired") {
-      const evtType =
-        newStatus === "approved"
-          ? "quotation_approved"
-          : newStatus === "rejected"
-          ? "quotation_rejected"
-          : "quotation_expired";
-      void supabase.functions
-        .invoke("notify-staff-update", {
-          body: {
-            action: "finance_event",
-            order_id: updatedQuote.ticket_id || null,
-            ticket_number: updatedQuote.ticket_number || null,
-            updated_by: options?.userId || null,
-            finance_event: {
-              event_type: evtType,
-              document_id: updatedQuote.id,
-              document_number: updatedQuote.quotation_number,
-              customer_name: updatedQuote.customer_company || updatedQuote.customer_name,
-              grand_total: updatedQuote.grand_total,
-              finance_url: `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
-                updatedQuote.id
-              )}`,
-            },
-          },
-        })
-        .catch((err) => console.warn("Push notification on quotation status change failed:", err));
-    }
-
     return updatedQuote;
   },
 
