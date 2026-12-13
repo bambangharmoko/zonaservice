@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Cpu,
   Camera,
-  Store,
+  MessageCircle,
   ChevronRight,
   Loader2,
   Bot,
@@ -744,32 +744,118 @@ export default function IndexPage() {
           </motion.div>
         </section>
 
-        {/* ═══ E-COMMERCE & TOKOPEDIA BANNER ═══ */}
+        {/* ═══ LOKASI TOKO & PETA INTERAKTIF GOOGLE MAPS ═══ */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-20">
           <motion.div
             initial="hidden"
             whileInView="show"
             viewport={{ once: true, margin: "-60px" }}
             variants={itemVariants}
-            className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xl"
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 sm:p-8 shadow-xl overflow-hidden"
           >
-            <div>
-              <span className="text-[11px] font-bold text-blue-400 tracking-widest uppercase mb-1 block">Toko Online Resmi</span>
-              <h3 className="text-lg sm:text-xl font-bold text-white mb-1">Tokopedia Zona Service Balikpapan</h3>
-              <p className="text-slate-400 text-xs sm:text-sm">Beli laptop, PC built-up, komponen rakitan, dan aksesoris original dengan pengiriman aman.</p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+              {/* Info & Tombol Aksi */}
+              <div className="lg:col-span-5 space-y-5">
+                <div>
+                  <span className="text-[11px] font-bold text-blue-400 tracking-widest uppercase mb-1.5 inline-block">
+                    Lokasi Bengkel &amp; Counter
+                  </span>
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                    Lokasi Zona Service Balikpapan
+                  </h3>
+                  <p className="text-slate-400 text-xs sm:text-sm mt-2 leading-relaxed">
+                    Kunjungi langsung toko kami untuk pengecekan unit laptop maupun PC desktop, konsultasi perbaikan, atau pengambilan unit servis.
+                  </p>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-slate-800/90 bg-slate-950/60 p-4 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <MapPin className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                        Alamat Lengkap
+                      </span>
+                      <span className="text-slate-200 font-medium leading-relaxed">
+                        Jalan Karya Mukti II No 28 RT 26, Balikpapan
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <Phone className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                        WhatsApp / Telepon
+                      </span>
+                      <a
+                        href="https://wa.me/6285117081297"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-slate-200 hover:text-emerald-300 font-mono font-semibold transition-colors"
+                      >
+                        +62 851-1708-1297
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <Mail className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                        Email Resmi
+                      </span>
+                      <a
+                        href="mailto:zonaservicebalikpapan@gmail.com"
+                        className="text-slate-200 hover:text-blue-300 font-medium transition-colors break-all"
+                      >
+                        zonaservicebalikpapan@gmail.com
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <motion.a
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-md shadow-blue-600/20 transition-all cursor-pointer"
+                  >
+                    <MapPin className="h-4 w-4 shrink-0" />
+                    <span>Buka Rute di Google Maps</span>
+                    <ExternalLink className="h-3.5 w-3.5 opacity-80 shrink-0" />
+                  </motion.a>
+
+                  <motion.a
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    href="https://wa.me/6285117081297"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-300 text-xs sm:text-sm font-semibold transition-all cursor-pointer"
+                  >
+                    <MessageCircle className="h-4 w-4 shrink-0" />
+                    <span>Hubungi via WhatsApp</span>
+                  </motion.a>
+                </div>
+              </div>
+
+              {/* Peta Interaktif Google Maps */}
+              <div className="lg:col-span-7">
+                <div className="relative w-full h-[290px] sm:h-[340px] lg:h-[360px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950 shadow-inner">
+                  <iframe
+                    title="Peta Lokasi Zona Service Balikpapan"
+                    src="https://maps.google.com/maps?q=Jalan+Karya+Mukti+II+No+28+RT+26+Balikpapan&t=&z=16&ie=UTF8&iwloc=&output=embed"
+                    className="w-full h-full border-0"
+                    loading="lazy"
+                    allowFullScreen
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              </div>
             </div>
-            <motion.a
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              href="https://www.tokopedia.com/superkomputer"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-md shadow-blue-600/20 transition-all shrink-0 cursor-pointer"
-            >
-              <Store className="h-4 w-4" />
-              <span>Buka Tokopedia</span>
-              <ExternalLink className="h-3 w-3 opacity-80" />
-            </motion.a>
           </motion.div>
         </section>
 
