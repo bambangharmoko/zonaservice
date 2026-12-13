@@ -317,6 +317,8 @@ export default function OrderDetailPage() {
   const accToastShownRef = useRef<string | null>(null);
   const [techQuickStatusValue, setTechQuickStatusValue] = useState<string>("");
   const [startingRepair, setStartingRepair] = useState(false);
+  const [completeRepairConfirmOpen, setCompleteRepairConfirmOpen] = useState(false);
+  const [completingRepair, setCompletingRepair] = useState(false);
   const [statusActionsHighlight, setStatusActionsHighlight] = useState(false);
   const statusActionsRef = useRef<HTMLDivElement>(null);
   const [ownerSelectValue, setOwnerSelectValue] = useState<string>("");
@@ -1097,6 +1099,17 @@ export default function OrderDetailPage() {
   // nextStatus tetap ada untuk kompatibilitas logika lama (Close, QC, Invoice, dll)
   const nextStatus = nextStatusOptions.length > 0 ? nextStatusOptions[0] : null;
 
+  const IN_REPAIR_STATUSES = [
+    "Perbaikan",
+    "Sedang Dikerjakan",
+    "sedang_dikerjakan",
+    "Dalam Pengerjaan",
+  ];
+  const isInRepairStatus = (status?: string | null) =>
+    Boolean(status && IN_REPAIR_STATUSES.includes(status));
+  const isReadyForPickupStatus = (status?: string | null) =>
+    Boolean(status && ["Siap diAmbil", "Siap Diambil", "siap_diambil"].includes(status));
+
   const isOwner = hasRole("owner");
   const canCancel = !NON_CANCELABLE.includes(order.status);
   // Teknisi hanya bisa cancel tiket miliknya sendiri selama belum Selesai/Siap diAmbil/Close
@@ -1247,6 +1260,108 @@ export default function OrderDetailPage() {
       handleSupabaseStatusError(err);
     } finally {
       setStartingRepair(false);
+    }
+  };
+
+  const handleCompleteUnitRepair = async () => {
+    if (!order || !user) return;
+    if (triggerQuotationLockIfNeeded()) {
+      setCompleteRepairConfirmOpen(false);
+      return;
+    }
+
+    setCompletingRepair(true);
+    try {
+      const currentChecks = (order.unit_checks || {}) as Record<string, any>;
+      const existingItems = Array.isArray((order as any).invoice_items)
+        ? ((order as any).invoice_items as InvoiceItem[])
+        : [];
+
+      let resolvedItems: InvoiceItem[] = existingItems.filter(
+        (i) => i?.description && typeof i.amount === "number"
+      );
+
+      if (resolvedItems.length === 0) {
+        const parts = (currentChecks._used_spareparts || []) as TicketSparepart[];
+        const laborCost = Number(currentChecks._service_labor_cost ?? order.estimated_cost ?? 0);
+        const actionNote = currentChecks._technician_action_note || "";
+
+        parts
+          .filter((p) => p.status !== "cancelled")
+          .forEach((p) => {
+            resolvedItems.push({
+              description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+              amount: p.selling_price * p.quantity,
+            });
+          });
+
+        if (laborCost > 0 || actionNote) {
+          resolvedItems.push({
+            description: actionNote ? `Jasa: ${actionNote}` : "Biaya Jasa Servis",
+            amount: laborCost,
+          });
+        } else if (resolvedItems.length === 0) {
+          resolvedItems.push({
+            description: "Biaya Jasa Servis",
+            amount: 0,
+          });
+        }
+      }
+
+      const resolvedTotal = resolvedItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+      const nextChecks = {
+        ...currentChecks,
+        _ready_at: new Date().toISOString(),
+      };
+
+      const { error: updateErr } = await supabase
+        .from("service_orders")
+        .update({
+          status: "Siap diAmbil" as any,
+          invoice_items: resolvedItems as any,
+          final_cost:
+            typeof order.final_cost === "number" && order.final_cost > 0
+              ? order.final_cost
+              : resolvedTotal,
+          unit_checks: nextChecks as any,
+        } as any)
+        .eq("id", order.id);
+
+      if (updateErr) {
+        handleSupabaseStatusError(updateErr, "Gagal memperbarui status");
+        return;
+      }
+
+      await insertServiceUpdate({
+        order_id: order.id,
+        status: "Siap diAmbil" as any,
+        description:
+          "[SELESAI DIKERJAKAN] Unit selesai diperbaiki dan lolos pengecekan. Status diperbarui menjadi Siap Diambil.",
+        updated_by: user.id,
+      });
+
+      setOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              status: "Siap diAmbil",
+              invoice_items: resolvedItems,
+              final_cost:
+                typeof prev.final_cost === "number" && prev.final_cost > 0
+                  ? prev.final_cost
+                  : resolvedTotal,
+              unit_checks: nextChecks,
+            }
+          : prev
+      );
+
+      setCompleteRepairConfirmOpen(false);
+      toast.success("Status diperbarui: Unit selesai dikerjakan dan siap diambil.");
+      await fetchData();
+    } catch (err: any) {
+      handleSupabaseStatusError(err, "Gagal memperbarui status");
+    } finally {
+      setCompletingRepair(false);
     }
   };
 
@@ -3548,6 +3663,33 @@ export default function OrderDetailPage() {
                     <span>{startingRepair ? "Memproses..." : "Mulai Pengerjaan Unit"}</span>
                   </Button>
                 </div>
+              ) : isInRepairStatus(order.status) ? (
+                <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <Badge className="w-fit bg-blue-600/15 text-blue-700 dark:text-blue-300 border border-blue-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                    <span>🔧 Sedang Dikerjakan</span>
+                  </Badge>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      if (triggerQuotationLockIfNeeded()) return;
+                      setCompleteRepairConfirmOpen(true);
+                    }}
+                    disabled={completingRepair || (shouldLockStatusForDelayReason && !pendingQuotationLock)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 shadow-sm px-5"
+                  >
+                    <span>
+                      {completingRepair
+                        ? "Memproses..."
+                        : "✅ Selesai Dikerjakan (Siap Diambil)"}
+                    </span>
+                  </Button>
+                </div>
+              ) : isReadyForPickupStatus(order.status) && isTechnician ? (
+                <div className="w-full flex items-center">
+                  <Badge className="w-fit bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                    <span>📦 Menunggu Pengambilan & Penyelesaian Nota oleh Finance/Admin</span>
+                  </Badge>
+                </div>
               ) : (
                 <>
                   {/* Next status buttons — supports multiple options for branching flows */}
@@ -3575,9 +3717,10 @@ export default function OrderDetailPage() {
                         </Button>
                       );
                     })}
-                  {/* Technician / Admin sequential status dropdown (hidden on Disetujui Pelanggan; active on Menunggu Persetujuan Pelanggan with Absolute Lock & active repair stages) */}
+                  {/* Technician / Admin sequential status dropdown (hidden on Disetujui Pelanggan & Sedang Dikerjakan/Perbaikan) */}
                   {!isOwner &&
-                    ["Menunggu Persetujuan Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(order.status) && (
+                    !isInRepairStatus(order.status) &&
+                    ["Menunggu Persetujuan Pelanggan", "Menunggu Sparepart"].includes(order.status) && (
                     <div className="w-full sm:w-64">
                       <Select
                         value={techQuickStatusValue}
@@ -3638,8 +3781,8 @@ export default function OrderDetailPage() {
         )}
 
 
-        {/* Rollback: Admin & Technician can rollback Siap diAmbil → Perbaikan (hidden for Owner) */}
-        {order.status === "Siap diAmbil" && canUpdateStatus && !isOwner && (
+        {/* Rollback: Admin can rollback Siap diAmbil → Perbaikan (read-only for Technician, hidden for Owner) */}
+        {isReadyForPickupStatus(order.status) && canUpdateStatus && !isOwner && !isTechnician && (
           <Card className="border-warning/30 print:hidden">
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground mb-2">
@@ -5458,6 +5601,35 @@ export default function OrderDetailPage() {
           </Dialog>
         );
       })()}
+      {/* AlertDialog Konfirmasi Selesai Dikerjakan (Sedang Dikerjakan -> Siap Diambil) */}
+      <AlertDialog
+        open={completeRepairConfirmOpen}
+        onOpenChange={(open) => {
+          if (!completingRepair) setCompleteRepairConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi Selesai Pengerjaan</AlertDialogTitle>
+            <AlertDialogDescription>
+              Pastikan unit telah selesai diperbaiki dan lolos pengecekan. Ubah status menjadi Siap Diambil?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={completingRepair}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleCompleteUnitRepair();
+              }}
+              disabled={completingRepair}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              {completingRepair ? "Memproses..." : "✅ Ya, Siap Diambil"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DashboardLayout>
   );
 }
