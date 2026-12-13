@@ -1,69 +1,128 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { LogIn, Eye, EyeOff } from "lucide-react";
+import { LogIn, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { AppLogo } from "@/components/AppLogo";
 import { ForgotPasswordDialog } from "@/components/ForgotPasswordDialog";
+import { CaptchaWidget, isCaptchaConfigured } from "@/components/CaptchaWidget";
+import {
+  getRateLimitStatus,
+  recordRateLimitFailure,
+  resetRateLimit,
+  sanitizePlainText,
+} from "@/lib/security";
+
+const GENERIC_LOGIN_ERROR = "Email/username atau password tidak valid.";
 
 export default function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [lockSeconds, setLockSeconds] = useState<number>(
+    () => getRateLimitStatus("login").remainingSeconds
+  );
   const navigate = useNavigate();
 
-  const signIn = async (email: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (!error) return { data, error: null };
-
-    if (error.message.toLowerCase().includes("email not confirmed")) {
-      const { data: confirmData, error: confirmError } = await supabase.functions.invoke("send-otp", {
-        body: { action: "confirm-email", purpose: "password_reset", email },
-      });
-      if (confirmError || confirmData?.error) {
-        throw new Error(confirmData?.error || confirmError?.message || "Email akun belum terkonfirmasi");
-      }
-      return await supabase.auth.signInWithPassword({ email, password });
-    }
-
-    return { data, error };
-  };
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      const status = getRateLimitStatus("login");
+      setLockSeconds(status.remainingSeconds);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockSeconds]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const rl = getRateLimitStatus("login");
+    if (rl.blocked) {
+      setLockSeconds(rl.remainingSeconds);
+      toast.error(`Terlalu banyak percobaan gagal. Coba lagi dalam ${rl.remainingSeconds} detik.`);
+      return;
+    }
+
+    if (isCaptchaConfigured() && !captchaToken) {
+      toast.error("Selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.");
+      return;
+    }
+
+    const cleanIdentifier = sanitizePlainText(identifier, 160);
+    if (!cleanIdentifier || !password) {
+      toast.error(GENERIC_LOGIN_ERROR);
+      return;
+    }
+
     setLoading(true);
     try {
       const { data: emailLookup, error: lookupErr } = await supabase.rpc(
         "lookup_login_email",
-        { _identifier: identifier.trim() },
+        { _identifier: cleanIdentifier }
       );
 
-      if (lookupErr || !emailLookup) throw new Error("Username/Password salah");
-
-      const { data, error } = await signIn(emailLookup as string);
-      if (error) throw error;
-
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("is_approved")
-        .eq("id", data.user.id)
-        .single();
-
-      if (!profile?.is_approved) {
-        await supabase.auth.signOut();
-        throw new Error("Akun Anda belum disetujui oleh Owner. Silakan hubungi admin.");
+      if (lookupErr || !emailLookup) {
+        const failState = recordRateLimitFailure("login");
+        if (failState.blocked) setLockSeconds(failState.remainingSeconds);
+        throw new Error(GENERIC_LOGIN_ERROR);
       }
 
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: emailLookup as string,
+        password,
+        ...(captchaToken ? { options: { captchaToken } } : {}),
+      });
+
+      if (error || !data?.user) {
+        const failState = recordRateLimitFailure("login");
+        if (failState.blocked) setLockSeconds(failState.remainingSeconds);
+        throw new Error(GENERIC_LOGIN_ERROR);
+      }
+
+      const [{ data: profile }, { data: roles }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("is_approved")
+          .eq("id", data.user.id)
+          .maybeSingle(),
+        supabase.from("user_roles").select("role").eq("user_id", data.user.id),
+      ]);
+
+      const roleList = (roles || []).map((r) => r.role);
+      const isStaff = roleList.some((r) =>
+        ["owner", "admin", "technician", "finance"].includes(r)
+      );
+
+      // Customer role: allow sign-in and route to public tracking portal cleanly
+      if (roleList.includes("customer") && !isStaff) {
+        resetRateLimit("login");
+        toast.success("Login berhasil!");
+        navigate("/", { replace: true });
+        return;
+      }
+
+      // Pending / unapproved accounts receive generic non-enumerating denial
+      if (!profile?.is_approved || !isStaff) {
+        await supabase.auth.signOut();
+        const failState = recordRateLimitFailure("login");
+        if (failState.blocked) setLockSeconds(failState.remainingSeconds);
+        throw new Error(
+          "Akun tidak valid atau masih menunggu aktivasi dari Owner."
+        );
+      }
+
+      resetRateLimit("login");
       toast.success("Login berhasil!");
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       console.error("login error:", error);
-      let errorMessage = error instanceof Error ? error.message : "Login gagal";
-      if (errorMessage.includes("Invalid login credentials") || errorMessage.includes("Invalid credentials")) {
-        errorMessage = "Username/Password salah";
-      }
-      toast.error(errorMessage);
+      const message =
+        error instanceof Error ? error.message : GENERIC_LOGIN_ERROR;
+      toast.error(message);
+      setCaptchaReset((n) => n + 1);
     } finally {
       setLoading(false);
     }
@@ -81,7 +140,7 @@ export default function LoginPage() {
           <div className="flex justify-center mb-4">
             <AppLogo className="h-10" />
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Login Staff</h1>
+          <h1 className="text-xl font-bold text-white tracking-tight">Login</h1>
           <p className="text-[10px] sm:text-xs text-slate-500 leading-tight mt-1 tracking-wide uppercase">
             ZONTRA — Zona Tracking &amp; Real-Time Application
           </p>
@@ -89,6 +148,16 @@ export default function LoginPage() {
 
         {/* Card */}
         <div className="rounded-2xl border border-white/8 bg-slate-900/60 backdrop-blur-xl p-6 shadow-2xl">
+          {lockSeconds > 0 && (
+            <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300 flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>
+                Batas percobaan tercapai. Silakan tunggu{" "}
+                <strong>{lockSeconds} detik</strong> sebelum mencoba kembali.
+              </span>
+            </div>
+          )}
+
           <form onSubmit={handleLogin} className="space-y-4">
             {/* Identifier */}
             <div className="space-y-1.5">
@@ -98,11 +167,13 @@ export default function LoginPage() {
               <input
                 id="identifier"
                 type="text"
+                autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="Masukkan email atau username"
                 required
-                className="w-full h-10 px-3.5 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all"
+                disabled={lockSeconds > 0}
+                className="w-full h-10 px-3.5 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all disabled:opacity-50"
               />
             </div>
 
@@ -115,29 +186,38 @@ export default function LoginPage() {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="w-full h-10 px-3.5 pr-10 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all"
+                  disabled={lockSeconds > 0}
+                  className="w-full h-10 px-3.5 pr-10 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all disabled:opacity-50"
                 />
                 <button
                   type="button"
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label="Tampilkan atau sembunyikan password"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
+            <CaptchaWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
+
             {/* Submit */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || lockSeconds > 0}
               className="w-full h-10 mt-2 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2"
             >
               <LogIn className="h-4 w-4" />
-              {loading ? "Memproses..." : "Login"}
+              {lockSeconds > 0
+                ? `Tunggu ${lockSeconds}s...`
+                : loading
+                ? "Memproses..."
+                : "Login"}
             </button>
           </form>
 

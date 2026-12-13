@@ -33,11 +33,22 @@ const normalizeOtp = (value: unknown) => {
 
 const generateOtp = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
 
+const MAX_OTP_REQUESTS_PER_15M = 5;
+
+const escapeHtml = (str: string) =>
+  str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 const sendEmail = async (otp: string, purpose: OtpPurpose, requestedEmail: string) => {
   const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
   if (!RESEND_API_KEY) throw new Error("Konfigurasi email belum tersedia");
 
   const purposeLabel = purpose === "owner_register" ? "Registrasi Owner" : "Reset Password";
+  const safeEmail = escapeHtml(requestedEmail);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -45,14 +56,14 @@ const sendEmail = async (otp: string, purpose: OtpPurpose, requestedEmail: strin
       Authorization: `Bearer ${RESEND_API_KEY}`,
     },
     body: JSON.stringify({
-      from: "Zona Service App <onboarding@resend.dev>",
+      from: "ZONTRA - Zona Service <onboarding@resend.dev>",
       to: [OWNER_AUTH_EMAIL],
-      subject: `Kode OTP ${purposeLabel} - Zona Service App`,
+      subject: `Kode OTP ${purposeLabel} - ZONTRA`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">
-          <h2 style="color: #2563EB; margin: 0 0 16px;">Zona Service App</h2>
+          <h2 style="color: #2563EB; margin: 0 0 16px;">ZONTRA — Zona Service Balikpapan</h2>
           <p>Permintaan otorisasi: <strong>${purposeLabel}</strong></p>
-          <p>Email akun/form: <strong>${requestedEmail}</strong></p>
+          <p>Email akun/form: <strong>${safeEmail}</strong></p>
           <div style="background: #eff6ff; padding: 22px; text-align: center; border-radius: 8px; margin: 22px 0; border: 1px solid #bfdbfe;">
             <span style="font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #2563EB;">${otp}</span>
           </div>
@@ -90,13 +101,27 @@ Deno.serve(async (req) => {
     const email = normalizeEmail(body.email);
 
     if (action === "confirm-email") {
+      // Strictly require authenticated & approved Owner JWT
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) return jsonResponse({ error: "Akses ditolak. Token tidak ditemukan." }, 401);
+
+      const { data: { user: caller }, error: callerError } = await admin.auth.getUser(authHeader.replace("Bearer ", ""));
+      if (callerError || !caller) return jsonResponse({ error: "Token tidak valid atau kedaluwarsa." }, 401);
+
+      const [{ data: callerProfile }, { data: callerRoles }] = await Promise.all([
+        admin.from("profiles").select("is_approved").eq("id", caller.id).maybeSingle(),
+        admin.from("user_roles").select("role").eq("user_id", caller.id),
+      ]);
+      const isCallerOwner = Boolean(callerProfile?.is_approved && callerRoles?.some((r: any) => r.role === "owner"));
+      if (!isCallerOwner) return jsonResponse({ error: "Hanya Owner terverifikasi yang dapat mengonfirmasi email akun." }, 403);
+
       const { data: profile, error: profileError } = await admin
         .from("profiles")
         .select("id, is_approved")
         .eq("email", email)
         .maybeSingle();
       if (profileError) throw profileError;
-      if (!profile) return jsonResponse({ error: "Email tidak ditemukan" }, 404);
+      if (!profile) return jsonResponse({ error: "Pengguna tidak ditemukan" }, 404);
       if (!profile.is_approved) return jsonResponse({ error: "Akun belum disetujui Owner" }, 403);
 
       const { error: confirmError } = await admin.auth.admin.updateUserById(profile.id, { email_confirm: true });
@@ -157,10 +182,30 @@ Deno.serve(async (req) => {
     }
 
     if (action === "request") {
+      // Block public owner self-registration OTP backdoor
+      if (purpose === "owner_register") {
+        return jsonResponse({ error: "Pendaftaran Owner publik dinonaktifkan demi keamanan." }, 403);
+      }
+
+      // Server-side rate limit: max 5 OTP requests per email per 15 minutes
+      const fifteenMinsAgo = new Date(Date.now() - 15 * 60_000).toISOString();
+      const { count: recentCount } = await admin
+        .from("otp_verifications")
+        .select("id", { count: "exact", head: true })
+        .eq("email", email)
+        .gte("created_at", fifteenMinsAgo);
+
+      if ((recentCount ?? 0) >= MAX_OTP_REQUESTS_PER_15M) {
+        return jsonResponse({ error: "Terlalu banyak permintaan OTP. Silakan tunggu 15 menit." }, 429);
+      }
+
       if (purpose === "password_reset") {
         const { data: profile, error } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
         if (error) throw error;
-        if (!profile) return jsonResponse({ error: "Email tidak ditemukan" }, 404);
+        // Anti User-Enumeration: return identical generic response when email is not registered
+        if (!profile) {
+          return jsonResponse({ success: true });
+        }
       }
 
       const otp = generateOtp();
@@ -184,7 +229,7 @@ Deno.serve(async (req) => {
       if (insertError) throw insertError;
 
       await sendEmail(otp, purpose, email);
-      return jsonResponse({ success: true, target_email: OWNER_AUTH_EMAIL });
+      return jsonResponse({ success: true });
     }
 
     const otpCode = normalizeOtp(body.otp_code);

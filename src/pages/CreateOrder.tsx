@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { validateSafeImageFile } from "@/lib/security";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -996,6 +997,12 @@ export default function CreateOrderPage() {
   const handlePhotoUpload = async (label: string, file: File) => {
     if (!file || file.size === 0) {
       toast.error("File foto tidak valid, coba ambil ulang.");
+      return;
+    }
+
+    const safeCheckErr = validateSafeImageFile(file, 15 * 1024 * 1024);
+    if (safeCheckErr) {
+      toast.error(safeCheckErr);
       return;
     }
 

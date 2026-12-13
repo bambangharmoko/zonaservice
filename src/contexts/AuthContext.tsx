@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { registerSwAndGetToken, unregisterFCMToken, closeAllNotifications, isMessagingSupported } from "@/lib/firebase";
 import { useQueryClient } from "@tanstack/react-query";
 
-type AppRole = "owner" | "admin" | "technician" | "finance";
+type AppRole = "owner" | "admin" | "technician" | "finance" | "pending" | "customer";
 
 interface AuthContextType {
   user: User | null;
@@ -239,8 +239,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const persistedSession = getPersistedSession();
         
-        // Optimistic UI Release (Offline First & Instant Load)
-        if (persistedSession?.user) {
+        // Optimistic UI Release ONLY when browser is offline; online requests must verify roles from DB
+        if (persistedSession?.user && !navigator.onLine) {
           extendSessionHint();
           if (!initializedRef.current) {
             const cachedProfile = getCachedProfile();
@@ -372,10 +372,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut({ scope: "global" });
+    } catch {
+      await supabase.auth.signOut().catch(() => null);
+    }
     queryClient.clear();
     clearSessionHint();
     clearCachedProfileAndRoles();
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("sb-") && k.endsWith("-auth-token")) {
+          localStorage.removeItem(k);
+        }
+      });
+      sessionStorage.removeItem("zontra_ai_chat_history_v3");
+    } catch {
+      // ignore storage errors
+    }
     setUser(null);
     setSession(null);
     setProfile(null);

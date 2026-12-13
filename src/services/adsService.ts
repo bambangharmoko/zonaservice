@@ -1,12 +1,13 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  MAX_SAFE_IMAGE_SIZE_BYTES,
+  SAFE_IMAGE_MIME_TYPES,
+  validateSafeImageFile,
+} from "@/lib/security";
 
 export const ADS_BUCKET = "ads-banners";
-export const ADS_MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
-export const ADS_ALLOWED_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
+export const ADS_MAX_FILE_SIZE_BYTES = MAX_SAFE_IMAGE_SIZE_BYTES; // 5MB
+export const ADS_ALLOWED_MIME_TYPES = SAFE_IMAGE_MIME_TYPES;
 
 export const PUBLIC_AD_DISMISSED_KEY = "zs_public_ad_dismissed";
 export const PUBLIC_ADS_SYNC_CHANNEL = "public-ads-sync";
@@ -30,13 +31,7 @@ export interface PublicAd {
 export type AdScheduleStatus = "active" | "scheduled" | "expired" | "inactive";
 
 export function validateAdImageFile(file: File): string | null {
-  if (!ADS_ALLOWED_MIME_TYPES.includes(file.type as (typeof ADS_ALLOWED_MIME_TYPES)[number])) {
-    return "Format file tidak didukung. Gunakan JPG, PNG, atau WEBP.";
-  }
-  if (file.size > ADS_MAX_FILE_SIZE_BYTES) {
-    return "Ukuran gambar maksimal 5 MB.";
-  }
-  return null;
+  return validateSafeImageFile(file, ADS_MAX_FILE_SIZE_BYTES);
 }
 
 /**

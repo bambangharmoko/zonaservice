@@ -34,6 +34,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { ChatAssistant } from "@/components/ChatAssistant";
 import { PublicAdPopupModal } from "@/components/PublicAdPopupModal";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface OrderResult {
   id: string;
@@ -87,19 +88,22 @@ export default function IndexPage() {
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const navigate = useNavigate();
+  const { user, isAuthInitialized, loading: authLoading, isApproved, hasRole } = useAuth();
 
   // ─── Realtime subscription refs ───────────────────────────────────────────
   const lastPhoneRef = useRef<string | null>(null);
   const orderIdsRef = useRef<string[]>([]);
 
-  // Auto-redirect: jika pengguna sudah login, langsung ke dashboard
+  // Auto-redirect: hanya staf terverifikasi & aktif yang otomatis masuk ke dashboard
+  // Akun customer/pending tetap di halaman publik agar tidak terjadi loop redirect.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        navigate("/dashboard", { replace: true });
-      }
-    });
-  }, [navigate]);
+    if (!isAuthInitialized || authLoading || !user || !isApproved) return;
+    const isStaff =
+      hasRole("owner") || hasRole("admin") || hasRole("technician") || hasRole("finance");
+    if (isStaff) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [authLoading, hasRole, isApproved, isAuthInitialized, navigate, user]);
 
   // ─── Fetch results by phone number ──────────────────────────────────────
   const fetchByPhone = useCallback(async (phone: string): Promise<OrderResult[]> => {

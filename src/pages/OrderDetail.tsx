@@ -5,6 +5,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
+import { validateSafeImageFile } from "@/lib/security";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -5269,25 +5270,35 @@ export default function OrderDetailPage() {
       {/* Hidden Global Inputs for Android OOM Tab Recovery (Must be outside Dialog portals) */}
       <input
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp"
         capture="environment"
         id="camera-input"
         className="sr-only"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) setDiagnosisPhotos((prev) => [...prev, file]);
+          if (file) {
+            const err = validateSafeImageFile(file);
+            if (err) toast.error(err);
+            else setDiagnosisPhotos((prev) => [...prev, file]);
+          }
           e.target.value = "";
         }}
       />
       <input
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp"
         multiple
         id="gallery-input"
         className="sr-only"
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
-          if (files.length > 0) setDiagnosisPhotos((prev) => [...prev, ...files]);
+          const safeFiles: File[] = [];
+          for (const f of files) {
+            const err = validateSafeImageFile(f);
+            if (err) toast.error(`${f.name}: ${err}`);
+            else safeFiles.push(f);
+          }
+          if (safeFiles.length > 0) setDiagnosisPhotos((prev) => [...prev, ...safeFiles]);
           e.target.value = "";
         }}
       />

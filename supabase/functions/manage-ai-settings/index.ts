@@ -249,6 +249,35 @@ export const DEFAULT_READY_STOCK = [
 
 const STORAGE_FILE_PATH = "config/ai_training_settings.json";
 
+async function verifyOwnerCaller(req: Request, admin: ReturnType<typeof createClient>) {
+  const authHeader = req.headers.get("Authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return { error: "Autentikasi diperlukan.", status: 401 as const };
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return { error: "Token tidak valid.", status: 401 as const };
+  }
+
+  const { data: { user }, error: userError } = await admin.auth.getUser(token);
+  if (userError || !user) {
+    return { error: "Sesi tidak valid atau kedaluwarsa.", status: 401 as const };
+  }
+
+  const [{ data: profile }, { data: roles }] = await Promise.all([
+    admin.from("profiles").select("is_approved").eq("id", user.id).maybeSingle(),
+    admin.from("user_roles").select("role").eq("user_id", user.id),
+  ]);
+
+  const isOwner = Boolean(roles?.some((r: { role: string }) => r.role === "owner"));
+  if (!profile?.is_approved || !isOwner) {
+    return { error: "Akses ditolak: Hanya Owner terverifikasi yang dapat mengelola pengaturan AI.", status: 403 as const };
+  }
+
+  return { user, status: 200 as const };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -259,6 +288,14 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
   try {
+    // Strictly verify authenticated & approved Owner role via database
+    const authCheck = await verifyOwnerCaller(req, supabase);
+    if ("error" in authCheck) {
+      return new Response(JSON.stringify({ error: authCheck.error }), {
+        status: authCheck.status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     // 1. GET: Ambil pengaturan AI terkini
     if (req.method === "GET") {
       try {

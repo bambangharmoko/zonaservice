@@ -146,6 +146,22 @@ Deno.serve(async (req) => {
     const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
 
+    // Verify against authoritative service_orders row to prevent spoofed push notifications
+    const { data: orderRow, error: orderCheckErr } = await supabase
+      .from("service_orders")
+      .select("id, ticket_number, status")
+      .eq("ticket_number", String(ticket_number).trim())
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (orderCheckErr) throw orderCheckErr;
+    if (!orderRow || orderRow.status !== new_status) {
+      return new Response(
+        JSON.stringify({ error: "Akses ditolak: status tiket tidak cocok dengan database." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // Ambil semua FCM token aktif untuk tiket ini
     const { data: tokens, error: tokenErr } = await supabase
       .from("customer_push_tokens")

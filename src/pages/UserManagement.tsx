@@ -25,6 +25,13 @@ import {
 } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface UserProfile {
   id: string;
@@ -48,6 +55,8 @@ export default function UserManagementPage() {
   const [userRoles, setUserRoles] = useState<UserRoleRow[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
   const [viewTarget, setViewTarget] = useState<UserProfile | null>(null);
+  const [selectedRoles, setSelectedRoles] = useState<Record<string, string>>({});
+  const [mutatingUserId, setMutatingUserId] = useState<string | null>(null);
 
   const fetchUsers = async () => {
     const { data: profiles } = await supabase
@@ -83,51 +92,54 @@ export default function UserManagementPage() {
 
   useReconnectableChannel(!!user, buildUsersChannel, fetchUsers);
 
-  const approveUser = async (userId: string, requestedRole: string) => {
+  const promoteUserRole = async (userId: string, targetRole: string, approve: boolean) => {
     const target = users.find((u) => u.id === userId);
+    const validRole = (
+      ["owner", "admin", "technician", "finance", "customer", "pending"].includes(targetRole)
+        ? targetRole
+        : "technician"
+    ) as "owner" | "admin" | "technician" | "finance" | "customer" | "pending";
+
+    setMutatingUserId(userId);
     try {
-      await supabase.from("profiles").update({ is_approved: true }).eq("id", userId);
-      
-      const { error: roleError } = await supabase
-        .from("user_roles")
-        .insert({ user_id: userId, role: requestedRole as any });
+      const { error: rpcError } = await supabase.rpc("owner_promote_user_role", {
+        _target_user_id: userId,
+        _new_role: validRole,
+        _approve: approve,
+      });
 
-      if (roleError) {
-        if (
-          requestedRole === "finance" &&
-          (roleError.message?.includes("invalid input value for enum") ||
-            (roleError as any).code === "22P02")
-        ) {
-          console.warn("Enum 'finance' belum ditambahkan di Supabase DB. Fallback ke role 'admin'.");
-          await supabase.from("user_roles").insert({ user_id: userId, role: "admin" as any });
-          toast.warning(
-            "User disetujui sebagai Admin karena enum 'finance' belum ditambahkan di database. Jalankan query: ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'finance'; di SQL Editor Supabase."
-          );
-        } else {
-          throw roleError;
-        }
-      }
+      if (rpcError) throw rpcError;
 
-      if (target?.email) {
+      if (approve && target?.email) {
         const { data, error } = await supabase.functions.invoke("send-otp", {
           body: { action: "confirm-email", purpose: "password_reset", email: target.email },
         });
-        if (error || data?.error) throw new Error(data?.error || error?.message || "Gagal mengonfirmasi email akun");
+        if (error || data?.error) {
+          throw new Error(data?.error || error?.message || "Gagal mengonfirmasi email akun");
+        }
       }
 
-      toast.success("User berhasil disetujui dan email akun sudah dikonfirmasi!");
-      fetchUsers();
+      toast.success(
+        approve
+          ? `User disetujui dengan role "${validRole}" dan email dikonfirmasi.`
+          : "Akses user dicabut dan dikembalikan ke status pending."
+      );
+      await fetchUsers();
     } catch (error) {
-      console.error("approve user error:", error);
-      toast.error(error instanceof Error ? error.message : "Gagal menyetujui user");
+      console.error("promote/revoke user error:", error);
+      toast.error(error instanceof Error ? error.message : "Gagal memperbarui role pengguna");
+    } finally {
+      setMutatingUserId(null);
     }
   };
 
+  const approveUser = async (userId: string, requestedRole: string) => {
+    const chosen = selectedRoles[userId] || (["owner", "admin", "technician", "finance", "customer"].includes(requestedRole) ? requestedRole : "technician");
+    await promoteUserRole(userId, chosen, true);
+  };
+
   const revokeUser = async (userId: string) => {
-    await supabase.from("profiles").update({ is_approved: false }).eq("id", userId);
-    await supabase.from("user_roles").delete().eq("user_id", userId);
-    toast.success("Akses user dicabut!");
-    fetchUsers();
+    await promoteUserRole(userId, "pending", false);
   };
 
   const confirmDeleteUser = async () => {
@@ -212,12 +224,50 @@ export default function UserManagementPage() {
                       </Button>
                       {user && u.id !== user.id && (
                         <>
+                          <Select
+                            value={
+                              selectedRoles[u.id] ||
+                              currentRole ||
+                              (["owner", "admin", "technician", "finance", "customer"].includes(u.requested_role)
+                                ? u.requested_role
+                                : "technician")
+                            }
+                            onValueChange={(nextRole) => {
+                              setSelectedRoles((prev) => ({ ...prev, [u.id]: nextRole }));
+                              if (u.is_approved) {
+                                void promoteUserRole(u.id, nextRole, true);
+                              }
+                            }}
+                            disabled={mutatingUserId === u.id}
+                          >
+                            <SelectTrigger className="h-8 w-[120px] text-xs">
+                              <SelectValue placeholder="Pilih Role" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="technician">Teknisi</SelectItem>
+                              <SelectItem value="admin">Admin</SelectItem>
+                              <SelectItem value="finance">Finance</SelectItem>
+                              <SelectItem value="owner">Owner</SelectItem>
+                              <SelectItem value="customer">Customer</SelectItem>
+                            </SelectContent>
+                          </Select>
                           {!u.is_approved ? (
-                            <Button size="sm" onClick={() => approveUser(u.id, u.requested_role)} className="gradient-primary flex-1 md:flex-none">
+                            <Button
+                              size="sm"
+                              disabled={mutatingUserId === u.id}
+                              onClick={() => approveUser(u.id, u.requested_role)}
+                              className="gradient-primary flex-1 md:flex-none"
+                            >
                               <UserCheck className="h-3 w-3 mr-1" /> Approve
                             </Button>
                           ) : (
-                            <Button size="sm" variant="destructive" onClick={() => revokeUser(u.id)} className="flex-1 md:flex-none">
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={mutatingUserId === u.id}
+                              onClick={() => revokeUser(u.id)}
+                              className="flex-1 md:flex-none"
+                            >
                               <UserX className="h-3 w-3 mr-1" /> Revoke
                             </Button>
                           )}

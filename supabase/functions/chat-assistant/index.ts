@@ -1029,15 +1029,17 @@ ${dynamicKnowledgeBase}${qaExamplesContext}
         "gi"
       );
       return text
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
         .replace(legacyStoreBrandRx, "Zona Service Balikpapan")
         .replace(legacyAssistantBrandRx, "ZONTRA AI")
         .replace(/\bZona\s+Service\s+AI\b/gi, "ZONTRA AI");
     };
 
+    const cappedMessages = messages.slice(-20);
     const rawClean: { role: "user" | "model"; text: string }[] = [];
-    for (const m of messages) {
+    for (const m of cappedMessages) {
       const role = m.role === "user" || m.sender === "user" ? "user" : "model";
-      const rawText = String(m.parts?.[0]?.text || m.text || "").trim();
+      const rawText = String(m.parts?.[0]?.text || m.text || "").trim().slice(0, 1000);
       const text = sanitizeLegacyText(rawText);
       if (!text) continue;
       if (rawClean.length > 0 && rawClean[rawClean.length - 1].role === role) {

@@ -4,14 +4,22 @@ import { useAuth } from "@/contexts/AuthContext";
 import { AppLoading } from "@/components/AppLoading";
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, loading, isApproved } = useAuth();
+  const { user, loading, isApproved, hasRole } = useAuth();
 
   if (loading) {
     return <AppLoading />;
   }
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!isApproved) return <Navigate to="/login" replace />;
+
+  // Security Hardening: Strictly block 'customer' and 'pending' accounts from internal routes
+  const isVerifiedStaff =
+    isApproved &&
+    (hasRole("owner") || hasRole("admin") || hasRole("technician") || hasRole("finance"));
+
+  if (!isVerifiedStaff) {
+    return <Navigate to="/" replace />;
+  }
 
   return <>{children}</>;
 }

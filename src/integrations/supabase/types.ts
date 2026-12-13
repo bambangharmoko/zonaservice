@@ -563,9 +563,23 @@ export type Database = {
       is_approved: { Args: { _user_id: string }; Returns: boolean }
       is_staff: { Args: { _user_id: string }; Returns: boolean }
       lookup_login_email: { Args: { _identifier: string }; Returns: string }
+      owner_promote_user_role: {
+        Args: {
+          _approve?: boolean
+          _new_role: Database["public"]["Enums"]["app_role"]
+          _target_user_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
-      app_role: "owner" | "admin" | "technician" | "finance"
+      app_role:
+        | "owner"
+        | "admin"
+        | "technician"
+        | "finance"
+        | "pending"
+        | "customer"
       service_status:
         | "Diterima"
         | "Diagnosa"
