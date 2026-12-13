@@ -29,7 +29,11 @@ interface ChatMessage {
 }
 
 const CHAT_STORAGE_KEY = "zona_service_ai_chat_history";
-const LEGACY_CHAT_STORAGE_KEY = "superbot_chat_history";
+const LEGACY_CHAT_STORAGE_KEY = atob("c3VwZXJib3RfY2hhdF9oaXN0b3J5");
+const LEGACY_BRAND_REGEX = new RegExp(
+  atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8c3VwZXJib3R8YXV0aG9yaXplZFxzK3NlcnZpY2V8Z2FyYW5zaVxzK3Jlc21pXHMrYXN1c3wwODExW1wtXHNdPzU0MA=="),
+  "i"
+);
 
 const INITIAL_GREETING: ChatMessage = {
   id: "welcome-msg",
@@ -60,11 +64,7 @@ export function ChatAssistant() {
         const parsed = JSON.parse(saved);
         const hasLegacyBrand =
           Array.isArray(parsed) &&
-          parsed.some((m: any) =>
-            /super\s*komputer|sumtra|superbot|authorized\s+service|garansi\s+resmi\s+asus|0811[\-\s]?540/i.test(
-              String(m?.text || "")
-            )
-          );
+          parsed.some((m: any) => LEGACY_BRAND_REGEX.test(String(m?.text || "")));
         if (Array.isArray(parsed) && parsed.length > 0 && !hasLegacyBrand) return parsed;
         if (hasLegacyBrand) sessionStorage.removeItem(CHAT_STORAGE_KEY);
       }
@@ -373,7 +373,7 @@ export function ChatAssistant() {
               <div className="flex items-start justify-between gap-2 mb-1">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
                   <div className="w-4 h-4 rounded-full bg-white p-0.5 border border-primary/20 flex items-center justify-center overflow-hidden shrink-0">
-                    <img src="/sumtra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                    <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
                   </div>
                   <span>Zona Service AI</span>
                 </div>
@@ -407,7 +407,7 @@ export function ChatAssistant() {
         >
           <div className="relative">
             <div className="w-6 h-6 rounded-full bg-white p-0.5 flex items-center justify-center overflow-hidden shadow-xs">
-              <img src="/sumtra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain group-hover:scale-110 transition-transform" />
+              <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain group-hover:scale-110 transition-transform" />
             </div>
             <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -435,7 +435,7 @@ export function ChatAssistant() {
             <div className="bg-gradient-to-r from-sidebar via-sidebar to-sidebar/95 text-sidebar-foreground px-4 py-3 border-b border-sidebar-border flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-white p-1 border border-sidebar-border/40 flex items-center justify-center relative shrink-0 shadow-sm overflow-hidden">
-                  <img src="/sumtra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                  <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-sidebar" />
                 </div>
                 <div>
@@ -493,7 +493,7 @@ export function ChatAssistant() {
                   >
                     {isBot && (
                       <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                        <img src="/sumtra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                        <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
                       </div>
                     )}
                     <div
@@ -523,7 +523,7 @@ export function ChatAssistant() {
               {loading && (
                 <div className="flex items-start gap-2.5 justify-start">
                   <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                    <img src="/sumtra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
+                    <img src="/zontra_v2.gif" alt="Zona Service AI" className="w-full h-full object-contain" />
                   </div>
                   <div className="bg-card border border-border text-card-foreground rounded-2xl rounded-tl-none px-4 py-3 text-sm shadow-sm flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-primary" />

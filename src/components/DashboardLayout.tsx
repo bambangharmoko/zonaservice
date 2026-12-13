@@ -153,7 +153,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
               Zona Service
             </h1>
           </div>
-          <p className="text-[10px] leading-tight text-sidebar-foreground/60 mt-0.5">Sistem Manajemen & Pelacakan Servis Real-Time</p>
+          <p className="text-[10px] leading-tight text-sidebar-foreground/60 mt-0.5">ZONTRA — Zona Tracking &amp; Real-Time Application</p>
         </div>
 
         {/* Top-Level Workspace Switcher: Admin, Finance, Ads (hidden for Teknisi) */}

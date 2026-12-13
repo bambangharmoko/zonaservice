@@ -1,7 +1,7 @@
 {
-  "name": "Zona Service App",
-  "short_name": "Zona Service App",
-  "description": "Zona Service App - Layanan servis komputer & laptop dan sistem pelacakan tiket servis real-time Balikpapan.",
+  "name": "ZONTRA — Zona Tracking & Real-Time Application",
+  "short_name": "ZONTRA",
+  "description": "ZONTRA (Zona Tracking & Real-Time Application) — Layanan servis komputer & laptop serta sistem pelacakan tiket servis real-time Zona Service Balikpapan.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -88,7 +88,7 @@
       "sizes": "780x1688",
       "type": "image/jpeg",
       "form_factor": "narrow",
-      "label": "Zona Service - Lacak status servis secara real-time"
+      "label": "ZONTRA — Lacak status servis Zona Service secara real-time"
     }
   ]
 }

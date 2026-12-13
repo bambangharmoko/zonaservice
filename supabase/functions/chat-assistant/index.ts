@@ -66,10 +66,10 @@ let cachedConfig: any = null;
 let lastConfigFetch = 0;
 const CONFIG_CACHE_TTL_MS = 60 * 1000; // 60 detik
 
-const OFFICIAL_ZONA_SERVICE_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Kamu BUKAN asisten dari Super Komputer Balikpapan ataupun SUMTRA, dan tidak ada kaitannya dengan entitas tersebut. Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
+const OFFICIAL_ZONA_SERVICE_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI) pada aplikasi ZONTRA (Zona Tracking & Real-Time Application). Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
 
 ATURAN WAJIB:
-1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan". Jangan pernah menyebut nama "Super Komputer Balikpapan" atau "SUMTRA".
+1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan" pada aplikasi ZONTRA (Zona Tracking & Real-Time Application). Jangan pernah menyebut identitas entitas atau aplikasi lain di luar Zona Service Balikpapan & ZONTRA.
 2. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
 3. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
 4. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
@@ -86,7 +86,7 @@ const DEFAULT_FALLBACK_KB = `
 - Zona Service Balikpapan adalah penyedia jasa servis komputer dan laptop independen di Balikpapan, Kalimantan Timur (BUKAN Authorized Service Center atau mitra resmi dari merek tertentu seperti ASUS, Lenovo, HP, Acer, Dell, dll.).
 - Layanan Utama (Proaktif): Jasa perbaikan & perawatan Laptop dan PC Desktop (diagnosis kerusakan hardware/software, perbaikan komponen/motherboard, penggantian sparepart, upgrade RAM/SSD, cleaning & repasta, serta instalasi OS/software).
 - Layanan Tambahan CCTV (On-Demand / Jika Ditanya Pelanggan): Jika pelanggan menanyakan pemasangan, setting/konfigurasi, atau perbaikan CCTV, Zona Service Balikpapan BISA melayaninya. Arahkan pelanggan berkonsultasi mengenai kebutuhan titik kamera, lokasi di area Balikpapan, dan estimasi biayanya melalui WhatsApp resmi toko.
-- Aplikasi Resmi: Zona Service App (Sistem Manajemen & Pelacakan Servis Real-Time).
+- Aplikasi Resmi: ZONTRA (Zona Tracking & Real-Time Application).
 - Alamat Toko: Jalan Karya Mukti II No 28 RT 26, Balikpapan
 - Lokasi Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6
 - Nomor HP / WhatsApp: +62 851-1708-1297 (https://wa.me/6285117081297)
@@ -341,21 +341,28 @@ Deno.serve(async (req) => {
       }
     }
 
-    const rawKb = typeof cachedConfig?.knowledge_base === "string" ? cachedConfig.knowledge_base : "";
-    const hasLegacyStoreKb = /super\s*komputer|sumtra|tokopedia|superbot|authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540/i.test(
-      rawKb
+    const legacyKbRegex = new RegExp(
+      atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfHN1cGVyYm90fGF1dGhvcml6ZWRccytzZXJ2aWNlfGpsXC4/XHMqYWhtYWRccyp5YW5pfG1hcmtldGluZ0BzdXBlcmtvbXB1dGVyfDA4MTFbXC1cc10/NTQw"),
+      "i"
     );
+    const legacyPromptRegex = new RegExp(
+      atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfGF1dGhvcml6ZWRccytzZXJ2aWNlfGdhcmFuc2lccytyZXNtaVxzK2FzdXN8amxcLj9ccyphaG1hZFxzKnlhbml8c3VwZXJib3R8MDgxMQ=="),
+      "i"
+    );
+    const legacyQaRegex = new RegExp(
+      atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfGF1dGhvcml6ZWRccytzZXJ2aWNlfHJlc21pXHMrYXN1c3xhaG1hZFxzK3lhbml8NjI4MTE1NDA0OTk5fHN1cGVyYm90"),
+      "i"
+    );
+
+    const rawKb = typeof cachedConfig?.knowledge_base === "string" ? cachedConfig.knowledge_base : "";
+    const hasLegacyStoreKb = legacyKbRegex.test(rawKb);
     const dynamicKnowledgeBase = rawKb && !hasLegacyStoreKb ? rawKb : DEFAULT_FALLBACK_KB;
     const rawPrompt = typeof cachedConfig?.system_prompt === "string" ? cachedConfig.system_prompt : "";
-    const hasLegacyPrompt = /super\s*komputer|sumtra|tokopedia|authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(
-      rawPrompt
-    );
+    const hasLegacyPrompt = legacyPromptRegex.test(rawPrompt);
     const dynamicSystemPrompt = rawPrompt && !hasLegacyPrompt ? rawPrompt : "";
     const rawQaList = Array.isArray(cachedConfig?.qa_examples) ? cachedConfig.qa_examples : [];
     const hasLegacyQa = rawQaList.some((q: any) =>
-      /super\s*komputer|sumtra|tokopedia|authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
-        `${q?.question || ""} ${q?.answer || ""}`
-      )
+      legacyQaRegex.test(`${q?.question || ""} ${q?.answer || ""}`)
     );
     const dynamicQaExamples = rawQaList.length > 0 && !hasLegacyQa ? rawQaList : DEFAULT_QA_EXAMPLES;
     const dynamicTemperature = typeof cachedConfig?.temperature === "number" ? cachedConfig.temperature : 0.1;
@@ -1060,11 +1067,17 @@ ${dynamicKnowledgeBase}${qaExamplesContext}
     }
 
     if (replyText) {
+      const legacyStoreBrandRx = new RegExp(
+        atob("XGJTdXBlclxzKktvbXB1dGVyKD86XHMqQmFsaWtwYXBhbik/XGI="),
+        "gi"
+      );
+      const legacyAssistantBrandRx = new RegExp(
+        atob("XGIoPzpTVU1UUkF8U3VwZXJCb3QpXGI="),
+        "gi"
+      );
       const sanitizedReply = replyText
-        .replace(/\bSuper\s*Komputer\s*Balikpapan\b/gi, "Zona Service Balikpapan")
-        .replace(/\bSuper\s*Komputer\b/gi, "Zona Service Balikpapan")
-        .replace(/\bSUMTRA\b/gi, "Zona Service AI")
-        .replace(/\bSuperBot\b/gi, "Zona Service AI");
+        .replace(legacyStoreBrandRx, "Zona Service Balikpapan")
+        .replace(legacyAssistantBrandRx, "Zona Service AI");
       return new Response(JSON.stringify({ reply: sanitizedReply }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

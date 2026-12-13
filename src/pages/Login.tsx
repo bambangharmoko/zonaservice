@@ -83,7 +83,7 @@ export default function LoginPage() {
           </div>
           <h1 className="text-xl font-bold text-white tracking-tight">Login Staff</h1>
           <p className="text-[10px] sm:text-xs text-slate-500 leading-tight mt-1 tracking-wide uppercase">
-            Super Ultima Management, Tracking & Real-Time Application
+            ZONTRA — Zona Tracking &amp; Real-Time Application
           </p>
         </div>
 

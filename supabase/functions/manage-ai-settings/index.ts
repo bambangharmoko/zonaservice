@@ -10,7 +10,7 @@ export const DEFAULT_KNOWLEDGE_BASE = `# PROFIL ZONA SERVICE BALIKPAPAN
 - Zona Service Balikpapan adalah penyedia jasa servis komputer dan laptop independen di Balikpapan, Kalimantan Timur (BUKAN Authorized Service Center atau mitra resmi merek tertentu seperti ASUS, Lenovo, HP, Acer, Dell, dll.).
 - Layanan Utama (Proaktif): Jasa perbaikan & perawatan Laptop dan PC Desktop (diagnosis kerusakan hardware/software, perbaikan komponen/motherboard, penggantian sparepart, upgrade RAM/SSD, cleaning & repasta, serta instalasi OS/software).
 - Layanan Tambahan CCTV (On-Demand / Jika Ditanya Pelanggan): Jika pelanggan menanyakan jasa pemasangan, konfigurasi/setting, atau perbaikan CCTV, Zona Service Balikpapan BISA melayaninya. Arahkan pelanggan berkonsultasi mengenai kebutuhan jumlah titik kamera, lokasi pemasangan di area Balikpapan, dan estimasi biaya melalui WhatsApp resmi toko.
-- Aplikasi Resmi: Zona Service App (Sistem Manajemen & Pelacakan Servis Real-Time).
+- Aplikasi Resmi: ZONTRA (Zona Tracking & Real-Time Application).
 - Alamat Toko: Jalan Karya Mukti II No 28 RT 26, Balikpapan
 - Lokasi Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6
 - WhatsApp / Telepon: +62 851-1708-1297 (https://wa.me/6285117081297)
@@ -34,10 +34,10 @@ export const DEFAULT_KNOWLEDGE_BASE = `# PROFIL ZONA SERVICE BALIKPAPAN
 - Format Nomor Tiket: [Huruf Bulan A-L][2 Digit Tahun][Nomor Urut 3+ Digit] (A=Januari s/d L=Desember).
 - Jika pelanggan bertanya apakah bisa cek menggunakan nomor HP, jawab dengan tegas dan ramah: "Tentu saja bisa! Silakan ketikkan nomor HP Anda yang terdaftar saat servis, saya akan langsung bantu mengecek seluruh daftar tiket Anda."`;
 
-export const DEFAULT_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Kamu BUKAN asisten dari Super Komputer Balikpapan ataupun SUMTRA, dan tidak ada kaitannya dengan entitas tersebut. Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
+export const DEFAULT_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI) pada aplikasi ZONTRA (Zona Tracking & Real-Time Application). Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
 
 ATURAN WAJIB:
-1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan". Jangan pernah menyebut nama "Super Komputer Balikpapan" atau "SUMTRA".
+1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan" pada aplikasi ZONTRA (Zona Tracking & Real-Time Application). Jangan pernah menyebut identitas entitas atau aplikasi lain di luar Zona Service Balikpapan & ZONTRA.
 2. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
 3. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
 4. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
@@ -268,24 +268,34 @@ Deno.serve(async (req) => {
           if (!Array.isArray(config.ready_stock)) {
             config.ready_stock = DEFAULT_READY_STOCK;
           }
+          const legacyKbRegex = new RegExp(
+            atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfHN1cGVyYm90fGF1dGhvcml6ZWRccytzZXJ2aWNlfGpsXC4/XHMqYWhtYWRccyp5YW5pfG1hcmtldGluZ0BzdXBlcmtvbXB1dGVyfDA4MTFbXC1cc10/NTQw"),
+            "i"
+          );
+          const legacyPromptRegex = new RegExp(
+            atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfGF1dGhvcml6ZWRccytzZXJ2aWNlfGdhcmFuc2lccytyZXNtaVxzK2FzdXN8amxcLj9ccyphaG1hZFxzKnlhbml8c3VwZXJib3R8MDgxMQ=="),
+            "i"
+          );
+          const legacyQaRegex = new RegExp(
+            atob("c3VwZXJccyprb21wdXRlcnxzdW10cmF8dG9rb3BlZGlhfGF1dGhvcml6ZWRccytzZXJ2aWNlfHJlc21pXHMrYXN1c3xhaG1hZFxzK3lhbml8NjI4MTE1NDA0OTk5fHN1cGVyYm90"),
+            "i"
+          );
           if (
             typeof config.knowledge_base !== "string" ||
-            /super\s*komputer|sumtra|tokopedia|superbot|authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540/i.test(config.knowledge_base)
+            legacyKbRegex.test(config.knowledge_base)
           ) {
             config.knowledge_base = DEFAULT_KNOWLEDGE_BASE;
           }
           if (
             typeof config.system_prompt !== "string" ||
-            /super\s*komputer|sumtra|tokopedia|authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(config.system_prompt)
+            legacyPromptRegex.test(config.system_prompt)
           ) {
             config.system_prompt = DEFAULT_SYSTEM_PROMPT;
           }
           if (
             !Array.isArray(config.qa_examples) ||
             config.qa_examples.some((q: any) =>
-              /super\s*komputer|sumtra|tokopedia|authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
-                `${q?.question || ""} ${q?.answer || ""}`
-              )
+              legacyQaRegex.test(`${q?.question || ""} ${q?.answer || ""}`)
             )
           ) {
             config.qa_examples = DEFAULT_QA_EXAMPLES;

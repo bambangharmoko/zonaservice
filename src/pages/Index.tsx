@@ -937,7 +937,7 @@ export default function IndexPage() {
 
             <div className="pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-slate-500 text-[11px]">
               <span>© {new Date().getFullYear()} Zona Service Balikpapan. Hak Cipta Dilindungi.</span>
-              <span>Zona Service Platform v2.0 • Real-Time Management & Tracking</span>
+              <span>Powered by ZONTRA — Zona Tracking &amp; Real-Time Application</span>
             </div>
           </div>
         </footer>
