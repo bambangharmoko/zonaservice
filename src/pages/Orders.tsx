@@ -12,6 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,7 +27,7 @@ import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogFooter, AlertDialogAction, AlertDialogCancel, AlertDialogDescription,
 } from "@/components/ui/alert-dialog";
-import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock, CheckCircle } from "lucide-react";
+import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock, CheckCircle, ArrowUpDown } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { openDirectWhatsApp } from "@/lib/whatsapp";
@@ -113,8 +120,14 @@ export default function OrdersPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
+  const isTechnician =
+    hasRole("technician") &&
+    !hasRole("admin") &&
+    !hasRole("owner") &&
+    !hasRole("finance");
   const [activeTab, setActiveTab] = useSessionStorageState("orders_tab", isTechnician ? "mine" : "open");
+  const [staffTab, setStaffTab] = useSessionStorageState<"active" | "closed">("orders_staff_tab", "active");
+  const [sortOrder, setSortOrder] = useSessionStorageState<"newest" | "oldest">("orders_sort_order", "newest");
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
@@ -141,6 +154,10 @@ export default function OrdersPage() {
             query = query.eq("status", "Cancelled").eq("is_picked_up", false);
           }
 
+          if (!isTechnician) {
+            return query.order("created_at", { ascending: sortOrder === "oldest" });
+          }
+
           return query.order(activeFilter === "in_progress" ? "updated_at" : "created_at", { ascending: activeFilter === "in_progress" });
         },
         { retries: 2, delayMs: 500, signal: controller.signal }
@@ -160,7 +177,7 @@ export default function OrdersPage() {
       window.clearTimeout(timeoutId);
       if (fetchRun === fetchRunRef.current) setLoadingOrders(false);
     }
-  }, [activeFilter, authLoading, isApproved, user]);
+  }, [activeFilter, authLoading, isApproved, isTechnician, sortOrder, user]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -197,8 +214,15 @@ export default function OrdersPage() {
     };
   }, [fetchOrders]);
 
-  // Reset page when search or filter changes
-  useUpdateEffect(() => { setCurrentPage(1); }, [search, activeFilter]);
+  // Reset page when search, filter, sortOrder, or staff tab changes
+  useUpdateEffect(() => { setCurrentPage(1); }, [search, activeFilter, sortOrder, staffTab]);
+
+  // Auto-switch to Tiket Selesai tab when navigating via ?filter=under_warranty (Close-only filter)
+  useEffect(() => {
+    if (!isTechnician && activeFilter === "under_warranty") {
+      setStaffTab("closed");
+    }
+  }, [activeFilter, isTechnician, setStaffTab]);
 
   const clearFilter = () => {
     searchParams.delete("filter");
@@ -285,6 +309,20 @@ export default function OrdersPage() {
         (o.status !== "Close" || new Date(o.updated_at) >= threeMonthsAgo)
     )
     .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+
+  // Admin / Finance / Owner views (separated active orders vs Close tickets + time sorting)
+  const sortByCreatedAt = (list: Order[]) =>
+    [...list].sort((a, b) => {
+      const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return sortOrder === "oldest" ? diff : -diff;
+    });
+
+  const staffActiveOrders = sortByCreatedAt(
+    filtered.filter((o) => o.status !== "Close")
+  );
+  const staffClosedOrders = sortByCreatedAt(
+    filtered.filter((o) => o.status === "Close")
+  );
 
   // Paginate helper
   const paginate = (list: Order[]) => {
@@ -579,19 +617,39 @@ export default function OrdersPage() {
           </div>
         )}
 
-        <div className="relative flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Cari tiket, nama, atau no HP..."
-              className="pl-9"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+        <div className="relative flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative flex flex-1 items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Cari tiket, nama, atau no HP..."
+                className="pl-9"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Button variant="outline" size="icon" onClick={() => setScannerOpen(true)} title="Scan Barcode/QR Code">
+              <QrCode className="h-4 w-4" />
+            </Button>
           </div>
-          <Button variant="outline" size="icon" onClick={() => setScannerOpen(true)} title="Scan Barcode/QR Code">
-            <QrCode className="h-4 w-4" />
-          </Button>
+
+          {!isTechnician && (
+            <div className="flex items-center gap-2 shrink-0">
+              <ArrowUpDown className="h-4 w-4 text-muted-foreground hidden sm:block" />
+              <Select
+                value={sortOrder}
+                onValueChange={(val) => setSortOrder(val as "newest" | "oldest")}
+              >
+                <SelectTrigger className="w-full sm:w-[175px] h-10 text-xs font-medium" aria-label="Urutkan berdasarkan waktu">
+                  <SelectValue placeholder="Urutkan Waktu" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="newest">Paling Terbaru</SelectItem>
+                  <SelectItem value="oldest">Paling Lama</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
 
         <Dialog open={scannerOpen} onOpenChange={setScannerOpen}>
@@ -673,7 +731,34 @@ export default function OrdersPage() {
             </TabsContent>
           </Tabs>
         ) : (
-          renderPaginatedList(filtered)
+          <Tabs
+            value={staffTab}
+            className="space-y-4"
+            onValueChange={(v) => {
+              setStaffTab(v as "active" | "closed");
+              setCurrentPage(1);
+            }}
+          >
+            <div className="sticky top-16 z-10 -mx-4 overflow-x-auto bg-background/95 px-4 py-2 backdrop-blur lg:-mx-6 lg:px-6">
+              <TabsList className="w-max min-w-full">
+                <TabsTrigger value="active" className="min-w-40 flex-1">
+                  Pesanan Aktif ({staffActiveOrders.length})
+                </TabsTrigger>
+                <TabsTrigger value="closed" className="min-w-40 flex-1 gap-1.5">
+                  <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Tiket Selesai ({staffClosedOrders.length})</span>
+                </TabsTrigger>
+              </TabsList>
+            </div>
+
+            <TabsContent value="active" className="space-y-2">
+              {renderPaginatedList(staffActiveOrders)}
+            </TabsContent>
+
+            <TabsContent value="closed" className="space-y-2">
+              {renderPaginatedList(staffClosedOrders)}
+            </TabsContent>
+          </Tabs>
         )}
       </div>
 
