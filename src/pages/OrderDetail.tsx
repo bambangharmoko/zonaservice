@@ -1134,14 +1134,16 @@ export default function OrderDetailPage() {
   const isAdminOrOwner = hasRole("admin") || isOwner;
   const isFinanceOrOwner = isFinance || isOwner;
   const isFinanceOrAdmin = isFinance || isAdminOrOwner;
-  const canCancel = !NON_CANCELABLE.includes(order.status);
-  // Teknisi hanya bisa cancel tiket miliknya sendiri selama belum Selesai/Siap diAmbil/Close; Owner bisa cancel tiket non-closed
-  const canCancelOrder = isOwner
-    ? !["Close", "Cancelled"].includes(order.status)
-    : isTechnician && isMyTicket && canCancel;
+  const isNonTechStaff = !isTechnician && (hasRole("admin") || isFinance || isOwner);
+  // STRICT RBAC MATRIX:
+  // - Admin, Finance, Owner BOLEH membatalkan (Cancel) tiket baik sudah ada maupun belum ada teknisi (selama belum Close/Cancelled)
+  // - Role Teknisi TIDAK memiliki akses Cancel tiket (hanya alur linear teknis)
+  const canCancelOrder = isNonTechStaff && !["Close", "Cancelled"].includes(order.status);
+  // - Owner memiliki wewenang Full Override ke status mana saja (termasuk Cancel) jika teknisi sudah ditugaskan
+  const canOwnerFullOverride = isOwner && Boolean(order.assigned_technician) && order.status !== "Cancelled";
   const canEdit = !isTechnician && order.status !== "Close";
   const isLinkedCustomer = order?.unit_checks?._is_linked_customer === true;
-  // STRICT RBAC: HANYA role Teknisi (yang memegang tiket) yang dapat memperbarui progres pengerjaan, status teknis, & catatan teknis
+  // STRICT RBAC: HANYA role Teknisi (yang memegang tiket) yang dapat memperbarui progres pengerjaan linear, status teknis, & catatan teknis
   const canEditTechnicalProgress = isTechnician && isMyTicket;
   // STRICT RBAC: Konversi ke Nota & Close tiket hanya boleh Finance & Owner (bukan Admin/Teknisi)
   const canCloseTicket = isFinanceOrOwner;
@@ -1701,11 +1703,111 @@ export default function OrderDetailPage() {
   };
 
   const confirmOwnerRollback = async () => {
-    toast.error(
-      "Akses Ditolak: Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
-    );
+    if (!isOwner || !order?.assigned_technician) {
+      toast.error(
+        "Akses Ditolak: Full status override hanya diizinkan untuk role Owner saat teknisi sudah ditugaskan."
+      );
+      setOwnerRollbackOpen(false);
+      return;
+    }
+    if (triggerQuotationLockIfNeeded()) return;
+    if (!ownerRollbackTarget) return;
+    if (!ownerRollbackNote.trim()) {
+      toast.error(
+        ownerRollbackTarget === "Cancelled"
+          ? "Alasan pembatalan wajib diisi!"
+          : "Catatan perubahan status wajib diisi!"
+      );
+      return;
+    }
+    if (rollbackNeedsReassign && !reassignTechId) {
+      toast.error("Pilih teknisi untuk penugasan ulang!");
+      return;
+    }
+
+    if (ownerRollbackTarget === "Cancelled") {
+      const { error: cancelErr } = await supabase
+        .from("service_orders")
+        .update({ status: "Cancelled" as any })
+        .eq("id", order.id);
+
+      if (cancelErr) {
+        handleSupabaseStatusError(cancelErr, "Gagal membatalkan tiket");
+        return;
+      }
+
+      try {
+        await financeService.restoreCancelledTicketSpareparts(order);
+      } catch (err) {
+        console.warn("Gagal mengembalikan stok sparepart pembatalan:", err);
+      }
+
+      await insertServiceUpdate({
+        order_id: order.id,
+        status: "Cancelled" as any,
+        description: `[OVERRIDE CANCEL oleh Owner] ${ownerRollbackNote.trim()}`,
+        cancel_type: "Cancel by Zona Service",
+        updated_by: user!.id,
+      });
+
+      toast.success("Tiket dibatalkan (Cancel) & stok sparepart (jika ada) telah dikembalikan.");
+      setOwnerRollbackOpen(false);
+      setOwnerRollbackNote("");
+      setOwnerRollbackTarget("");
+      setOwnerSelectValue("");
+      fetchData();
+      return;
+    }
+
+    const targetIndex = activeStatusFlow.indexOf(ownerRollbackTarget);
+    const isForward = targetIndex > currentIndex;
+
+    const updateData: any = { status: ownerRollbackTarget as any };
+
+    // Only clear downstream QC / invoice fields on backward transitions
+    if (!isForward) {
+      if (targetIndex < activeStatusFlow.indexOf("Selesai")) {
+        const existingChecks = { ...((order.unit_checks as Record<string, any>) || {}) };
+        for (const k of Object.keys(existingChecks)) {
+          if (k.startsWith("qc_")) delete existingChecks[k];
+        }
+        updateData.unit_checks = existingChecks as any;
+      }
+      if (targetIndex < activeStatusFlow.indexOf("Siap diAmbil")) {
+        updateData.invoice_items = null;
+        updateData.final_cost = null;
+      }
+    }
+    if (rollbackNeedsReassign && reassignTechId) {
+      updateData.assigned_technician = reassignTechId;
+    }
+
+    const { error: ownerUpdateErr } = await supabase
+      .from("service_orders")
+      .update(updateData)
+      .eq("id", order.id);
+    if (ownerUpdateErr) {
+      handleSupabaseStatusError(ownerUpdateErr);
+      return;
+    }
+    await insertServiceUpdate({
+      order_id: order.id,
+      status: ownerRollbackTarget as any,
+      description: `[${isForward ? "OVERRIDE" : "ROLLBACK"} oleh Owner] ${
+        isForward ? "Diubah" : "Dikembalikan"
+      } dari ${order.status} ke ${ownerRollbackTarget}: ${ownerRollbackNote.trim()}${
+        reassignTechId && reassignTechId !== order.assigned_technician ? " | Teknisi diubah" : ""
+      }`,
+      updated_by: user!.id,
+    });
+
+    toast.success(`Status diubah ke ${ownerRollbackTarget}`);
     setOwnerRollbackOpen(false);
-    return;
+    setOwnerRollbackNote("");
+    setOwnerRollbackTarget("");
+    setOwnerSelectValue("");
+    setReassignTechId("");
+    fetchData();
   };
 
   const confirmQcAndComplete = async () => {
@@ -1980,6 +2082,13 @@ export default function OrderDetailPage() {
   };
 
   const confirmCancel = async () => {
+    if (!canCancelOrder) {
+      toast.error(
+        "Akses Ditolak: Hanya role Admin, Finance, atau Owner yang diizinkan membatalkan tiket servis."
+      );
+      setCancelDialogOpen(false);
+      return;
+    }
     if (triggerQuotationLockIfNeeded()) return;
     if (!cancelReason.trim()) {
       toast.error("Alasan pembatalan wajib diisi!");
@@ -2006,7 +2115,7 @@ export default function OrderDetailPage() {
     await insertServiceUpdate({
       order_id: order.id,
       status: "Cancelled" as any,
-      description: cancelReason,
+      description: cancelReason.trim(),
       cancel_type: cancelType,
       updated_by: user!.id,
     });
@@ -3666,8 +3775,8 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
-        {/* Non-Technician View-Only Progress Card + Finance/Owner Close/Billing on Siap diAmbil */}
-        {!isTechnician && order.status !== "Close" && order.status !== "Cancelled" && (
+        {/* Non-Technician View-Only Progress Card + Owner Full Override + Admin/Finance/Owner Cancel */}
+        {!isTechnician && order.status !== "Cancelled" && (order.status !== "Close" || canOwnerFullOverride) && (
           <Card className="print:hidden border-border/80 bg-muted/20">
             <CardContent className="p-4 flex flex-col gap-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -3680,36 +3789,112 @@ export default function OrderDetailPage() {
                 </span>
               </div>
 
-              <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                <span>
-                  Mode View-Only — Pembaruan progres dan status pengerjaan unit hanya dapat dilakukan oleh role <strong>Teknisi</strong>.
-                </span>
-              </div>
-
-              {isReadyForPickupStatus(order.status) && canCloseTicket && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => navigate(`/dashboard/finance/pos?ticketId=${order.id}`)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                  >
-                    <FileText className="h-4 w-4" />
-                    <span>Konversi ke Struk / Invoice</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleNextStatus("Close")}
-                    className="gap-1.5"
-                  >
-                    <CheckCircle className="h-4 w-4" />
-                    <span>Tutup Tiket (Close)</span>
-                  </Button>
+              {!canOwnerFullOverride && (
+                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <span>
+                    {isOwner
+                      ? "Mode View-Only — Override status Owner aktif setelah teknisi ditugaskan. Anda tetap dapat membatalkan tiket."
+                      : "Mode View-Only — Pembaruan progres pengerjaan unit hanya dapat dilakukan oleh role Teknisi."}
+                  </span>
                 </div>
               )}
+
+              {/* Owner Full Status Override (Aktif saat teknisi sudah ditugaskan) */}
+              {canOwnerFullOverride && (
+                <div className="space-y-2 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-primary flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5" />
+                      Override Status Khusus Owner (Teknisi Sudah Ditugaskan)
+                    </span>
+                    <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">
+                      Full Override
+                    </Badge>
+                  </div>
+                  <Select
+                    value={ownerSelectValue}
+                    onValueChange={(target) => {
+                      setOwnerSelectValue(target);
+                      if (triggerQuotationLockIfNeeded()) {
+                        setOwnerSelectValue("");
+                        return;
+                      }
+                      if (target === "Cancelled") {
+                        setOwnerSelectValue("");
+                        setCancelDialogOpen(true);
+                        return;
+                      }
+                      setOwnerRollbackTarget(target);
+                      setOwnerRollbackNote("");
+                      setReassignTechId(order.assigned_technician || "");
+                      fetchTechnicians();
+                      setOwnerRollbackOpen(true);
+                    }}
+                  >
+                    <SelectTrigger className="w-full bg-background">
+                      <SelectValue placeholder="Pilih status tujuan (termasuk Cancel)..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {activeStatusFlow
+                        .filter((s) => s !== order.status && s !== "Cancelled")
+                        .map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {activeStatusFlow.indexOf(s) < currentIndex ? "↩ " : "→ "}
+                            {s}
+                          </SelectItem>
+                        ))}
+                      <SelectItem value="Cancelled" className="text-destructive font-semibold">
+                        ✕ Cancel / Dibatalkan
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* Action Buttons: Finance/Owner Close & Billing + Admin/Finance/Owner Cancel */}
+              {(isReadyForPickupStatus(order.status) && canCloseTicket) || canCancelOrder ? (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                  {isReadyForPickupStatus(order.status) && canCloseTicket && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => navigate(`/dashboard/finance/pos?ticketId=${order.id}`)}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                      >
+                        <FileText className="h-4 w-4" />
+                        <span>Konversi ke Struk / Invoice</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleNextStatus("Close")}
+                        className="gap-1.5"
+                      >
+                        <CheckCircle className="h-4 w-4" />
+                        <span>Tutup Tiket (Close)</span>
+                      </Button>
+                    </>
+                  )}
+                  {canCancelOrder && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => {
+                        if (triggerQuotationLockIfNeeded()) return;
+                        setCancelDialogOpen(true);
+                      }}
+                      className="gap-1.5"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      <span>Batalkan Tiket (Cancel)</span>
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         )}
@@ -3830,17 +4015,6 @@ export default function OrderDetailPage() {
               )}
               {shouldLockStatusForDelayReason && (
                 <p className="w-full text-xs text-destructive">Update status terkunci sampai alasan terlambat disimpan.</p>
-              )}
-              {canCancelOrder && (
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    if (triggerQuotationLockIfNeeded()) return;
-                    setCancelDialogOpen(true);
-                  }}
-                >
-                  Cancel
-                </Button>
               )}
               {pendingQuotationLock && (
                 <p className="w-full text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5 pt-1">
@@ -4490,8 +4664,10 @@ export default function OrderDetailPage() {
       <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Batalkan Pesanan</DialogTitle>
-            <DialogDescription>Pilih jenis dan alasan pembatalan pesanan.</DialogDescription>
+            <DialogTitle>Batalkan Tiket Servis (Cancel)</DialogTitle>
+            <DialogDescription>
+              Pilih jenis pembatalan dan wajib isi alasan pembatalan. Stok sparepart yang terpakai akan dikembalikan otomatis.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <RadioGroup value={cancelType} onValueChange={setCancelType}>
@@ -4517,7 +4693,11 @@ export default function OrderDetailPage() {
             <Button variant="outline" onClick={() => setCancelDialogOpen(false)}>
               Batal
             </Button>
-            <Button variant="destructive" onClick={confirmCancel}>
+            <Button
+              variant="destructive"
+              onClick={confirmCancel}
+              disabled={!cancelReason.trim()}
+            >
               Konfirmasi Cancel
             </Button>
           </DialogFooter>
