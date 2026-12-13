@@ -285,6 +285,7 @@ GRANT EXECUTE ON FUNCTION public.owner_promote_user_role(UUID, public.app_role, 
 
 -- 6. Tighten finance_settings SELECT (block customer/pending from internal finance settings)
 DROP POLICY IF EXISTS "Allow authenticated to read finance_settings" ON public.finance_settings;
+DROP POLICY IF EXISTS "Allow staff to read finance_settings" ON public.finance_settings;
 CREATE POLICY "Allow staff to read finance_settings"
   ON public.finance_settings FOR SELECT TO authenticated
   USING (public.is_staff(auth.uid()) AND public.is_approved(auth.uid()));
