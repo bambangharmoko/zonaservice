@@ -342,27 +342,6 @@ export default function IndexPage() {
                     </motion.button>
                   </div>
                 </div>
-
-                {/* Quick Interactive Chips */}
-                <div className="flex flex-wrap items-center justify-center gap-2 mt-3 text-xs">
-                  <span className="text-slate-500 text-[11px] font-medium">Contoh cepat:</span>
-                  {["F26001", "G26028", "Cek via Nomor HP"].map((sample) => (
-                    <button
-                      key={sample}
-                      onClick={() => {
-                        if (sample === "Cek via Nomor HP") {
-                          setSearchInput("0851");
-                        } else {
-                          setSearchInput(sample);
-                          handleSearch(sample);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-900 border border-slate-800 text-slate-400 hover:text-blue-300 hover:border-blue-500/40 hover:bg-slate-800/80 transition-all cursor-pointer"
-                    >
-                      {sample}
-                    </button>
-                  ))}
-                </div>
               </motion.div>
 
               {/* Functional Live Progress Tracker Widget */}
