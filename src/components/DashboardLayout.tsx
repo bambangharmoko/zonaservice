@@ -17,6 +17,7 @@ import {
   DollarSign,
   FileText,
   Wifi,
+  Megaphone,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,7 @@ const adminNavItems = [
   { label: "Laporan", path: "/dashboard/reports", icon: FileBarChart, roles: ["owner", "admin", "finance"] as const },
   { label: "Kelola Tiket Service", path: "/dashboard/closed-tickets", icon: Archive, roles: ["owner"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/customers", icon: Users, roles: ["owner", "admin", "finance"] as const },
+  { label: "Ads", path: "/dashboard/ads", icon: Megaphone, roles: ["owner", "admin", "finance"] as const },
   { label: "Kelola User", path: "/dashboard/users", icon: Users, roles: ["owner"] as const },
   { label: "Pelatihan AI", path: "/dashboard/ai-training", icon: Sparkles, roles: ["owner"] as const },
 ];
@@ -42,6 +44,7 @@ const financeNavItems = [
   { label: "Buat Dokumen & Transaksi", path: "/dashboard/finance/pos", icon: Receipt, roles: ["owner", "finance"] as const },
   { label: "Kelola Dokumen", path: "/dashboard/finance/documents", icon: FileText, roles: ["owner", "finance"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/finance/customers", icon: Users, roles: ["owner", "finance"] as const },
+  { label: "Ads", path: "/dashboard/finance/ads", icon: Megaphone, roles: ["owner", "finance"] as const },
   { label: "Stok Barang", path: "/dashboard/finance/inventory", icon: Package, roles: ["owner", "finance"] as const },
   { label: "Pengeluaran", path: "/dashboard/finance/expenses", icon: ArrowDownRight, roles: ["owner", "finance"] as const },
   { label: "Laporan Ringkas", path: "/dashboard/finance/reports", icon: FileSpreadsheet, roles: ["owner", "finance"] as const },

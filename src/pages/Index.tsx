@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { ChatAssistant } from "@/components/ChatAssistant";
+import { PublicAdPopupModal } from "@/components/PublicAdPopupModal";
 
 interface OrderResult {
   id: string;
@@ -944,6 +945,9 @@ export default function IndexPage() {
 
       {/* Floating Chatbot Assistant */}
       <ChatAssistant />
+
+      {/* Pop-Up Iklan Publik (eksklusif pengunjung belum login) */}
+      <PublicAdPopupModal />
     </div>
   );
 }

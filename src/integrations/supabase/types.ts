@@ -189,6 +189,54 @@ export type Database = {
         }
         Relationships: []
       }
+      public_ads: {
+        Row: {
+          click_count: number
+          created_at: string
+          created_by: string | null
+          end_date: string | null
+          id: string
+          image_url: string
+          is_active: boolean
+          start_date: string | null
+          storage_path: string
+          target_url: string | null
+          title: string
+          updated_at: string
+          view_count: number
+        }
+        Insert: {
+          click_count?: number
+          created_at?: string
+          created_by?: string | null
+          end_date?: string | null
+          id?: string
+          image_url: string
+          is_active?: boolean
+          start_date?: string | null
+          storage_path?: string
+          target_url?: string | null
+          title: string
+          updated_at?: string
+          view_count?: number
+        }
+        Update: {
+          click_count?: number
+          created_at?: string
+          created_by?: string | null
+          end_date?: string | null
+          id?: string
+          image_url?: string
+          is_active?: boolean
+          start_date?: string | null
+          storage_path?: string
+          target_url?: string | null
+          title?: string
+          updated_at?: string
+          view_count?: number
+        }
+        Relationships: []
+      }
       saved_customers: {
         Row: {
           created_at: string
@@ -503,6 +551,13 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      increment_public_ad_metric: {
+        Args: {
+          _ad_id: string
+          _metric: string
+        }
+        Returns: undefined
       }
       hash_otp: { Args: { _code: string }; Returns: string }
       is_approved: { Args: { _user_id: string }; Returns: boolean }
