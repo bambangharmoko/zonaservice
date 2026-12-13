@@ -4769,4 +4769,248 @@ export const financeService = {
 
     return record;
   },
+
+  /**
+   * Owner-only: Edit Warranty duration on a 'Close' ticket, recalculate expiry from closed_at,
+   * sync linked Struk/Invoice, record audit log, and broadcast real-time updates.
+   */
+  async updateClosedTicketWarranty(payload: {
+    orderId: string;
+    warrantyDays: number;
+    reason?: string | null;
+    warrantyNotes?: string | null;
+  }): Promise<{
+    id: string;
+    ticket_number: string;
+    warranty_duration: number;
+    warranty_unit: string;
+    warranty_start_date: string | null;
+    warranty_expiry: string | null;
+    warranty_notes: string | null;
+    warranty_updated_by: string | null;
+    warranty_updated_at: string;
+    closed_at: string;
+    revision_reason: string | null;
+    unit_checks: Record<string, any>;
+  }> {
+    const cleanDays = Math.max(0, Math.floor(Number(payload.warrantyDays) || 0));
+    const cleanReason = payload.reason?.trim() || null;
+    const cleanNotes =
+      payload.warrantyNotes !== undefined ? payload.warrantyNotes?.trim() || null : undefined;
+
+    let resultData: any = null;
+
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      "update_closed_ticket_warranty" as any,
+      {
+        _order_id: payload.orderId,
+        _warranty_days: cleanDays,
+        _reason: cleanReason,
+        _warranty_notes: cleanNotes ?? null,
+      }
+    );
+
+    if (!rpcError && rpcData) {
+      resultData = rpcData;
+    } else if (
+      rpcError &&
+      !/could not find the function|does not exist|schema cache/i.test(rpcError.message || "")
+    ) {
+      throw new Error(rpcError.message || "Gagal memperbarui masa garansi tiket");
+    } else {
+      // Fallback if SQL migration 20261213180000 has not been applied yet: verify Owner role strictly first
+      const { data: authData } = await supabase.auth.getUser();
+      const uid = authData?.user?.id;
+      if (!uid) throw new Error("Sesi login tidak valid");
+
+      const { data: ownerRole } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", uid)
+        .eq("role", "owner")
+        .maybeSingle();
+      if (!ownerRole) {
+        throw new Error(
+          "Akses ditolak: Hanya pengguna dengan role Owner yang diizinkan mengedit masa garansi tiket Close."
+        );
+      }
+
+      const { data: orderRow, error: fetchErr } = await supabase
+        .from("service_orders")
+        .select("*")
+        .eq("id", payload.orderId)
+        .single();
+      if (fetchErr || !orderRow) throw new Error("Tiket servis tidak ditemukan");
+      if (orderRow.status !== "Close") {
+        throw new Error("Fitur ini hanya berlaku untuk tiket servis yang sudah berstatus Close.");
+      }
+
+      const checks = ((orderRow.unit_checks || {}) as Record<string, any>);
+      const { data: closeUpdate } = await supabase
+        .from("service_updates")
+        .select("created_at")
+        .eq("order_id", payload.orderId)
+        .eq("status", "Close" as any)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const closedAtIso =
+        checks._warranty_start_date ||
+        checks._invoiced_at ||
+        closeUpdate?.created_at ||
+        orderRow.updated_at ||
+        new Date().toISOString();
+      const closedAtDate = new Date(closedAtIso);
+      const newStart = cleanDays > 0 ? closedAtDate.toISOString() : null;
+      const newExpiry =
+        cleanDays > 0
+          ? new Date(closedAtDate.getTime() + cleanDays * 24 * 60 * 60 * 1000).toISOString()
+          : null;
+      const resolvedNotes =
+        cleanNotes !== undefined
+          ? cleanNotes
+          : cleanDays === 0
+          ? null
+          : orderRow.warranty_notes || null;
+      const nowIso = new Date().toISOString();
+
+      const nextChecks: Record<string, any> = {
+        ...checks,
+        _warranty_duration: cleanDays,
+        _warranty_unit: "hari",
+        _warranty_start_date: newStart,
+        _warranty_expiry: newExpiry,
+        _warranty_notes: resolvedNotes,
+        _warranty_updated_by: uid,
+        _warranty_updated_at: nowIso,
+        _warranty_revision_reason: cleanReason,
+      };
+
+      const { error: updErr } = await supabase
+        .from("service_orders")
+        .update({
+          warranty_duration: cleanDays,
+          warranty_unit: "hari",
+          warranty_expiry: newExpiry,
+          warranty_notes: resolvedNotes,
+          warranty_updated_by: uid,
+          warranty_updated_at: nowIso,
+          unit_checks: nextChecks as any,
+        } as any)
+        .eq("id", payload.orderId);
+
+      if (updErr && /warranty_updated_by|warranty_updated_at/i.test(updErr.message || "")) {
+        const retry = await supabase
+          .from("service_orders")
+          .update({
+            warranty_duration: cleanDays,
+            warranty_unit: "hari",
+            warranty_expiry: newExpiry,
+            warranty_notes: resolvedNotes,
+            unit_checks: nextChecks as any,
+          })
+          .eq("id", payload.orderId);
+        if (retry.error) throw retry.error;
+      } else if (updErr) {
+        throw updErr;
+      }
+
+      // Sync linked finance_invoices in Supabase
+      try {
+        await supabase
+          .from("finance_invoices" as any)
+          .update({
+            warranty_duration: cleanDays,
+            warranty_start_date: newStart,
+            warranty_end_date: newExpiry,
+            warranty_notes: resolvedNotes,
+            updated_at: nowIso,
+          })
+          .eq("ticket_id", payload.orderId)
+          .neq("status", "void");
+      } catch (invErr) {
+        console.warn("Warranty invoice sync warning:", invErr);
+      }
+
+      // Audit trail in service_updates
+      const prevDays = Number(orderRow.warranty_duration ?? checks._warranty_duration ?? 0);
+      const expText = newExpiry
+        ? ` (Berlaku s/d ${new Date(newExpiry).toLocaleDateString("id-ID", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })})`
+        : "";
+      await supabase.from("service_updates").insert({
+        order_id: payload.orderId,
+        status: "Close" as any,
+        description: `[REVISI GARANSI OWNER] Masa garansi diperbarui dari ${prevDays} hari menjadi ${
+          cleanDays > 0 ? `${cleanDays} hari` : "Tanpa Garansi (0 hari)"
+        }${expText}.${cleanReason ? ` Alasan: ${cleanReason}` : ""}`,
+        updated_by: uid,
+      });
+
+      resultData = {
+        id: payload.orderId,
+        ticket_number: orderRow.ticket_number,
+        warranty_duration: cleanDays,
+        warranty_unit: "hari",
+        warranty_start_date: newStart,
+        warranty_expiry: newExpiry,
+        warranty_notes: resolvedNotes,
+        warranty_updated_by: uid,
+        warranty_updated_at: nowIso,
+        closed_at: closedAtIso,
+        revision_reason: cleanReason,
+        unit_checks: nextChecks,
+      };
+    }
+
+    // Mirror warranty update to cached Finance Invoices in localStorage so reprint is immediately updated
+    try {
+      const localInvoices = getLocal<FinanceInvoice[]>(STORAGE_KEYS.INVOICES, []);
+      const linkedInvoiceId = resultData?.unit_checks?._invoice_id;
+      const updatedInvoices = localInvoices.map((inv) =>
+        inv.status !== "void" &&
+        (inv.ticket_id === payload.orderId ||
+          (linkedInvoiceId && inv.id === linkedInvoiceId))
+          ? {
+              ...inv,
+              warranty_duration: resultData.warranty_duration,
+              warranty_start_date: resultData.warranty_start_date,
+              warranty_end_date: resultData.warranty_expiry,
+              warranty_notes: resultData.warranty_notes,
+              updated_at: resultData.warranty_updated_at || new Date().toISOString(),
+            }
+          : inv
+      );
+      setLocal(STORAGE_KEYS.INVOICES, updatedInvoices);
+    } catch {
+      // ignore local cache mirror error
+    }
+
+    // Notify Admin, Finance, & Technician via Web Push (non-blocking)
+    try {
+      const uid = resultData?.warranty_updated_by || null;
+      void supabase.functions
+        .invoke("notify-staff-update", {
+          body: {
+            order_id: payload.orderId,
+            ticket_number: resultData?.ticket_number,
+            status: "Close",
+            updated_by: uid,
+            action: "edit_data",
+            note_content: `Masa garansi diubah menjadi ${
+              cleanDays > 0 ? `${cleanDays} hari` : "Tanpa Garansi (0 hari)"
+            }${cleanReason ? ` (${cleanReason})` : ""}`,
+          },
+        })
+        .catch(() => {});
+    } catch {
+      // ignore push error
+    }
+
+    return resultData;
+  },
 };

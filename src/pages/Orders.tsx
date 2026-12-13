@@ -742,7 +742,7 @@ export default function OrdersPage() {
             <div className="sticky top-16 z-10 -mx-4 overflow-x-auto bg-background/95 px-4 py-2 backdrop-blur lg:-mx-6 lg:px-6">
               <TabsList className="w-max min-w-full">
                 <TabsTrigger value="active" className="min-w-40 flex-1">
-                  Pesanan Aktif ({staffActiveOrders.length})
+                  Tiket Aktif ({staffActiveOrders.length})
                 </TabsTrigger>
                 <TabsTrigger value="closed" className="min-w-40 flex-1 gap-1.5">
                   <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />

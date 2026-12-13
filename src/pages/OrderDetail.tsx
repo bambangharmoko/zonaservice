@@ -236,6 +236,14 @@ export default function OrderDetailPage() {
   const [warrantyNotes, setWarrantyNotes] = useState("");
   const [pendingStatus, setPendingStatus] = useState(() => sessionStorage.getItem("draft_pendingStatus") || "");
 
+  // Owner-only Edit Warranty Modal on Close tickets
+  const [editWarrantyOpen, setEditWarrantyOpen] = useState(false);
+  const [editWarrantyDays, setEditWarrantyDays] = useState<number>(0);
+  const [editWarrantyPreset, setEditWarrantyPreset] = useState<string>("0");
+  const [editWarrantyNotes, setEditWarrantyNotes] = useState("");
+  const [editWarrantyReason, setEditWarrantyReason] = useState("");
+  const [savingEditWarranty, setSavingEditWarranty] = useState(false);
+
   // Cancel
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelType, setCancelType] = useState("Cancel by Customer");
@@ -3189,63 +3197,111 @@ export default function OrderDetailPage() {
           </CardContent>
         </Card>
 
-        {/* Warranty Info */}
-        {typeof (order as any).warranty_duration === "number" && order.status === "Close" && (
-          <Card className="border-primary/30 print:hidden">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">🛡️ Garansi Toko</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1 text-sm">
-              <p>
-                <span className="text-muted-foreground">Durasi:</span>{" "}
-                {(order as any).warranty_duration === 0 ? (
-                  <span className="font-medium text-destructive">Tanpa Garansi (0 Hari)</span>
-                ) : (
-                  <span>
-                    {(order as any).warranty_duration} {(order as any).warranty_unit}
-                  </span>
+        {/* Warranty Info (All Close tickets) */}
+        {order.status === "Close" && (() => {
+          const wChecks = (order.unit_checks || {}) as Record<string, any>;
+          const currentWarrantyDays =
+            typeof (order as any).warranty_duration === "number"
+              ? (order as any).warranty_duration
+              : typeof wChecks._warranty_duration === "number"
+              ? wChecks._warranty_duration
+              : 0;
+          const currentWarrantyUnit = (order as any).warranty_unit || wChecks._warranty_unit || "hari";
+          const currentWarrantyExpiry = (order as any).warranty_expiry || wChecks._warranty_expiry || null;
+          const currentWarrantyNotes = (order as any).warranty_notes || wChecks._warranty_notes || "";
+          const lastWarrantyEditAt = (order as any).warranty_updated_at || wChecks._warranty_updated_at || null;
+          const lastWarrantyReason = wChecks._warranty_revision_reason || null;
+
+          const openOwnerEditWarrantyModal = () => {
+            if (!hasRole("owner")) return;
+            const daysVal = Math.max(0, Number(currentWarrantyDays) || 0);
+            setEditWarrantyDays(daysVal);
+            setEditWarrantyPreset([0, 7, 14, 30, 90].includes(daysVal) ? String(daysVal) : "kustom");
+            setEditWarrantyNotes(currentWarrantyNotes || "");
+            setEditWarrantyReason("");
+            setEditWarrantyOpen(true);
+          };
+
+          return (
+            <Card className="border-primary/30 print:hidden">
+              <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
+                <CardTitle className="text-base">🛡️ Garansi Toko</CardTitle>
+                {hasRole("owner") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={openOwnerEditWarrantyModal}
+                    className="h-7 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                  >
+                    <Edit className="h-3.5 w-3.5" />
+                    <span>Edit Masa Garansi</span>
+                  </Button>
                 )}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Berlaku sampai:</span>{" "}
-                <span className="font-medium">
-                  {(order as any).warranty_duration === 0 ? (
-                    "-"
-                  ) : (
-                    (order as any).warranty_expiry
-                      ? new Date((order as any).warranty_expiry).toLocaleDateString("id-ID", {
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      })
-                      : "-"
-                  )}
-                </span>
-                {(order as any).warranty_duration > 0 && (order as any).warranty_expiry && (
-                  <>
-                    {new Date((order as any).warranty_expiry) < new Date() ? (
-                      <Badge variant="destructive" className="ml-2 text-[10px]">
-                        Expired
-                      </Badge>
-                    ) : (
-                      <Badge className="ml-2 text-[10px] bg-success text-success-foreground">Aktif</Badge>
-                    )}
-                  </>
-                )}
-                {(order as any).warranty_duration === 0 && (
-                  <Badge variant="secondary" className="ml-2 text-[10px]">
-                    Tidak Ada Garansi
-                  </Badge>
-                )}
-              </p>
-              {(order as any).warranty_notes && (
+              </CardHeader>
+              <CardContent className="space-y-1 text-sm">
                 <p>
-                  <span className="text-muted-foreground">Catatan:</span> {(order as any).warranty_notes}
+                  <span className="text-muted-foreground">Durasi:</span>{" "}
+                  {currentWarrantyDays === 0 ? (
+                    <span className="font-medium text-destructive">Tanpa Garansi (0 Hari)</span>
+                  ) : (
+                    <span>
+                      {currentWarrantyDays} {currentWarrantyUnit}
+                    </span>
+                  )}
                 </p>
-              )}
-            </CardContent>
-          </Card>
-        )}
+                <p>
+                  <span className="text-muted-foreground">Berlaku sampai:</span>{" "}
+                  <span className="font-medium">
+                    {currentWarrantyDays === 0
+                      ? "-"
+                      : currentWarrantyExpiry
+                      ? new Date(currentWarrantyExpiry).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                      : "-"}
+                  </span>
+                  {currentWarrantyDays > 0 && currentWarrantyExpiry && (
+                    <>
+                      {new Date(currentWarrantyExpiry) < new Date() ? (
+                        <Badge variant="destructive" className="ml-2 text-[10px]">
+                          Expired
+                        </Badge>
+                      ) : (
+                        <Badge className="ml-2 text-[10px] bg-success text-success-foreground">Aktif</Badge>
+                      )}
+                    </>
+                  )}
+                  {currentWarrantyDays === 0 && (
+                    <Badge variant="secondary" className="ml-2 text-[10px]">
+                      Tidak Ada Garansi
+                    </Badge>
+                  )}
+                </p>
+                {currentWarrantyNotes && (
+                  <p>
+                    <span className="text-muted-foreground">Catatan:</span> {currentWarrantyNotes}
+                  </p>
+                )}
+                {lastWarrantyEditAt && (
+                  <p className="text-[11px] text-muted-foreground pt-1 border-t border-border/50 mt-2">
+                    Terakhir direvisi Owner pada{" "}
+                    {new Date(lastWarrantyEditAt).toLocaleString("id-ID", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                    {lastWarrantyReason ? ` • Alasan: ${lastWarrantyReason}` : ""}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })()}
 
         {/* Unassigned Technician Banner */}
         {!order.assigned_technician && !["Close", "Cancelled"].includes(order.status) && (
@@ -5156,6 +5212,252 @@ export default function OrderDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Owner-Only Modal: Edit Masa Garansi Tiket Status "Close" */}
+      {hasRole("owner") && order.status === "Close" && (() => {
+        const wChecks = (order.unit_checks || {}) as Record<string, any>;
+        const closeUpdateRow = [...updates].reverse().find((u) => u.status === "Close");
+        const closedAtStr =
+          wChecks._warranty_start_date ||
+          wChecks._invoiced_at ||
+          closeUpdateRow?.created_at ||
+          order.updated_at;
+        const closedAtDate = new Date(closedAtStr);
+        const currentDays =
+          typeof (order as any).warranty_duration === "number"
+            ? (order as any).warranty_duration
+            : typeof wChecks._warranty_duration === "number"
+            ? wChecks._warranty_duration
+            : 0;
+        const currentExpiry = (order as any).warranty_expiry || wChecks._warranty_expiry || null;
+        const previewExpiryDate =
+          editWarrantyDays > 0
+            ? new Date(closedAtDate.getTime() + editWarrantyDays * 24 * 60 * 60 * 1000)
+            : null;
+        const unitLabel =
+          [order.device_brand, order.device_model].filter(Boolean).join(" ") ||
+          order.device_type ||
+          "-";
+
+        const handleSaveEditedWarranty = async () => {
+          if (!hasRole("owner")) {
+            toast.error("Hanya role Owner yang dapat mengubah masa garansi tiket Close.");
+            return;
+          }
+          setSavingEditWarranty(true);
+          try {
+            const res = await financeService.updateClosedTicketWarranty({
+              orderId: order.id,
+              warrantyDays: editWarrantyDays,
+              reason: editWarrantyReason,
+              warrantyNotes: editWarrantyNotes,
+            });
+            setOrder((prev: any) =>
+              prev
+                ? {
+                    ...prev,
+                    warranty_duration: res.warranty_duration,
+                    warranty_unit: res.warranty_unit,
+                    warranty_expiry: res.warranty_expiry,
+                    warranty_notes: res.warranty_notes,
+                    warranty_updated_by: res.warranty_updated_by,
+                    warranty_updated_at: res.warranty_updated_at,
+                    unit_checks: res.unit_checks,
+                  }
+                : prev
+            );
+            toast.success(
+              res.warranty_duration > 0
+                ? `Masa garansi diperbarui menjadi ${res.warranty_duration} Hari & tersinkronisasi!`
+                : "Masa garansi diubah menjadi Tanpa Garansi (0 Hari)!"
+            );
+            setEditWarrantyOpen(false);
+            await fetchData();
+          } catch (err: any) {
+            toast.error(err?.message || "Gagal memperbarui masa garansi");
+          } finally {
+            setSavingEditWarranty(false);
+          }
+        };
+
+        return (
+          <Dialog open={editWarrantyOpen} onOpenChange={setEditWarrantyOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-primary" />
+                  <span>Edit Masa Garansi (Khusus Owner)</span>
+                </DialogTitle>
+                <DialogDescription>
+                  Revisi, tambah, atau hapus masa garansi pada tiket servis yang sudah berstatus Close. Perubahan otomatis tersinkron ke nota &amp; halaman tracking pelanggan.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4 py-1 text-xs">
+                {/* Info Referensi Tiket */}
+                <div className="p-3 rounded-lg bg-muted/50 border space-y-1">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">No. Tiket:</span>
+                    <span className="font-mono font-bold text-foreground">#{order.ticket_number}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Pelanggan:</span>
+                    <span className="font-semibold text-foreground">{order.customer_name}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Unit Perangkat:</span>
+                    <span className="font-medium text-foreground">{unitLabel}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Tanggal Selesai (Close):</span>
+                    <span className="font-medium text-foreground">
+                      {closedAtDate.toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 pt-1 border-t border-border/60">
+                    <span className="text-muted-foreground">Garansi Saat Ini:</span>
+                    <span className="font-semibold text-foreground">
+                      {currentDays === 0
+                        ? "Tanpa Garansi (0 Hari)"
+                        : `${currentDays} Hari${
+                            currentExpiry
+                              ? ` (s/d ${new Date(currentExpiry).toLocaleDateString("id-ID", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                })})`
+                              : ""
+                          }`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Preset & Input Durasi Hari Baru */}
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold text-foreground">
+                    Input Masa Garansi Baru (Hari)
+                  </Label>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {[
+                      { label: "Tanpa Garansi", value: 0 },
+                      { label: "7 Hari", value: 7 },
+                      { label: "14 Hari", value: 14 },
+                      { label: "30 Hari", value: 30 },
+                      { label: "90 Hari", value: 90 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setEditWarrantyDays(opt.value);
+                          setEditWarrantyPreset(String(opt.value));
+                        }}
+                        className={`px-2 py-1.5 rounded-md text-[11px] font-medium border transition-all text-center ${
+                          editWarrantyDays === opt.value && editWarrantyPreset !== "kustom"
+                            ? "bg-primary text-primary-foreground font-bold border-primary shadow-sm"
+                            : "bg-muted/40 hover:bg-muted border-border text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setEditWarrantyPreset("kustom")}
+                      className={`px-2 py-1.5 rounded-md text-[11px] font-medium border transition-all text-center ${
+                        editWarrantyPreset === "kustom"
+                          ? "bg-primary text-primary-foreground font-bold border-primary shadow-sm"
+                          : "bg-muted/40 hover:bg-muted border-border text-foreground"
+                      }`}
+                    >
+                      Kustom
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Input
+                      type="number"
+                      min={0}
+                      value={editWarrantyDays}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                        setEditWarrantyDays(val);
+                        setEditWarrantyPreset([0, 7, 14, 30, 90].includes(val) ? String(val) : "kustom");
+                      }}
+                      className="h-9 w-32 text-xs font-bold"
+                    />
+                    <span className="text-xs text-muted-foreground font-medium">Hari Kalender (0 = Tanpa Garansi)</span>
+                  </div>
+                </div>
+
+                {/* Live Preview Tanggal Berakhir Baru */}
+                <div
+                  className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                    previewExpiryDate
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                      : "bg-muted/40 border-border text-muted-foreground"
+                  }`}
+                >
+                  <span className="font-medium">Preview Tanggal Berakhir Baru:</span>
+                  <span className="font-bold">
+                    {previewExpiryDate
+                      ? previewExpiryDate.toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                      : "Tanpa Garansi (0 Hari)"}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Catatan Ketentuan Garansi (Opsional)</Label>
+                  <Input
+                    value={editWarrantyNotes}
+                    onChange={(e) => setEditWarrantyNotes(e.target.value)}
+                    placeholder="Contoh: Garansi penggantian LCD (segel utuh)..."
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Alasan Revisi / Catatan Audit (Opsional)</Label>
+                  <Textarea
+                    value={editWarrantyReason}
+                    onChange={(e) => setEditWarrantyReason(e.target.value)}
+                    placeholder="Contoh: Perpanjangan garansi khusus pelanggan korporat / koreksi input awal..."
+                    className="min-h-[60px] text-xs"
+                  />
+                </div>
+              </div>
+
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditWarrantyOpen(false)}
+                  disabled={savingEditWarranty}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleSaveEditedWarranty}
+                  disabled={savingEditWarranty}
+                  className="gradient-primary gap-1.5"
+                >
+                  <CheckCircle className="h-4 w-4" />
+                  <span>{savingEditWarranty ? "Menyimpan..." : "Simpan Perubahan Garansi"}</span>
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
     </DashboardLayout>
   );
 }
