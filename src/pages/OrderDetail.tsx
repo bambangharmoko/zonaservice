@@ -1133,6 +1133,7 @@ export default function OrderDetailPage() {
   const isFinance = hasRole("finance");
   const isAdminOrOwner = hasRole("admin") || isOwner;
   const isFinanceOrOwner = isFinance || isOwner;
+  const isFinanceOrAdmin = isFinance || isAdminOrOwner;
   const canCancel = !NON_CANCELABLE.includes(order.status);
   // Teknisi hanya bisa cancel tiket miliknya sendiri selama belum Selesai/Siap diAmbil/Close; Owner bisa cancel tiket non-closed
   const canCancelOrder = isOwner
