@@ -54,7 +54,11 @@ export default function DashboardHome() {
   const fetchRunRef = useRef(0);
   const hasLoadedRef = useRef(false);
   const announcedApprovedIdsRef = useRef<Set<string>>(new Set());
-  const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
+  const isTechnician =
+    hasRole("technician") &&
+    !hasRole("admin") &&
+    !hasRole("owner") &&
+    !hasRole("finance");
 
   const fetchData = useCallback(async () => {
     if (!user) return;
@@ -184,6 +188,10 @@ export default function DashboardHome() {
   }, [isTechnician, approvedReadyOrders, navigate]);
 
   const saveDelayReason = async (orderId: string) => {
+    if (!isTechnician) {
+      toast.error("Akses Ditolak: Hanya role Teknisi yang dapat menyimpan alasan keterlambatan progres.");
+      return;
+    }
     const reason = delayReasons[orderId]?.trim();
     if (!reason) {
       toast.error("Alasan terlambat wajib diisi");

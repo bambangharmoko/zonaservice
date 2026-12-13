@@ -336,7 +336,18 @@ export default function OrderDetailPage() {
   const estimateCardRef = useRef<HTMLDivElement>(null);
   const [savingActionLoading, setSavingActionLoading] = useState(false);
 
+  const assertTechnicianProgressAccess = (): boolean => {
+    if (!canEditTechnicalProgress) {
+      toast.error(
+        "Akses Ditolak: Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
+      );
+      return false;
+    }
+    return true;
+  };
+
   const handleOpenAddPart = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     try {
       const prods = await financeService.getProducts();
       setAvailableProducts(prods);
@@ -349,6 +360,7 @@ export default function OrderDetailPage() {
   };
 
   const handleAddSparepart = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     if (!selectedProductId || !order) return;
     const prod = availableProducts.find((p) => p.id === selectedProductId);
     if (!prod) {
@@ -392,6 +404,7 @@ export default function OrderDetailPage() {
     sparepartId: string,
     nextStatus: "approved" | "cancelled"
   ) => {
+    if (!assertTechnicianProgressAccess()) return;
     if (!order) return;
     setTogglingPartId(sparepartId);
     try {
@@ -422,6 +435,7 @@ export default function OrderDetailPage() {
   };
 
   const handleRemoveSparepart = async (sparepartId: string) => {
+    if (!assertTechnicianProgressAccess()) return;
     if (!order) return;
     try {
       const updated = await financeService.removeSparepartFromTicket(order, sparepartId);
@@ -440,6 +454,7 @@ export default function OrderDetailPage() {
   };
 
   const handleSaveActionNote = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     if (!order) return;
     setSavingActionLoading(true);
     try {
@@ -1050,7 +1065,11 @@ export default function OrderDetailPage() {
     );
   }
 
-  const isTechnician = hasRole("technician") && !hasRole("admin") && !hasRole("owner");
+  const isTechnician =
+    hasRole("technician") &&
+    !hasRole("admin") &&
+    !hasRole("owner") &&
+    !hasRole("finance");
   const isMyTicket = isTechnician && order.assigned_technician === user?.id;
   const staleTechnicianStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
   const isOrderLate =
@@ -1111,16 +1130,21 @@ export default function OrderDetailPage() {
     Boolean(status && ["Siap diAmbil", "Siap Diambil", "siap_diambil"].includes(status));
 
   const isOwner = hasRole("owner");
+  const isFinance = hasRole("finance");
+  const isAdminOrOwner = hasRole("admin") || isOwner;
+  const isFinanceOrOwner = isFinance || isOwner;
   const canCancel = !NON_CANCELABLE.includes(order.status);
-  // Teknisi hanya bisa cancel tiket miliknya sendiri selama belum Selesai/Siap diAmbil/Close
+  // Teknisi hanya bisa cancel tiket miliknya sendiri selama belum Selesai/Siap diAmbil/Close; Owner bisa cancel tiket non-closed
   const canCancelOrder = isOwner
     ? !["Close", "Cancelled"].includes(order.status)
-    : isTechnician
-      ? isMyTicket && canCancel
-      : canCancel;
+    : isTechnician && isMyTicket && canCancel;
   const canEdit = !isTechnician && order.status !== "Close";
   const isLinkedCustomer = order?.unit_checks?._is_linked_customer === true;
-  const canUpdateStatus = !isTechnician || isMyTicket;
+  // STRICT RBAC: HANYA role Teknisi (yang memegang tiket) yang dapat memperbarui progres pengerjaan, status teknis, & catatan teknis
+  const canEditTechnicalProgress = isTechnician && isMyTicket;
+  // STRICT RBAC: Konversi ke Nota & Close tiket hanya boleh Finance & Owner (bukan Admin/Teknisi)
+  const canCloseTicket = isFinanceOrOwner;
+  const canUpdateStatus = canEditTechnicalProgress;
   // Teknisi hanya bisa update sampai "Siap diAmbil" (tidak bisa Close)
   const techMaxStatus = "Siap diAmbil";
   const isTechStatusBlocked = (targetStatus: string) =>
@@ -1128,9 +1152,6 @@ export default function OrderDetailPage() {
   const canManageInvoice = true;
   const canReactivate = isOwner && order.status === "Cancelled";
   const unitChecks = (order.unit_checks || {}) as Record<string, boolean>;
-
-  const isAdminOrOwner = hasRole("admin") || hasRole("owner");
-  const isFinanceOrAdmin = hasRole("finance") || isAdminOrOwner;
   const pendingQuotationLock = getTicketPendingQuotation(order, ticketQuotations);
   const approvedQuotationBadge = getTicketApprovedQuotation(order, ticketQuotations);
 
@@ -1200,6 +1221,7 @@ export default function OrderDetailPage() {
 
   const handleStartUnitRepair = async () => {
     if (!order || !user) return;
+    if (!assertTechnicianProgressAccess()) return;
     if (triggerQuotationLockIfNeeded()) return;
 
     setStartingRepair(true);
@@ -1265,6 +1287,10 @@ export default function OrderDetailPage() {
 
   const handleCompleteUnitRepair = async () => {
     if (!order || !user) return;
+    if (!assertTechnicianProgressAccess()) {
+      setCompleteRepairConfirmOpen(false);
+      return;
+    }
     if (triggerQuotationLockIfNeeded()) {
       setCompleteRepairConfirmOpen(false);
       return;
@@ -1368,6 +1394,17 @@ export default function OrderDetailPage() {
   const handleNextStatus = (targetStatus?: string) => {
     const ns = targetStatus || nextStatus;
     if (!ns) return;
+
+    if (ns === "Close") {
+      if (!canCloseTicket) {
+        toast.error(
+          "Akses Ditolak: Hanya role Finance atau Owner yang diizinkan menutup (Close) tiket servis."
+        );
+        return;
+      }
+    } else if (!assertTechnicianProgressAccess()) {
+      return;
+    }
 
     if (triggerQuotationLockIfNeeded()) return;
 
@@ -1604,6 +1641,12 @@ export default function OrderDetailPage() {
   };
 
   const handleDirectCloseNoWarranty = async () => {
+    if (!canCloseTicket) {
+      toast.error(
+        "Akses Ditolak: Hanya role Finance atau Owner yang diizinkan menutup (Close) tiket servis."
+      );
+      return;
+    }
     if (triggerQuotationLockIfNeeded()) return;
     const { error } = await supabase
       .from("service_orders")
@@ -1625,6 +1668,7 @@ export default function OrderDetailPage() {
 
   // All roles (except Owner) rollback: Siap diAmbil → Perbaikan (mandatory note)
   const rollbackSiapToPerbaikan = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     if (triggerQuotationLockIfNeeded()) return;
     if (!rollbackNote.trim()) {
       toast.error("Catatan alasan perbaikan ulang wajib diisi!");
@@ -1656,80 +1700,15 @@ export default function OrderDetailPage() {
   };
 
   const confirmOwnerRollback = async () => {
-    if (triggerQuotationLockIfNeeded()) return;
-    if (!ownerRollbackNote.trim()) {
-      toast.error("Catatan wajib diisi!");
-      return;
-    }
-    if (rollbackNeedsReassign && !reassignTechId) {
-      toast.error("Pilih teknisi untuk penugasan ulang!");
-      return;
-    }
-
-    if (ownerRollbackTarget === "Menunggu Persetujuan Pelanggan") {
-      if (!validateEstimateForApproval()) return;
-      try {
-        const syncedChecks = await financeService.saveTicketServiceAction(
-          order,
-          techActionNote,
-          techLaborCost,
-          isPureService
-        );
-        order.unit_checks = syncedChecks;
-      } catch (err: any) {
-        toast.error(err.message || "Gagal menyimpan estimasi jasa ke tiket");
-        return;
-      }
-    }
-
-    const targetIndex = activeStatusFlow.indexOf(ownerRollbackTarget);
-    const isForward = targetIndex > currentIndex;
-
-    const updateData: any = { status: ownerRollbackTarget as any };
-
-    // Only clear downstream data on backward transitions
-    if (!isForward) {
-      if (targetIndex < activeStatusFlow.indexOf("Selesai")) {
-        const existingChecks = { ...(order.unit_checks as Record<string, boolean> || {}) };
-        for (const k of Object.keys(existingChecks)) {
-          if (k.startsWith("qc_")) delete existingChecks[k];
-        }
-        updateData.unit_checks = existingChecks as any;
-      }
-      if (targetIndex < activeStatusFlow.indexOf("Siap diAmbil")) {
-        updateData.invoice_items = null;
-        updateData.final_cost = null;
-      }
-    }
-    if (rollbackNeedsReassign && reassignTechId) {
-      updateData.assigned_technician = reassignTechId;
-    }
-
-    const { error: ownerUpdateErr } = await supabase
-      .from("service_orders")
-      .update(updateData)
-      .eq("id", order.id);
-    if (ownerUpdateErr) {
-      handleSupabaseStatusError(ownerUpdateErr);
-      return;
-    }
-    await insertServiceUpdate({
-      order_id: order.id,
-      status: ownerRollbackTarget as any,
-      description: `[${isForward ? "OVERRIDE" : "ROLLBACK"} oleh Owner] ${isForward ? "Diubah" : "Dikembalikan"} dari ${order.status} ke ${ownerRollbackTarget}: ${ownerRollbackNote.trim()}${reassignTechId ? ` | Teknisi diubah` : ""}`,
-      updated_by: user!.id,
-    });
-
-    toast.success(`Status diubah ke ${ownerRollbackTarget}`);
+    toast.error(
+      "Akses Ditolak: Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
+    );
     setOwnerRollbackOpen(false);
-    setOwnerRollbackNote("");
-    setOwnerRollbackTarget("");
-    setOwnerSelectValue("");
-    setReassignTechId("");
-    fetchData();
+    return;
   };
 
   const confirmQcAndComplete = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     if (triggerQuotationLockIfNeeded()) return;
     if (!qcNote.trim()) {
       toast.error("Keterangan QC wajib diisi!");
@@ -1779,6 +1758,18 @@ export default function OrderDetailPage() {
   const isDiagnosaToKonfirmasi = order.status === "Diagnosa" && pendingStatus === "Menunggu Persetujuan Pelanggan";
 
   const confirmStatusUpdate = async () => {
+    if (pendingStatus === "Close") {
+      if (!canCloseTicket) {
+        toast.error(
+          "Akses Ditolak: Hanya role Finance atau Owner yang diizinkan menutup (Close) tiket servis."
+        );
+        setStatusDialogOpen(false);
+        return;
+      }
+    } else if (!assertTechnicianProgressAccess()) {
+      setStatusDialogOpen(false);
+      return;
+    }
     if (triggerQuotationLockIfNeeded()) return;
     if (order.status === "Diterima" && pendingStatus === "Diagnosa") {
       if (isAdminOrOwner) {
@@ -2053,6 +2044,12 @@ export default function OrderDetailPage() {
   // Close setelah Cancel: Owner menandai bahwa unit dari tiket yang dibatalkan
   // sudah diambil kembali oleh pelanggan → status Close (unit tidak ada lagi di toko)
   const handleCancelledToClose = async () => {
+    if (!canCloseTicket) {
+      toast.error(
+        "Akses Ditolak: Hanya role Finance atau Owner yang diizinkan menutup (Close) tiket servis."
+      );
+      return;
+    }
     if (triggerQuotationLockIfNeeded()) return;
     const { error: closeErr } = await supabase
       .from("service_orders")
@@ -2073,6 +2070,7 @@ export default function OrderDetailPage() {
   };
 
   const saveInvoice = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     if (triggerQuotationLockIfNeeded()) return;
     const validItems = invoiceItems
       .filter((i) => i.description.trim() && i.amount !== null && Number.isFinite(i.amount) && i.amount >= 0)
@@ -2199,6 +2197,10 @@ export default function OrderDetailPage() {
 
   const handleSelfAssign = async () => {
     if (!user || !order?.id) return;
+    if (!isTechnician) {
+      toast.error("Akses Ditolak: Hanya role Teknisi yang dapat mengambil pengerjaan tiket.");
+      return;
+    }
     setAssigningTech(true);
     try {
       const { error } = await supabase
@@ -2305,6 +2307,7 @@ export default function OrderDetailPage() {
   };
 
   const saveDelayReason = async () => {
+    if (!assertTechnicianProgressAccess()) return;
     const reason = delayReason.trim();
     if (!reason) {
       toast.error("Alasan terlambat wajib diisi");
@@ -3061,7 +3064,7 @@ export default function OrderDetailPage() {
                   : "Catat keterangan tindakan, estimasi biaya pengerjaan, dan sparepart terpakai (bila ada)."}
               </p>
             </div>
-            {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
+            {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" && (
               <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
                 <Button
                   size="sm"
@@ -3088,24 +3091,39 @@ export default function OrderDetailPage() {
             {ticketSpareparts.length === 0 ? (
               <div className="space-y-2.5">
                 <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
-                  Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat memilih barang dari stok (termasuk stok 0) atau menginput barang/jasa baru on-the-fly.
+                  {canEditTechnicalProgress ? (
+                    <>
+                      Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat memilih barang dari stok (termasuk stok 0) atau menginput barang/jasa baru on-the-fly.
+                    </>
+                  ) : (
+                    <span>Belum ada sparepart yang ditambahkan oleh teknisi.</span>
+                  )}
                 </div>
-                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
-                  <Checkbox
-                    checked={isPureService}
-                    disabled={!canUpdateStatus || order.status === "Close" || order.status === "Cancelled"}
-                    onCheckedChange={(v) => setIsPureService(Boolean(v))}
-                    className="mt-0.5"
-                  />
-                  <div className="text-xs space-y-0.5">
-                    <span className="font-semibold text-foreground block">
+                {canEditTechnicalProgress ? (
+                  <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
+                    <Checkbox
+                      checked={isPureService}
+                      disabled={order.status === "Close" || order.status === "Cancelled"}
+                      onCheckedChange={(v) => setIsPureService(Boolean(v))}
+                      className="mt-0.5"
+                    />
+                    <div className="text-xs space-y-0.5">
+                      <span className="font-semibold text-foreground block">
+                        Jasa Murni (Tanpa Sparepart)
+                      </span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Konfirmasi bahwa perbaikan hanya berupa jasa teknis (contoh: jumper mainboard, reball, cleaning, flashing) tanpa komponen tambahan.
+                      </span>
+                    </div>
+                  </label>
+                ) : isPureService ? (
+                  <div className="p-2.5 rounded-lg border border-border/80 bg-muted/30 text-xs flex items-center gap-2">
+                    <Badge variant="outline" className="text-[10px] border-indigo-400/40 text-indigo-500">
                       Jasa Murni (Tanpa Sparepart)
-                    </span>
-                    <span className="text-[11px] text-muted-foreground block">
-                      Konfirmasi bahwa perbaikan hanya berupa jasa teknis (contoh: jumper mainboard, reball, cleaning, flashing) tanpa komponen tambahan.
-                    </span>
+                    </Badge>
+                    <span className="text-muted-foreground">Perbaikan berupa jasa teknis tanpa penggantian sparepart.</span>
                   </div>
-                </label>
+                ) : null}
               </div>
             ) : (
               <div className="space-y-2">
@@ -3126,7 +3144,7 @@ export default function OrderDetailPage() {
                   {ticketSpareparts.map((p) => {
                     const isCancelled = p.status === "cancelled";
                     const canPartialCancel =
-                      canUpdateStatus &&
+                      canEditTechnicalProgress &&
                       (order.status === "Diagnosa" ||
                         order.status === "Menunggu Persetujuan Pelanggan");
                     return (
@@ -3211,7 +3229,7 @@ export default function OrderDetailPage() {
                                 )}
                               </Button>
                             )}
-                            {canUpdateStatus && order.status !== "Close" && order.status !== "Cancelled" && (
+                            {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -3247,56 +3265,54 @@ export default function OrderDetailPage() {
             )}
 
             {/* Tindakan Perbaikan & Estimasi Biaya */}
-            <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2.5">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">
-                  Keterangan Tindakan Perbaikan <span className="text-destructive">*</span>
-                </Label>
-                <Textarea
-                  placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau penggantian SSD & install ulang"
-                  value={techActionNote}
-                  onChange={(e) => setTechActionNote(e.target.value)}
-                  disabled={!canUpdateStatus || order.status === "Close"}
-                  className={`text-xs min-h-[50px] ${
-                    estimateHighlight && !techActionNote.trim()
-                      ? "border-destructive ring-1 ring-destructive"
-                      : ""
-                  }`}
-                />
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+            {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" ? (
+              <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2.5">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Label className="text-xs font-semibold whitespace-nowrap">
-                      Estimasi Total Biaya (Rp){" "}
-                      <span className="text-destructive">*</span>
-                    </Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={techLaborCost || ""}
-                      onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
-                      disabled={!canUpdateStatus || order.status === "Close"}
-                      placeholder="Wajib > 0 sebelum persetujuan"
-                      className={`h-8 text-xs w-44 font-bold ${
-                        estimateHighlight && Number(techLaborCost) <= 0
-                          ? "border-destructive ring-1 ring-destructive"
-                          : ""
-                      }`}
-                    />
-                    {techLaborCost > 0 && (
-                      <span className="text-xs text-muted-foreground font-mono">
-                        = Rp {techLaborCost.toLocaleString("id-ID")}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Keterangan tindakan &amp; estimasi biaya (&gt; Rp 0) wajib diisi sebelum status <strong>Menunggu Persetujuan Pelanggan</strong>.
-                  </p>
+                  <Label className="text-xs font-semibold">
+                    Keterangan Tindakan Perbaikan <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau penggantian SSD & install ulang"
+                    value={techActionNote}
+                    onChange={(e) => setTechActionNote(e.target.value)}
+                    className={`text-xs min-h-[50px] ${
+                      estimateHighlight && !techActionNote.trim()
+                        ? "border-destructive ring-1 ring-destructive"
+                        : ""
+                    }`}
+                  />
                 </div>
 
-                {canUpdateStatus && order.status !== "Close" && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Label className="text-xs font-semibold whitespace-nowrap">
+                        Estimasi Total Biaya (Rp){" "}
+                        <span className="text-destructive">*</span>
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={techLaborCost || ""}
+                        onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
+                        placeholder="Wajib > 0 sebelum persetujuan"
+                        className={`h-8 text-xs w-44 font-bold ${
+                          estimateHighlight && Number(techLaborCost) <= 0
+                            ? "border-destructive ring-1 ring-destructive"
+                            : ""
+                        }`}
+                      />
+                      {techLaborCost > 0 && (
+                        <span className="text-xs text-muted-foreground font-mono">
+                          = Rp {techLaborCost.toLocaleString("id-ID")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Keterangan tindakan &amp; estimasi biaya (&gt; Rp 0) wajib diisi sebelum status <strong>Menunggu Persetujuan Pelanggan</strong>.
+                    </p>
+                  </div>
+
                   <Button
                     size="sm"
                     onClick={handleSaveActionNote}
@@ -3306,9 +3322,31 @@ export default function OrderDetailPage() {
                     <CheckCircle className="h-3.5 w-3.5" />
                     <span>{savingActionLoading ? "Menyimpan..." : "Simpan Tindakan & Estimasi"}</span>
                   </Button>
-                )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-3.5 rounded-lg bg-muted/30 border space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-foreground">
+                    Catatan Teknis &amp; Estimasi Biaya Jasa (View-Only)
+                  </span>
+                  {!isTechnician && (
+                    <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                      Khusus Role Teknisi
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-muted-foreground whitespace-pre-wrap">
+                  {techActionNote.trim() || "Belum ada catatan tindakan teknis dari teknisi."}
+                </p>
+                <div className="pt-1 border-t border-border/60 flex items-center justify-between">
+                  <span className="text-muted-foreground">Biaya Jasa / Estimasi Kerja:</span>
+                  <span className="font-bold font-mono text-foreground">
+                    Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -3591,8 +3629,92 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
-        {/* Status Actions */}
-        {order.status !== "Close" && order.status !== "Cancelled" && canUpdateStatus && (
+        {/* Administrative & Finance Actions (Permitted for Non-Technicians on Menunggu Persetujuan Pelanggan) */}
+        {order.status === "Menunggu Persetujuan Pelanggan" && (isAdminOrOwner || isFinance) && (
+          <Card className="print:hidden border-emerald-500/30">
+            <CardContent className="p-4 flex flex-wrap gap-2">
+              <Button
+                onClick={handleSendCustomerApprovalWA}
+                disabled={shouldLockStatusForDelayReason}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                title="Kirim tautan persetujuan resmi berisi token verifikasi unik via WhatsApp"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Kirim Konfirmasi WA</span>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const latestQuote = (order.unit_checks as any)?._latest_quotation;
+                  if (latestQuote?.id || latestQuote?.quotation_number) {
+                    navigate(
+                      `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
+                        latestQuote.id || latestQuote.quotation_number
+                      )}`
+                    );
+                  } else {
+                    navigate(`/dashboard/finance/pos?tab=quotation&ticketId=${order.id}`);
+                  }
+                }}
+                className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+              >
+                <FileText className="h-4 w-4" />
+                {(order.unit_checks as any)?._latest_quotation ? "Kelola Penawaran A4" : "Buat Penawaran Resmi (A4)"}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Non-Technician View-Only Progress Card + Finance/Owner Close/Billing on Siap diAmbil */}
+        {!isTechnician && order.status !== "Close" && order.status !== "Cancelled" && (
+          <Card className="print:hidden border-border/80 bg-muted/20">
+            <CardContent className="p-4 flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-muted-foreground">Status Pengerjaan Saat Ini:</span>
+                  <StatusBadge status={order.status} />
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  Teknisi: <strong className="text-foreground">{assigneeName}</strong>
+                </span>
+              </div>
+
+              <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>
+                  Mode View-Only — Pembaruan progres dan status pengerjaan unit hanya dapat dilakukan oleh role <strong>Teknisi</strong>.
+                </span>
+              </div>
+
+              {isReadyForPickupStatus(order.status) && canCloseTicket && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => navigate(`/dashboard/finance/pos?ticketId=${order.id}`)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                  >
+                    <FileText className="h-4 w-4" />
+                    <span>Konversi ke Struk / Invoice</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleNextStatus("Close")}
+                    className="gap-1.5"
+                  >
+                    <CheckCircle className="h-4 w-4" />
+                    <span>Tutup Tiket (Close)</span>
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Technician Exclusive Status Actions */}
+        {order.status !== "Close" && order.status !== "Cancelled" && canEditTechnicalProgress && (
           <Card
             ref={statusActionsRef}
             className={`print:hidden transition-all ${
@@ -3602,51 +3724,6 @@ export default function OrderDetailPage() {
             }`}
           >
             <CardContent className="p-4 flex flex-wrap gap-2">
-              {/* Confirmation button for Admin/Owner on Menunggu Konfirmasi */}
-              {order.status === "Menunggu Persetujuan Pelanggan" && isAdminOrOwner && (
-                <Button
-                  onClick={openConfirmationModal}
-                  disabled={shouldLockStatusForDelayReason}
-                  className="bg-success text-success-foreground hover:bg-success/90"
-                >
-                  <CheckCircle className="h-4 w-4 mr-1" /> Konfirmasi & Kirim ke Pelanggan
-                </Button>
-              )}
-              {/* Quick Kirim Konfirmasi WA with Unique Verification Token for Admin / Finance / Owner */}
-              {order.status === "Menunggu Persetujuan Pelanggan" &&
-                (isAdminOrOwner || hasRole("finance")) && (
-                <Button
-                  onClick={handleSendCustomerApprovalWA}
-                  disabled={shouldLockStatusForDelayReason}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                  title="Kirim tautan persetujuan resmi berisi token verifikasi unik via WhatsApp"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>Kirim Konfirmasi WA</span>
-                </Button>
-              )}
-              {/* Button Penawaran Resmi untuk Finance / Admin / Owner */}
-              {order.status === "Menunggu Persetujuan Pelanggan" && (isAdminOrOwner || hasRole("finance")) && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const latestQuote = (order.unit_checks as any)?._latest_quotation;
-                    if (latestQuote?.id || latestQuote?.quotation_number) {
-                      navigate(
-                        `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
-                          latestQuote.id || latestQuote.quotation_number
-                        )}`
-                      );
-                    } else {
-                      navigate(`/dashboard/finance/pos?tab=quotation&ticketId=${order.id}`);
-                    }
-                  }}
-                  className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
-                >
-                  <FileText className="h-4 w-4" />
-                  {(order.unit_checks as any)?._latest_quotation ? "Kelola Penawaran A4" : "Buat Penawaran Resmi (A4)"}
-                </Button>
-              )}
               {order.status === "Disetujui Pelanggan" ? (
                 <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <Badge className="w-fit bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
@@ -3684,7 +3761,7 @@ export default function OrderDetailPage() {
                     </span>
                   </Button>
                 </div>
-              ) : isReadyForPickupStatus(order.status) && isTechnician ? (
+              ) : isReadyForPickupStatus(order.status) ? (
                 <div className="w-full flex items-center">
                   <Badge className="w-fit bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
                     <span>📦 Menunggu Pengambilan & Penyelesaian Nota oleh Finance/Admin</span>
@@ -3696,7 +3773,6 @@ export default function OrderDetailPage() {
                   {nextStatusOptions
                     .filter((ns) => !isTechStatusBlocked(ns))
                     .map((ns) => {
-                      // Buat label yang lebih deskriptif untuk pilihan percabangan
                       let label = `→ ${ns}`;
                       if (order.status === "Diagnosa") {
                         if (ns === "Menunggu Persetujuan Pelanggan") label = "→ Menunggu Persetujuan Pelanggan";
@@ -3717,9 +3793,8 @@ export default function OrderDetailPage() {
                         </Button>
                       );
                     })}
-                  {/* Technician / Admin sequential status dropdown (hidden on Disetujui Pelanggan & Sedang Dikerjakan/Perbaikan) */}
-                  {!isOwner &&
-                    !isInRepairStatus(order.status) &&
+                  {/* Technician sequential status dropdown (hidden on Disetujui Pelanggan & Sedang Dikerjakan/Perbaikan) */}
+                  {!isInRepairStatus(order.status) &&
                     ["Menunggu Persetujuan Pelanggan", "Menunggu Sparepart"].includes(order.status) && (
                     <div className="w-full sm:w-64">
                       <Select
@@ -3780,96 +3855,13 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
-
-        {/* Rollback: Admin can rollback Siap diAmbil → Perbaikan (read-only for Technician, hidden for Owner) */}
-        {isReadyForPickupStatus(order.status) && canUpdateStatus && !isOwner && !isTechnician && (
-          <Card className="border-warning/30 print:hidden">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground mb-2">
-                Kembalikan ke Perbaikan jika pelanggan menemukan masalah saat pengecekan unit.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setRollbackNote("");
-                  setRollbackToPerbaikanOpen(true);
-                }}
-              >
-                ↩ Rollback ke Perbaikan
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Owner: Dynamic Status Change Selector (Diagnosa through Close) */}
-        {isOwner && !["Cancelled", "Diterima"].includes(order.status) && (
+        {/* Owner/Finance: Reactivate/Close Cancelled ticket */}
+        {order.status === "Cancelled" && (isOwner || canCloseTicket) && (
           <Card className="border-primary/30 print:hidden">
             <CardContent className="p-4 space-y-3">
               <p className="text-xs text-muted-foreground">
-                <Users className="h-3 w-3 inline mr-1" />
-                Sebagai Owner, Anda dapat mengubah status tiket ke tahap manapun secara dinamis.
-              </p>
-              <Select
-                value={ownerSelectValue}
-                onValueChange={(target) => {
-                  setOwnerSelectValue(target);
-                  if (triggerQuotationLockIfNeeded()) return;
-                  if (target === "Menunggu Persetujuan Pelanggan") {
-                    if (!validateEstimateForApproval()) {
-                      setOwnerSelectValue("");
-                      return;
-                    }
-                  }
-                  setOwnerRollbackTarget(target);
-                  setOwnerRollbackNote("");
-                  setReassignTechId(order.assigned_technician || "");
-                  setOwnerRollbackOpen(true);
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Pilih status tujuan..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {activeStatusFlow.filter((s) => s !== "Diterima" && s !== order.status && s !== "Cancelled").map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {activeStatusFlow.indexOf(s) < currentIndex ? "↩ " : "→ "}
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Owner: Cancel from Selesai/Siap diAmbil */}
-        {canCancelOrder && ["Selesai", "Siap diAmbil"].includes(order.status) && isOwner && (
-          <Card className="border-destructive/30 print:hidden">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground mb-2">
-                Sebagai Owner, Anda dapat membatalkan tiket meskipun sudah selesai.
-              </p>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => {
-                  if (triggerQuotationLockIfNeeded()) return;
-                  setCancelDialogOpen(true);
-                }}
-              >
-                Cancel Tiket (Owner Override)
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Owner/Admin: Reactivate/Close Cancelled ticket */}
-        {order.status === "Cancelled" && isAdminOrOwner && (
-          <Card className="border-primary/30 print:hidden">
-            <CardContent className="p-4 space-y-3">
-              <p className="text-xs text-muted-foreground">
-                Tiket ini telah dibatalkan. Sebagai {isOwner ? "Owner" : "Admin"}, Anda dapat {isOwner ? "mengaktifkannya kembali, atau " : ""}menandai unit sebagai sudah diambil oleh pelanggan (Close).
+                Tiket ini telah dibatalkan. {isOwner ? "Sebagai Owner, Anda dapat mengaktifkannya kembali, atau " : ""}
+                {canCloseTicket ? "menandai unit sebagai sudah diambil oleh pelanggan (Close)." : ""}
               </p>
               <div className="flex flex-wrap gap-2">
                 {canReactivate && (
@@ -3877,14 +3869,15 @@ export default function OrderDetailPage() {
                     🔄 Reaktivasi Tiket
                   </Button>
                 )}
-                {/* Close setelah Cancel: unit sudah tidak ada di toko (sudah diambil pelanggan) */}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleCancelledToClose}
-                >
-                  ✅ Unit Sudah Diambil (Close)
-                </Button>
+                {canCloseTicket && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCancelledToClose}
+                  >
+                    ✅ Unit Sudah Diambil (Close)
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>

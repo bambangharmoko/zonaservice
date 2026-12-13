@@ -363,6 +363,10 @@ export default function OrdersPage() {
   };
 
   const claimTickets = async () => {
+    if (!isTechnician) {
+      toast.error("Akses Ditolak: Hanya role Teknisi yang dapat mengambil pengerjaan tiket.");
+      return;
+    }
     if (!user || selectedIds.size === 0) return;
     const ids = Array.from(selectedIds);
     const selectedOrders = orders.filter((order) => selectedIds.has(order.id));

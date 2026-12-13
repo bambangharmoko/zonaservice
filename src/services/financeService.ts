@@ -1,6 +1,36 @@
 import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
 
+async function assertCurrentUserIsTechnician(): Promise<void> {
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData?.user?.id;
+  if (!uid) {
+    throw new Error(
+      "Akses Ditolak: Sesi tidak valid. Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
+    );
+  }
+  const { data: roleRows, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", uid);
+  if (error) {
+    throw new Error(
+      "Akses Ditolak: Gagal memverifikasi role akun Anda."
+    );
+  }
+  const userRoles = (roleRows || []).map((r: any) => String(r.role || "").toLowerCase());
+  const isStrictTech =
+    userRoles.includes("technician") &&
+    !userRoles.includes("admin") &&
+    !userRoles.includes("owner") &&
+    !userRoles.includes("finance");
+  if (!isStrictTech) {
+    throw new Error(
+      "Akses Ditolak: Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
+    );
+  }
+}
+
 export const STANDARD_INVENTORY_CATEGORIES = [
   "Sparepart",
   "Jasa",
@@ -2365,6 +2395,7 @@ export const financeService = {
     quantity: number,
     userId?: string
   ): Promise<TicketSparepart[]> {
+    await assertCurrentUserIsTechnician();
     if (quantity <= 0) throw new Error("Jumlah kuantitas harus minimal 1");
 
     const isServiceItem = Boolean(product.is_service || product.category === "Jasa");
@@ -2431,6 +2462,7 @@ export const financeService = {
     order: { id: string; ticket_number: string; unit_checks?: any },
     sparepartId: string
   ): Promise<TicketSparepart[]> {
+    await assertCurrentUserIsTechnician();
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
     const partToRemove = currentParts.find((p) => p.id === sparepartId);
@@ -2483,8 +2515,12 @@ export const financeService = {
   async toggleTicketSparepartStatus(
     order: { id: string; ticket_number: string; unit_checks?: any },
     sparepartId: string,
-    nextStatus: "approved" | "cancelled"
+    nextStatus: "approved" | "cancelled",
+    options?: { fromFinanceQuotation?: boolean }
   ): Promise<{ updatedParts: TicketSparepart[]; estimatedCost: number }> {
+    if (!options?.fromFinanceQuotation) {
+      await assertCurrentUserIsTechnician();
+    }
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
     const target = currentParts.find((p) => p.id === sparepartId);
@@ -2596,6 +2632,7 @@ export const financeService = {
     laborCost: number,
     isPureService?: boolean
   ): Promise<Record<string, any>> {
+    await assertCurrentUserIsTechnician();
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const updatedChecks = {
       ...currentChecks,
@@ -4288,7 +4325,9 @@ export const financeService = {
           );
 
           if (matchingPart) {
-            await this.toggleTicketSparepartStatus(ticketData as any, matchingPart.id, nextStatus);
+            await this.toggleTicketSparepartStatus(ticketData as any, matchingPart.id, nextStatus, {
+              fromFinanceQuotation: true,
+            });
           }
 
           const refreshedTicket = await supabase
