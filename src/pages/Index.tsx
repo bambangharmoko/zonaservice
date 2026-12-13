@@ -78,7 +78,7 @@ const itemVariants: Variants = {
 };
 
 const openBot = (prompt: string) =>
-  window.dispatchEvent(new CustomEvent("open-superbot-chat", { detail: { prompt } }));
+  window.dispatchEvent(new CustomEvent("open-zona-service-ai-chat", { detail: { prompt } }));
 
 export default function IndexPage() {
   const [searchInput, setSearchInput] = useState("");

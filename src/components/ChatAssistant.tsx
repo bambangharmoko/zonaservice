@@ -28,10 +28,13 @@ interface ChatMessage {
   timestamp: string;
 }
 
+const CHAT_STORAGE_KEY = "zona_service_ai_chat_history";
+const LEGACY_CHAT_STORAGE_KEY = "superbot_chat_history";
+
 const INITIAL_GREETING: ChatMessage = {
   id: "welcome-msg",
   sender: "bot",
-  text: `Halo! 👋 Selamat datang di **Zona Service Balikpapan**. Saya **Zona Service AI**, asisten virtual Anda.\n\nSaya bisa membantu Anda:\n- 🔍 **Cek Status Servis Real-time** (sebutkan nomor tiket Anda, contoh: *F26001*, atau nomor HP terdaftar)\n- ⏳ **Cek Sisa Masa Garansi Servis Toko** (sesuai catatan garansi pada nota transaksi)\n- 💻 **Konsultasi Servis & Troubleshooting** Laptop & PC Desktop\n- 🛠️ **Info Layanan Perbaikan Hardware, Software, & Upgrade Komponen**\n- ⏱️ **Jam Operasional, Lokasi, & Estimasi Biaya Servis**\n\nAda yang bisa saya bantu hari ini?`,
+  text: `Halo! Saya **Zona Service AI**, asisten virtual resmi dari **Zona Service Balikpapan**. Ada keluhan pada laptop atau PC desktop Anda yang bisa saya bantu cek?`,
   timestamp: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
 };
 
@@ -51,10 +54,19 @@ export function ChatAssistant() {
   const [inputMessage, setInputMessage] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
-      const saved = sessionStorage.getItem("superbot_chat_history");
+      sessionStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
+      const saved = sessionStorage.getItem(CHAT_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const hasLegacyBrand =
+          Array.isArray(parsed) &&
+          parsed.some((m: any) =>
+            /super\s*komputer|sumtra|superbot|authorized\s+service|garansi\s+resmi\s+asus|0811[\-\s]?540/i.test(
+              String(m?.text || "")
+            )
+          );
+        if (Array.isArray(parsed) && parsed.length > 0 && !hasLegacyBrand) return parsed;
+        if (hasLegacyBrand) sessionStorage.removeItem(CHAT_STORAGE_KEY);
       }
     } catch {
       // ignore
@@ -69,7 +81,7 @@ export function ChatAssistant() {
   // Save history to sessionStorage
   useEffect(() => {
     try {
-      sessionStorage.setItem("superbot_chat_history", JSON.stringify(messages));
+      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages));
     } catch {
       // ignore
     }
@@ -89,8 +101,8 @@ export function ChatAssistant() {
         handleSendMessage(e.detail.prompt);
       }
     };
-    window.addEventListener("open-superbot-chat", handleOpenChat);
-    return () => window.removeEventListener("open-superbot-chat", handleOpenChat);
+    window.addEventListener("open-zona-service-ai-chat", handleOpenChat);
+    return () => window.removeEventListener("open-zona-service-ai-chat", handleOpenChat);
   }, []);
 
   useEffect(() => {
@@ -112,7 +124,8 @@ export function ChatAssistant() {
 
   const handleResetChat = () => {
     try {
-      sessionStorage.removeItem("superbot_chat_history");
+      sessionStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
+      sessionStorage.removeItem(CHAT_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -142,8 +155,8 @@ export function ChatAssistant() {
     setLoading(true);
 
     try {
-      // Format history into Gemini format
-      const geminiMessages = newMessages.map((m) => ({
+      // Format conversation history payload
+      const formattedMessages = newMessages.map((m) => ({
         role: m.sender === "user" ? "user" : "model",
         parts: [{ text: m.text }],
       }));
@@ -165,7 +178,7 @@ export function ChatAssistant() {
             "Authorization": `Bearer ${anonKey}`,
           },
           body: JSON.stringify({
-            messages: geminiMessages,
+            messages: formattedMessages,
             client_time_iso: new Date().toISOString(),
           }),
           signal: controller.signal,

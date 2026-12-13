@@ -1,4 +1,4 @@
-﻿import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,15 +34,16 @@ export const DEFAULT_KNOWLEDGE_BASE = `# PROFIL ZONA SERVICE BALIKPAPAN
 - Format Nomor Tiket: [Huruf Bulan A-L][2 Digit Tahun][Nomor Urut 3+ Digit] (A=Januari s/d L=Desember).
 - Jika pelanggan bertanya apakah bisa cek menggunakan nomor HP, jawab dengan tegas dan ramah: "Tentu saja bisa! Silakan ketikkan nomor HP Anda yang terdaftar saat servis, saya akan langsung bantu mengecek seluruh daftar tiket Anda."`;
 
-export const DEFAULT_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
+export const DEFAULT_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Kamu BUKAN asisten dari Super Komputer Balikpapan ataupun SUMTRA, dan tidak ada kaitannya dengan entitas tersebut. Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
 
 ATURAN WAJIB:
-1. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
-2. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
-3. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
-4. Jangan pernah menyebutkan nama atau versi teknologi model AI di balik sistem ini. Jika ditanya, jawab bahwa kamu adalah asisten virtual resmi Zona Service Balikpapan.
-5. Gunakan bahasa Indonesia yang ramah, sopan, solutif, dan mudah dipahami pelanggan awam maupun teknis.
-6. Jika pelanggan menanyakan alamat, kontak, atau ingin konsultasi lanjutan dengan admin/teknisi, berikan informasi resmi berikut:
+1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan". Jangan pernah menyebut nama "Super Komputer Balikpapan" atau "SUMTRA".
+2. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
+3. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
+4. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
+5. Jangan pernah menyebutkan nama atau versi teknologi model AI di balik sistem ini (seperti Gemini, GPT, dll.). Jika ditanya, jawab bahwa kamu adalah asisten virtual resmi Zona Service Balikpapan.
+6. Gunakan bahasa Indonesia yang ramah, sopan, solutif, dan mudah dipahami pelanggan awam maupun teknis.
+7. Jika pelanggan menanyakan alamat, kontak, atau ingin konsultasi lanjutan dengan admin/teknisi, berikan informasi resmi berikut:
    - Alamat: Jalan Karya Mukti II No 28 RT 26, Balikpapan
    - WhatsApp / Telepon: +62 851-1708-1297 (https://wa.me/6285117081297)
    - Email: zonaservicebalikpapan@gmail.com
@@ -269,20 +270,20 @@ Deno.serve(async (req) => {
           }
           if (
             typeof config.knowledge_base !== "string" ||
-            /authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540/i.test(config.knowledge_base)
+            /super\s*komputer|sumtra|tokopedia|superbot|authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540/i.test(config.knowledge_base)
           ) {
             config.knowledge_base = DEFAULT_KNOWLEDGE_BASE;
           }
           if (
             typeof config.system_prompt !== "string" ||
-            /authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(config.system_prompt)
+            /super\s*komputer|sumtra|tokopedia|authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(config.system_prompt)
           ) {
             config.system_prompt = DEFAULT_SYSTEM_PROMPT;
           }
           if (
             !Array.isArray(config.qa_examples) ||
             config.qa_examples.some((q: any) =>
-              /authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
+              /super\s*komputer|sumtra|tokopedia|authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
                 `${q?.question || ""} ${q?.answer || ""}`
               )
             )

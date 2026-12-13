@@ -637,7 +637,7 @@ export default function AiTraining() {
 
       const botReply = {
         role: "bot" as const,
-        text: data?.reply || "SuperBot tidak menghasilkan respon.",
+        text: data?.reply || "Zona Service AI tidak menghasilkan respon.",
         time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
       };
       setTestMessages((prev) => [...prev, botReply]);
@@ -683,7 +683,7 @@ export default function AiTraining() {
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground">
-              Latih otak AI SuperBot dengan katalog ready stock sparepart, knowledge base toko, aturan klarifikasi, dan SOP tanpa perlu coding.
+              Latih otak Zona Service AI dengan katalog ready stock sparepart, knowledge base toko, aturan klarifikasi, dan SOP tanpa perlu coding.
             </p>
           </div>
 
@@ -1288,7 +1288,7 @@ export default function AiTraining() {
                       <Bot className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-sm">SuperBot Sandbox Simulator</h3>
+                      <h3 className="font-bold text-sm">Zona Service AI Sandbox Simulator</h3>
                       <p className="text-[10px] text-muted-foreground">Menguji data pelatihan & aturan klarifikasi stok secara langsung</p>
                     </div>
                   </div>
@@ -1338,7 +1338,7 @@ export default function AiTraining() {
                   {testingAi && (
                     <div className="flex items-center gap-2 text-muted-foreground text-xs p-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-                      <span>SuperBot sedang merespon simulasi...</span>
+                      <span>Zona Service AI sedang merespon simulasi...</span>
                     </div>
                   )}
                 </div>
@@ -1562,7 +1562,7 @@ export default function AiTraining() {
                 <strong className="text-foreground font-semibold">
                   "{deleteStockTarget?.name}"
                 </strong>{" "}
-                dari katalog ready stock? AI SuperBot tidak akan lagi merekomendasikan stok barang ini di toko.
+                dari katalog ready stock? Zona Service AI tidak akan lagi merekomendasikan stok barang ini di toko.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter className="gap-2 sm:gap-0 mt-2">

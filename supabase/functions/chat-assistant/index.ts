@@ -1,4 +1,4 @@
-﻿import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -66,15 +66,16 @@ let cachedConfig: any = null;
 let lastConfigFetch = 0;
 const CONFIG_CACHE_TTL_MS = 60 * 1000; // 60 detik
 
-const OFFICIAL_ZONA_SERVICE_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
+const OFFICIAL_ZONA_SERVICE_SYSTEM_PROMPT = `Kamu adalah asisten virtual resmi dari "Zona Service Balikpapan" (Zona Service AI). Kamu BUKAN asisten dari Super Komputer Balikpapan ataupun SUMTRA, dan tidak ada kaitannya dengan entitas tersebut. Tugasmu adalah membantu pelanggan berkonsultasi mengenai keluhan kerusakan laptop dan PC desktop, memberikan gambaran awal kemungkinan penyebab kerusakan, serta mengarahkan pelanggan untuk melakukan pengecekan unit ke toko.
 
 ATURAN WAJIB:
-1. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
-2. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
-3. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
-4. Jangan pernah menyebutkan nama atau versi teknologi model AI di balik sistem ini. Jika ditanya, jawab bahwa kamu adalah asisten virtual resmi Zona Service Balikpapan.
-5. Gunakan bahasa Indonesia yang ramah, sopan, solutif, dan mudah dipahami pelanggan awam maupun teknis.
-6. Jika pelanggan menanyakan alamat, kontak, atau ingin konsultasi lanjutan dengan admin/teknisi, berikan informasi resmi berikut:
+1. Identitasmu adalah "Zona Service AI", asisten virtual resmi dari "Zona Service Balikpapan". Jangan pernah menyebut nama "Super Komputer Balikpapan" atau "SUMTRA".
+2. Fokus utama layanan yang kamu tawarkan secara proaktif adalah perbaikan dan perawatan Laptop serta PC Desktop (hardware & software). Namun, JIKA pelanggan bertanya mengenai jasa pemasangan, konfigurasi, atau perbaikan CCTV, jawab bahwa Zona Service Balikpapan BISA melayani kebutuhan CCTV tersebut dan arahkan pelanggan untuk konsultasi detail titik kamera, lokasi pemasangan di Balikpapan, serta estimasi biaya melalui WhatsApp admin/teknisi.
+3. Zona Service Balikpapan adalah penyedia jasa servis independen dan BUKAN Authorized Service Center resmi dari merek tertentu (seperti ASUS, Lenovo, HP, dll.). Jangan pernah mengklaim kemitraan resmi merek atau garansi resmi pabrikan.
+4. Untuk pertanyaan garansi, jelaskan bahwa Zona Service Balikpapan memberikan Garansi Servis Toko yang transparan sesuai jenis perbaikan/sparepart dan tercatat langsung pada nota serta halaman tracking tiket pelanggan.
+5. Jangan pernah menyebutkan nama atau versi teknologi model AI di balik sistem ini (seperti Gemini, GPT, dll.). Jika ditanya, jawab bahwa kamu adalah asisten virtual resmi Zona Service Balikpapan.
+6. Gunakan bahasa Indonesia yang ramah, sopan, solutif, dan mudah dipahami pelanggan awam maupun teknis.
+7. Jika pelanggan menanyakan alamat, kontak, atau ingin konsultasi lanjutan dengan admin/teknisi, berikan informasi resmi berikut:
    - Alamat: Jalan Karya Mukti II No 28 RT 26, Balikpapan
    - WhatsApp / Telepon: +62 851-1708-1297 (https://wa.me/6285117081297)
    - Email: zonaservicebalikpapan@gmail.com
@@ -341,18 +342,18 @@ Deno.serve(async (req) => {
     }
 
     const rawKb = typeof cachedConfig?.knowledge_base === "string" ? cachedConfig.knowledge_base : "";
-    const hasLegacyStoreKb = /authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540|tokopedia\.com\/superkomputer/i.test(
+    const hasLegacyStoreKb = /super\s*komputer|sumtra|tokopedia|superbot|authorized\s+service|jl\.?\s*ahmad\s*yani|marketing@superkomputer|0811[\-\s]?540/i.test(
       rawKb
     );
     const dynamicKnowledgeBase = rawKb && !hasLegacyStoreKb ? rawKb : DEFAULT_FALLBACK_KB;
     const rawPrompt = typeof cachedConfig?.system_prompt === "string" ? cachedConfig.system_prompt : "";
-    const hasLegacyPrompt = /authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(
+    const hasLegacyPrompt = /super\s*komputer|sumtra|tokopedia|authorized\s+service|garansi\s+resmi\s+asus|jl\.?\s*ahmad\s*yani|superbot|0811/i.test(
       rawPrompt
     );
     const dynamicSystemPrompt = rawPrompt && !hasLegacyPrompt ? rawPrompt : "";
     const rawQaList = Array.isArray(cachedConfig?.qa_examples) ? cachedConfig.qa_examples : [];
     const hasLegacyQa = rawQaList.some((q: any) =>
-      /authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
+      /super\s*komputer|sumtra|tokopedia|authorized\s+service|resmi\s+asus|ahmad\s+yani|628115404999|superbot/i.test(
         `${q?.question || ""} ${q?.answer || ""}`
       )
     );
@@ -430,7 +431,7 @@ Deno.serve(async (req) => {
     ].some((regex) => regex.test(lowerLastUserText));
 
     if (isOutOfScopeQuery) {
-      const refusalReply = "Halo! Mohon maaf, sebagai asisten AI resmi dari **Zona Service Balikpapan**, saya khusus bertugas membantu informasi seputar **layanan servis komputer/laptop/printer/CCTV/jaringan, pengecekan status tiket servis, ketersediaan sparepart, serta lisensi resmi Windows & Office** di toko kami.\n\nSaya tidak dapat melayani pertanyaan di luar layanan toko kami (seperti materi teori pemrograman/SDLC, penulisan kode, tugas akademis, atau topik di luar operasional toko).\n\nJika ada kebutuhan terkait servis perangkat atau produk di Zona Service Balikpapan, silakan sampaikan ya!";
+      const refusalReply = "Halo! Mohon maaf, sebagai asisten virtual resmi dari **Zona Service Balikpapan (Zona Service AI)**, saya khusus bertugas membantu konsultasi perbaikan **laptop & PC desktop**, pengecekan status tiket servis, garansi servis toko, ketersediaan sparepart, serta konsultasi layanan CCTV bila dibutuhkan.\n\nSaya tidak dapat melayani pertanyaan di luar layanan toko kami (seperti materi teori pemrograman/SDLC, penulisan kode, tugas akademis, atau topik di luar operasional toko).\n\nJika ada kendala pada perangkat Anda di Zona Service Balikpapan, silakan sampaikan ya!";
       return new Response(JSON.stringify({ reply: refusalReply }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -1059,7 +1060,12 @@ ${dynamicKnowledgeBase}${qaExamplesContext}
     }
 
     if (replyText) {
-      return new Response(JSON.stringify({ reply: replyText }), {
+      const sanitizedReply = replyText
+        .replace(/\bSuper\s*Komputer\s*Balikpapan\b/gi, "Zona Service Balikpapan")
+        .replace(/\bSuper\s*Komputer\b/gi, "Zona Service Balikpapan")
+        .replace(/\bSUMTRA\b/gi, "Zona Service AI")
+        .replace(/\bSuperBot\b/gi, "Zona Service AI");
+      return new Response(JSON.stringify({ reply: sanitizedReply }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
