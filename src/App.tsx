@@ -74,6 +74,7 @@ const App = () => (
                 <Route path="/dashboard/workload" element={<ProtectedRoute><AdminRoute><TechnicianWorkload /></AdminRoute></ProtectedRoute>} />
                 <Route path="/dashboard/customers" element={<ProtectedRoute><NonTechnicianRoute><CustomerManagement /></NonTechnicianRoute></ProtectedRoute>} />
                 <Route path="/dashboard/ads" element={<ProtectedRoute><AdminRoute><AdsManagement /></AdminRoute></ProtectedRoute>} />
+                <Route path="/ads" element={<ProtectedRoute><AdminRoute><Navigate to="/dashboard/ads" replace /></AdminRoute></ProtectedRoute>} />
                 <Route path="/dashboard/users" element={<ProtectedRoute><OwnerRoute><UserManagement /></OwnerRoute></ProtectedRoute>} />
                 <Route path="/dashboard/closed-tickets" element={<ProtectedRoute><OwnerRoute><ClosedTicketsManager /></OwnerRoute></ProtectedRoute>} />
                 <Route path="/dashboard/ai-training" element={<ProtectedRoute><OwnerRoute><AiTraining /></OwnerRoute></ProtectedRoute>} />
@@ -83,7 +84,6 @@ const App = () => (
                 <Route path="/dashboard/finance/documents" element={<ProtectedRoute><FinanceRoute><FinanceDocuments /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/quotations" element={<ProtectedRoute><FinanceRoute><FinanceDocuments defaultTab="quotations" /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/customers" element={<ProtectedRoute><FinanceRoute><CustomerManagement /></FinanceRoute></ProtectedRoute>} />
-                <Route path="/dashboard/finance/ads" element={<ProtectedRoute><FinanceRoute><AdsManagement /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/inventory" element={<ProtectedRoute><FinanceRoute><FinanceInventory /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/expenses" element={<ProtectedRoute><FinanceRoute><FinanceExpenses /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/reports" element={<ProtectedRoute><FinanceRoute><FinanceReports /></FinanceRoute></ProtectedRoute>} />

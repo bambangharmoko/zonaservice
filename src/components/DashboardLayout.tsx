@@ -34,7 +34,6 @@ const adminNavItems = [
   { label: "Laporan", path: "/dashboard/reports", icon: FileBarChart, roles: ["owner", "admin", "finance"] as const },
   { label: "Kelola Tiket Service", path: "/dashboard/closed-tickets", icon: Archive, roles: ["owner"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/customers", icon: Users, roles: ["owner", "admin", "finance"] as const },
-  { label: "Ads", path: "/dashboard/ads", icon: Megaphone, roles: ["owner", "admin", "finance"] as const },
   { label: "Kelola User", path: "/dashboard/users", icon: Users, roles: ["owner"] as const },
   { label: "Pelatihan AI", path: "/dashboard/ai-training", icon: Sparkles, roles: ["owner"] as const },
 ];
@@ -44,10 +43,13 @@ const financeNavItems = [
   { label: "Buat Dokumen & Transaksi", path: "/dashboard/finance/pos", icon: Receipt, roles: ["owner", "finance"] as const },
   { label: "Kelola Dokumen", path: "/dashboard/finance/documents", icon: FileText, roles: ["owner", "finance"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/finance/customers", icon: Users, roles: ["owner", "finance"] as const },
-  { label: "Ads", path: "/dashboard/finance/ads", icon: Megaphone, roles: ["owner", "finance"] as const },
   { label: "Stok Barang", path: "/dashboard/finance/inventory", icon: Package, roles: ["owner", "finance"] as const },
   { label: "Pengeluaran", path: "/dashboard/finance/expenses", icon: ArrowDownRight, roles: ["owner", "finance"] as const },
   { label: "Laporan Ringkas", path: "/dashboard/finance/reports", icon: FileSpreadsheet, roles: ["owner", "finance"] as const },
+];
+
+const adsNavItems = [
+  { label: "Manajemen Iklan Publik", path: "/dashboard/ads", icon: Megaphone, roles: ["owner", "admin", "finance"] as const },
 ];
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
@@ -110,13 +112,25 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     navigate("/login");
   };
 
+  const canAccessAdmin = hasRole("owner") || hasRole("admin") || hasRole("finance");
   const canAccessFinance = hasRole("owner") || hasRole("finance");
-  const isFinanceWorkspace = location.pathname.startsWith("/dashboard/finance");
+  const canAccessAds = hasRole("owner") || hasRole("admin") || hasRole("finance");
+  const showWorkspaceSwitcher = canAccessAdmin || canAccessFinance || canAccessAds;
 
-  const currentNavItems = isFinanceWorkspace ? financeNavItems : adminNavItems;
+  const isFinanceWorkspace = location.pathname.startsWith("/dashboard/finance");
+  const isAdsWorkspace = location.pathname.startsWith("/dashboard/ads") || location.pathname === "/ads";
+  const isAdminWorkspace = !isFinanceWorkspace && !isAdsWorkspace;
+
+  const currentNavItems = isFinanceWorkspace
+    ? financeNavItems
+    : isAdsWorkspace
+    ? adsNavItems
+    : adminNavItems;
   const filteredNav = currentNavItems.filter((item) =>
     item.roles.some((role) => hasRole(role))
   );
+  const workspaceItemCount =
+    (canAccessAdmin ? 1 : 0) + (canAccessFinance ? 1 : 0) + (canAccessAds ? 1 : 0);
 
   return (
     <div className="min-h-screen flex bg-background print:min-h-0 print:bg-transparent print:block">
@@ -142,46 +156,75 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           <p className="text-[10px] leading-tight text-sidebar-foreground/60 mt-0.5">Sistem Manajemen & Pelacakan Servis Real-Time</p>
         </div>
 
-        {/* Sub-Dashboard Category Switcher for Owner & Finance */}
-        {canAccessFinance && (
+        {/* Top-Level Workspace Switcher: Admin, Finance, Ads (hidden for Teknisi) */}
+        {showWorkspaceSwitcher && (
           <div className="p-3 pb-2 border-b border-sidebar-border/60">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 mb-1.5 px-1 flex items-center justify-between">
               <span>Ruang Kerja</span>
               <span className="text-[9px] font-normal lowercase bg-sidebar-accent px-1.5 py-0.5 rounded text-sidebar-foreground/70">
-                {isFinanceWorkspace ? "keuangan" : "operasional"}
+                {isFinanceWorkspace ? "keuangan" : isAdsWorkspace ? "iklan publik" : "operasional"}
               </span>
             </div>
-            <div className="grid grid-cols-2 p-1 bg-sidebar-accent/60 rounded-lg border border-sidebar-border text-xs font-medium gap-1">
-              <button
-                onClick={() => {
-                  navigate("/dashboard");
-                  if (window.innerWidth < 768) setSidebarOpen(false);
-                }}
-                className={cn(
-                  "py-1.5 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5",
-                  !isFinanceWorkspace
-                    ? "bg-primary text-primary-foreground shadow-sm font-semibold"
-                    : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                )}
-              >
-                <Briefcase className="h-3.5 w-3.5 shrink-0" />
-                <span>Admin</span>
-              </button>
-              <button
-                onClick={() => {
-                  navigate("/dashboard/finance");
-                  if (window.innerWidth < 768) setSidebarOpen(false);
-                }}
-                className={cn(
-                  "py-1.5 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5",
-                  isFinanceWorkspace
-                    ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                    : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                )}
-              >
-                <DollarSign className="h-3.5 w-3.5 shrink-0" />
-                <span>Finance</span>
-              </button>
+            <div
+              className={cn(
+                "grid p-1 bg-sidebar-accent/60 rounded-lg border border-sidebar-border text-[11px] font-medium gap-1",
+                workspaceItemCount === 3 ? "grid-cols-3" : workspaceItemCount === 2 ? "grid-cols-2" : "grid-cols-1"
+              )}
+            >
+              {canAccessAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate("/dashboard");
+                    if (window.innerWidth < 768) setSidebarOpen(false);
+                  }}
+                  className={cn(
+                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    isAdminWorkspace
+                      ? "bg-primary text-primary-foreground shadow-sm font-semibold"
+                      : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                  )}
+                >
+                  <Briefcase className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Admin</span>
+                </button>
+              )}
+              {canAccessFinance && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate("/dashboard/finance");
+                    if (window.innerWidth < 768) setSidebarOpen(false);
+                  }}
+                  className={cn(
+                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    isFinanceWorkspace
+                      ? "bg-emerald-600 text-white shadow-sm font-semibold"
+                      : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                  )}
+                >
+                  <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Finance</span>
+                </button>
+              )}
+              {canAccessAds && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate("/dashboard/ads");
+                    if (window.innerWidth < 768) setSidebarOpen(false);
+                  }}
+                  className={cn(
+                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    isAdsWorkspace
+                      ? "bg-violet-600 text-white shadow-sm font-semibold"
+                      : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                  )}
+                >
+                  <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Ads</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -204,6 +247,8 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                   isActive
                     ? isFinanceWorkspace
                       ? "bg-emerald-600/20 text-emerald-400 font-semibold"
+                      : isAdsWorkspace
+                      ? "bg-violet-600/20 text-violet-400 font-semibold"
                       : "bg-sidebar-accent text-sidebar-primary"
                     : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 )}
@@ -251,41 +296,68 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
             )}
           </button>
 
-          {/* Quick Sub-Dashboard switcher in topbar */}
-          {canAccessFinance && (
+          {/* Quick Top-Level Workspace switcher in topbar */}
+          {showWorkspaceSwitcher && (
             <div className="flex items-center p-0.5 bg-muted/60 rounded-lg border border-border/60 text-xs">
-              <button
-                onClick={() => navigate("/dashboard")}
-                className={cn(
-                  "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
-                  !isFinanceWorkspace
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-                title="Pindah ke Sub-Dashboard Admin"
-              >
-                <Briefcase className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Admin</span>
-              </button>
-              <button
-                onClick={() => navigate("/dashboard/finance")}
-                className={cn(
-                  "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
-                  isFinanceWorkspace
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-                title="Pindah ke Sub-Dashboard Keuangan"
-              >
-                <DollarSign className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Keuangan</span>
-              </button>
+              {canAccessAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    isAdminWorkspace
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Pindah ke Sub-Dashboard Admin"
+                >
+                  <Briefcase className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Admin</span>
+                </button>
+              )}
+              {canAccessFinance && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard/finance")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    isFinanceWorkspace
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Pindah ke Sub-Dashboard Keuangan"
+                >
+                  <DollarSign className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Finance</span>
+                </button>
+              )}
+              {canAccessAds && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard/ads")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    isAdsWorkspace
+                      ? "bg-violet-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Pindah ke Manajemen Ads Publik"
+                >
+                  <Megaphone className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Ads</span>
+                </button>
+              )}
             </div>
           )}
 
           {isFinanceWorkspace && (
             <Badge variant="outline" className="hidden lg:flex border-emerald-500/40 text-emerald-500 bg-emerald-500/10 text-[11px] gap-1 px-2.5 py-0.5">
               <DollarSign className="h-3 w-3" /> Sub-Dashboard Finance
+            </Badge>
+          )}
+          {isAdsWorkspace && (
+            <Badge variant="outline" className="hidden lg:flex border-violet-500/40 text-violet-500 bg-violet-500/10 text-[11px] gap-1 px-2.5 py-0.5">
+              <Megaphone className="h-3 w-3" /> Manajemen Ads Publik
             </Badge>
           )}
 
