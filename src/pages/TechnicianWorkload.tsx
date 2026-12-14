@@ -159,11 +159,13 @@ export default function TechnicianWorkload() {
     }
   };
 
-  // Hitung total tiket stale (>24h) di seluruh teknisi
+  const isTicketStale = (t: { status: string; updated_at: string }) =>
+    t.status !== "Menunggu Persetujuan Pelanggan" &&
+    Date.now() - new Date(t.updated_at).getTime() > 24 * 60 * 60 * 1000;
+
+  // Hitung total tiket stale (>24h) di seluruh teknisi (kecuali Menunggu Persetujuan Pelanggan)
   const totalStaleCount = techData.reduce((acc, tech) => {
-    const staleCount = tech.tickets.filter(
-      (t) => Date.now() - new Date(t.updated_at).getTime() > 24 * 60 * 60 * 1000
-    ).length;
+    const staleCount = tech.tickets.filter(isTicketStale).length;
     return acc + staleCount;
   }, 0);
 
@@ -198,9 +200,7 @@ export default function TechnicianWorkload() {
       statusGroups[t.status].push(t);
     }
 
-    const techStaleTickets = selectedTech.tickets.filter(
-      (t) => Date.now() - new Date(t.updated_at).getTime() > 24 * 60 * 60 * 1000
-    );
+    const techStaleTickets = selectedTech.tickets.filter(isTicketStale);
 
     return (
       <DashboardLayout>
@@ -284,7 +284,8 @@ export default function TechnicianWorkload() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {tickets.map((o: any) => {
-                  const isLate = Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
+                  const isWaitingApproval = o.status === "Menunggu Persetujuan Pelanggan";
+                  const isLate = isTicketStale(o);
                   const daysLate = Math.max(1, Math.floor((Date.now() - new Date(o.updated_at).getTime()) / (24 * 60 * 60 * 1000)));
 
                   return (
@@ -301,6 +302,11 @@ export default function TechnicianWorkload() {
                             {isLate && (
                               <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                                 ⚠️ Terlambat {daysLate} hari
+                              </Badge>
+                            )}
+                            {isWaitingApproval && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
+                                Menunggu konfirmasi pelanggan (SLA dijeda)
                               </Badge>
                             )}
                           </div>
@@ -390,9 +396,7 @@ export default function TechnicianWorkload() {
         ) : (
           <div className="space-y-2">
             {techData.map((tech) => {
-              const techStaleCount = tech.tickets.filter(
-                (t) => Date.now() - new Date(t.updated_at).getTime() > 24 * 60 * 60 * 1000
-              ).length;
+              const techStaleCount = tech.tickets.filter(isTicketStale).length;
 
               return (
                 <Card

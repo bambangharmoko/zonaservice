@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const staleStatuses = [
       "Diagnosa",
-      "Menunggu Persetujuan Pelanggan",
+      "Disetujui Pelanggan",
       "Menunggu Sparepart",
       "Perbaikan",
     ];

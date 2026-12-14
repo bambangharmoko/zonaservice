@@ -3876,6 +3876,8 @@ export const financeService = {
               status: nextStatus as any,
               is_locked: false,
               show_acc_popup: true,
+              update_delay_reason: null,
+              updated_at: new Date().toISOString(),
               unit_checks: nextChecks as any,
             } as any)
             .eq("id", updatedQuote.ticket_id);
@@ -3885,6 +3887,8 @@ export const financeService = {
               .from("service_orders")
               .update({
                 status: nextStatus as any,
+                update_delay_reason: null,
+                updated_at: new Date().toISOString(),
                 unit_checks: nextChecks as any,
               })
               .eq("id", updatedQuote.ticket_id);

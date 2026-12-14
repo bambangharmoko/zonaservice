@@ -82,7 +82,7 @@ export default function DashboardHome() {
       const safeOrders = orders || [];
       const now = new Date();
       const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+      const staleStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
       const inProgressStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
 
       setStats({
@@ -155,7 +155,7 @@ export default function DashboardHome() {
   const paginatedOrders = allOrders.slice((safePage - 1) * RECENT_PER_PAGE, safePage * RECENT_PER_PAGE);
   const staleTechOrders = allOrders
     .filter((o) => {
-      const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+      const staleStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
       return isTechnician && o.assigned_technician === user?.id && staleStatuses.includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
     })
     .sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
@@ -190,6 +190,11 @@ export default function DashboardHome() {
   const saveDelayReason = async (orderId: string) => {
     if (!isTechnician) {
       toast.error("Akses Ditolak: Hanya role Teknisi yang dapat menyimpan alasan keterlambatan progres.");
+      return;
+    }
+    const targetOrder = allOrders.find((item) => item.id === orderId);
+    if (targetOrder?.status === "Menunggu Persetujuan Pelanggan") {
+      toast.info("Alasan keterlambatan tidak diperlukan saat status Menunggu Persetujuan Pelanggan.");
       return;
     }
     const reason = delayReasons[orderId]?.trim();

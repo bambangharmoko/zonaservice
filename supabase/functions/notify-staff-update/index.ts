@@ -280,6 +280,15 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (action === "stale_reminder" && order?.status === "Menunggu Persetujuan Pelanggan") {
+      return jsonResp({
+        ok: true,
+        sent: 0,
+        skipped: true,
+        message: "Pengingat SLA dijeda selama status Menunggu Persetujuan Pelanggan.",
+      });
+    }
+
     // 5. Fetch ALL approved staff across all 4 roles: owner, admin, finance, technician
     const { data: staffRoles, error: staffError } = await supabase
       .from("user_roles")

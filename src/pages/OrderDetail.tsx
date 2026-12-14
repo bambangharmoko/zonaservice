@@ -1072,9 +1072,12 @@ export default function OrderDetailPage() {
     !hasRole("owner") &&
     !hasRole("finance");
   const isMyTicket = isTechnician && order.assigned_technician === user?.id;
-  const staleTechnicianStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+  const isWaitingCustomerApproval = order.status === "Menunggu Persetujuan Pelanggan";
+  const staleTechnicianStatuses = ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
   const isOrderLate =
-    staleTechnicianStatuses.includes(order.status) && Date.now() - new Date(order.updated_at).getTime() > 24 * 60 * 60 * 1000;
+    !isWaitingCustomerApproval &&
+    staleTechnicianStatuses.includes(order.status) &&
+    Date.now() - new Date(order.updated_at).getTime() > 24 * 60 * 60 * 1000;
   const isStaleTechnicianTicket = isMyTicket && isOrderLate;
   const hasDelayReason = Boolean(((order as any).update_delay_reason || delayReason).trim());
   const shouldLockStatusForDelayReason = isStaleTechnicianTicket && !hasDelayReason;
@@ -1237,12 +1240,18 @@ export default function OrderDetailPage() {
         _repair_started_at: new Date().toISOString(),
       };
 
+      const exitCustomerApprovalReset =
+        order.status === "Menunggu Persetujuan Pelanggan"
+          ? { update_delay_reason: null, updated_at: new Date().toISOString() }
+          : {};
+
       const { error: updateErr } = await supabase
         .from("service_orders")
         .update({
           status: "Perbaikan" as any,
           show_acc_popup: false,
           unit_checks: nextChecks as any,
+          ...exitCustomerApprovalReset,
         } as any)
         .eq("id", order.id);
 
@@ -2058,9 +2067,14 @@ export default function OrderDetailPage() {
       }
     }
 
+    const exitCustomerApprovalReset =
+      order.status === "Menunggu Persetujuan Pelanggan"
+        ? { update_delay_reason: null, updated_at: new Date().toISOString() }
+        : {};
+
     const { error: updateError } = await supabase
       .from("service_orders")
-      .update({ status: pendingStatus as any })
+      .update({ status: pendingStatus as any, ...exitCustomerApprovalReset } as any)
       .eq("id", order.id);
 
     if (updateError) {
@@ -2096,9 +2110,14 @@ export default function OrderDetailPage() {
       return;
     }
 
+    const exitCustomerApprovalReset =
+      order.status === "Menunggu Persetujuan Pelanggan"
+        ? { update_delay_reason: null, updated_at: new Date().toISOString() }
+        : {};
+
     const { error: cancelErr } = await supabase
       .from("service_orders")
-      .update({ status: "Cancelled" })
+      .update({ status: "Cancelled", ...exitCustomerApprovalReset } as any)
       .eq("id", order.id);
 
     if (cancelErr) {
@@ -2419,6 +2438,10 @@ export default function OrderDetailPage() {
 
   const saveDelayReason = async () => {
     if (!assertTechnicianProgressAccess()) return;
+    if (order?.status === "Menunggu Persetujuan Pelanggan") {
+      toast.info("Alasan keterlambatan tidak diperlukan saat status Menunggu Persetujuan Pelanggan.");
+      return;
+    }
     const reason = delayReason.trim();
     if (!reason) {
       toast.error("Alasan terlambat wajib diisi");
@@ -2657,6 +2680,17 @@ export default function OrderDetailPage() {
         )}
 
         {order.edited_by && <div className="text-xs text-warning bg-warning/10 p-2 rounded-lg print:hidden">{order.edited_by}</div>}
+
+        {isWaitingCustomerApproval && (
+          <Card className="border-amber-500/30 bg-amber-500/5 print:hidden">
+            <CardContent className="p-3.5 text-xs sm:text-sm text-amber-700 dark:text-amber-300 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                Menunggu konfirmasi pelanggan — penghitung keterlambatan update (SLA) dan input alasan terlambat dijeda otomatis hingga ada keputusan pelanggan.
+              </span>
+            </CardContent>
+          </Card>
+        )}
 
         {isStaleTechnicianTicket && (
           <Card className="border-destructive/40 bg-destructive/5 print:hidden">

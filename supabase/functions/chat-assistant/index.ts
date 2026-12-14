@@ -543,8 +543,12 @@ Deno.serve(async (req) => {
         staleDurationStr = diffDays > 0 ? `${diffDays} hari ${remHours} jam` : `${diffHours} jam`;
 
         const category = getCategoryForStatus(orderData.status);
+        const isWaitingCustomerApproval = orderData.status === "Menunggu Persetujuan Pelanggan";
         isStaleTicket = category === "Belum Dikerjakan" && diffHours >= staleUnassignedHours;
-        isTechStaleTicket = category === "Sedang Dikerjakan" && diffHours >= staleInProgressHours;
+        isTechStaleTicket =
+          !isWaitingCustomerApproval &&
+          category === "Sedang Dikerjakan" &&
+          diffHours >= staleInProgressHours;
 
         // ═══ FETCH EXACT COMPLETION / CLOSE DATE FOR ACCURATE WARRANTY CALCULATION ═══
         let closedAtDate: Date | null = null;
@@ -668,7 +672,11 @@ Deno.serve(async (req) => {
           lastUserText.includes(`/remind-tech/${extractedTicket}`) ||
           lastUserText.toLowerCase().includes("reminder ke teknisi");
 
-        if (isUserAskingTechReminder && (isTechStaleTicket || category === "Sedang Dikerjakan")) {
+        if (
+          isUserAskingTechReminder &&
+          !isWaitingCustomerApproval &&
+          (isTechStaleTicket || category === "Sedang Dikerjakan")
+        ) {
           const targetTechId = orderData.assigned_technician;
           const notifTitle = "⚠️ Reminder Pelanggan: Tiket Perlu Ditindaklanjuti";
           const notifMessage = `Pelanggan menanyakan tiket #${orderData.ticket_number} (${getDeviceName(orderData)}) yang berstatus '${orderData.status}' dan belum ada pembaruan selama ${staleDurationStr}. Mohon segera ditindaklanjuti!`;

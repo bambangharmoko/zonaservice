@@ -233,7 +233,7 @@ export default function OrdersPage() {
     if (!activeFilter || activeFilter === "all") return list;
     const now = new Date();
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const staleStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+    const staleStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
     const inProgressStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
 
     switch (activeFilter) {
@@ -432,7 +432,8 @@ export default function OrdersPage() {
   const renderOrderCard = (o: Order, showCheckbox = false) => {
     const warrantyDaysLeft = activeFilter === "under_warranty" ? getWarrantyDaysLeft(o.warranty_expiry) : null;
     const showCancelPickupAction = activeFilter === "cancel" && o.status === "Cancelled" && !o.is_picked_up;
-    const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status);
+    const isWaitingCustomerApproval = o.status === "Menunggu Persetujuan Pelanggan";
+    const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status);
     const isLateUpdate = showUpdateAge && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
 
     return (
@@ -488,6 +489,11 @@ export default function OrdersPage() {
             {warrantyDaysLeft !== null && (
               <p className={`text-xs font-medium mt-1 ${warrantyDaysLeft <= 2 ? "text-destructive" : "text-success"}`}>
                 Sisa Garansi: {warrantyDaysLeft} Hari lagi
+              </p>
+            )}
+            {isWaitingCustomerApproval && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Menunggu konfirmasi pelanggan (pengingat keterlambatan dijeda)
               </p>
             )}
             {showUpdateAge && (
