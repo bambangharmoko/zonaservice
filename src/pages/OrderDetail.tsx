@@ -106,6 +106,13 @@ const INSTALL_STATUS_FLOW = [
   "Close",
 ];
 
+type EstimationCategory = "sparepart" | "jasa_murni";
+const TARGET_POST_DIAGNOSIS_STATUSES = [
+  "Menunggu Persetujuan Pelanggan",
+  "Menunggu Sparepart",
+  "Perbaikan",
+];
+
 const isInstallServiceType = (serviceType?: string) => {
   if (!serviceType) return false;
   return serviceType.includes("Install Software") || serviceType.includes("Install Hardware");
@@ -333,6 +340,7 @@ export default function OrderDetailPage() {
   const [techActionNote, setTechActionNote] = useState<string>("");
   const [techLaborCost, setTechLaborCost] = useState<number>(0);
   const [isPureService, setIsPureService] = useState<boolean>(false);
+  const [estimationCategory, setEstimationCategory] = useState<EstimationCategory | "">("");
   const [estimateHighlight, setEstimateHighlight] = useState<boolean>(false);
   const estimateCardRef = useRef<HTMLDivElement>(null);
   const [savingActionLoading, setSavingActionLoading] = useState(false);
@@ -378,6 +386,7 @@ export default function OrderDetailPage() {
       const updated = await financeService.addSparepartToTicket(order, prod, partQty, user?.id);
       setTicketSpareparts(updated);
       setIsPureService(false);
+      setEstimationCategory("sparepart");
       setOrder((prev: any) => ({
         ...prev,
         unit_checks: {
@@ -457,14 +466,18 @@ export default function OrderDetailPage() {
   const handleSaveActionNote = async () => {
     if (!assertTechnicianProgressAccess()) return;
     if (!order) return;
+    const activePartsCount = ticketSpareparts.filter((p) => p.status !== "cancelled").length;
+    const effectivePureService =
+      estimationCategory === "jasa_murni" && activePartsCount === 0;
     setSavingActionLoading(true);
     try {
       const updatedChecks = await financeService.saveTicketServiceAction(
         order,
         techActionNote,
         techLaborCost,
-        isPureService
+        effectivePureService
       );
+      setIsPureService(effectivePureService);
       setOrder((prev: any) => ({
         ...prev,
         unit_checks: updatedChecks,
@@ -489,7 +502,7 @@ export default function OrderDetailPage() {
           })
           .catch((err) => console.warn("Failed to notify estimate update:", err));
       }
-      toast.success("Keterangan tindakan, mode sparepart & estimasi jasa berhasil disimpan");
+      toast.success("Keterangan tindakan, kategori estimasi & biaya berhasil disimpan");
     } catch (err: any) {
       toast.error(err.message || "Gagal menyimpan keterangan tindakan");
     } finally {
@@ -497,17 +510,83 @@ export default function OrderDetailPage() {
     }
   };
 
-  const validateEstimateForApproval = (): boolean => {
-    const hasActionNote = Boolean(techActionNote.trim());
-    const hasValidEstimate = Number(techLaborCost) > 0;
-    if (!hasActionNote || !hasValidEstimate) {
-      toast.error(
-        "Gagal mengubah status: Harap isi Keterangan Tindakan Perbaikan dan Estimasi Total Biaya (> Rp 0) terlebih dahulu sebelum meminta persetujuan pelanggan."
+  const highlightEstimationCard = (msg: string): false => {
+    toast.error(msg);
+    setEstimateHighlight(true);
+    window.setTimeout(() => setEstimateHighlight(false), 3500);
+    estimateCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return false;
+  };
+
+  const validatePostDiagnosisEstimation = (targetStatus?: string): boolean => {
+    const activeParts = ticketSpareparts.filter((p) => p.status !== "cancelled");
+    const validActiveParts = activeParts.filter(
+      (p) =>
+        Boolean(p.product_name?.trim()) &&
+        Number(p.quantity) > 0 &&
+        Number(p.selling_price) >= 0
+    );
+    const activePartsSubtotal = validActiveParts.reduce(
+      (sum, p) => sum + Number(p.selling_price || 0) * Number(p.quantity || 0),
+      0
+    );
+    const laborVal = Number(techLaborCost || 0);
+    const totalEstimate = activePartsSubtotal + laborVal;
+
+    if (!estimationCategory) {
+      return highlightEstimationCard(
+        "Wajib pilih kategori estimasi ('Pemakaian Sparepart' atau 'Jasa Murni') sebelum melanjutkan dari status Diagnosa."
       );
-      setEstimateHighlight(true);
-      window.setTimeout(() => setEstimateHighlight(false), 3500);
-      estimateCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return false;
+    }
+
+    if (estimationCategory === "sparepart") {
+      if (validActiveParts.length === 0) {
+        return highlightEstimationCard(
+          "Kategori Pemakaian Sparepart dipilih: wajib menambahkan minimal 1 item sparepart/barang aktif (dari stok atau input manual), atau ganti ke kategori Jasa Murni."
+        );
+      }
+      if (targetStatus === "Menunggu Persetujuan Pelanggan" && totalEstimate <= 0) {
+        return highlightEstimationCard(
+          "Total estimasi biaya (Sparepart + Jasa) harus lebih dari Rp 0 sebelum dikirim untuk persetujuan pelanggan."
+        );
+      }
+      return true;
+    }
+
+    // Kategori: Jasa Murni (Tanpa Sparepart)
+    if (activeParts.length > 0) {
+      return highlightEstimationCard(
+        "Kategori Jasa Murni tidak boleh memiliki item sparepart aktif. Batalkan/hapus item sparepart atau ubah kategori ke Pemakaian Sparepart."
+      );
+    }
+    if (!techActionNote.trim() || laborVal <= 0) {
+      return highlightEstimationCard(
+        "Kategori Jasa Murni dipilih: wajib mengisi Keterangan Tindakan Perbaikan dan Nominal Biaya Jasa (> Rp 0) sebelum melanjutkan."
+      );
+    }
+    return true;
+  };
+
+  const validateEstimateForApproval = (): boolean => {
+    if (order?.status === "Diagnosa") {
+      return validatePostDiagnosisEstimation("Menunggu Persetujuan Pelanggan");
+    }
+    const activeParts = ticketSpareparts.filter((p) => p.status !== "cancelled");
+    const hasActiveParts = activeParts.some(
+      (p) => Boolean(p.product_name?.trim()) && Number(p.quantity) > 0
+    );
+    const totalEstimate =
+      activeParts.reduce(
+        (sum, p) => sum + Number(p.selling_price || 0) * Number(p.quantity || 0),
+        0
+      ) + Number(techLaborCost || 0);
+    if (hasActiveParts && totalEstimate > 0) {
+      return true;
+    }
+    if (!techActionNote.trim() || Number(techLaborCost) <= 0) {
+      return highlightEstimationCard(
+        "Gagal mengubah status: Harap lengkapi item sparepart atau isi Keterangan Tindakan Perbaikan dan Nominal Biaya Jasa (> Rp 0) terlebih dahulu."
+      );
     }
     return true;
   };
@@ -671,10 +750,21 @@ export default function OrderDetailPage() {
 
         // Sync ticket spareparts & technician action notes
         const checks = (orderRes.data.unit_checks || {}) as Record<string, any>;
-        setTicketSpareparts(financeService.getTicketSpareparts(orderRes.data));
+        const loadedSpareparts = financeService.getTicketSpareparts(orderRes.data);
+        const activeLoadedParts = loadedSpareparts.filter((p) => p.status !== "cancelled");
+        setTicketSpareparts(loadedSpareparts);
         setTechActionNote(checks._technician_action_note || orderRes.data.notes || "");
         setTechLaborCost(checks._service_labor_cost || orderRes.data.estimated_cost || 0);
-        setIsPureService(Boolean(checks._is_pure_service));
+        if (activeLoadedParts.length > 0) {
+          setIsPureService(false);
+          setEstimationCategory("sparepart");
+        } else if (checks._is_pure_service === true) {
+          setIsPureService(true);
+          setEstimationCategory("jasa_murni");
+        } else {
+          setIsPureService(false);
+          setEstimationCategory("");
+        }
 
         // One-time ACC Announcement Popup + Toast trigger
         const shouldShowAccPopup = Boolean(
@@ -1501,6 +1591,9 @@ export default function OrderDetailPage() {
       }
       return;
     }
+    if (order?.status === "Diagnosa" && TARGET_POST_DIAGNOSIS_STATUSES.includes(ns)) {
+      if (!validatePostDiagnosisEstimation(ns)) return;
+    }
     if (ns === "Menunggu Persetujuan Pelanggan") {
       if (!validateEstimateForApproval()) return;
       setInternalDiagNote("");
@@ -1722,6 +1815,15 @@ export default function OrderDetailPage() {
     }
     if (triggerQuotationLockIfNeeded()) return;
     if (!ownerRollbackTarget) return;
+    if (
+      order.status === "Diagnosa" &&
+      TARGET_POST_DIAGNOSIS_STATUSES.includes(ownerRollbackTarget) &&
+      !validatePostDiagnosisEstimation(ownerRollbackTarget)
+    ) {
+      setOwnerRollbackOpen(false);
+      setOwnerSelectValue("");
+      return;
+    }
     if (!ownerRollbackNote.trim()) {
       toast.error(
         ownerRollbackTarget === "Cancelled"
@@ -1893,6 +1995,16 @@ export default function OrderDetailPage() {
       }
     }
 
+    if (
+      order.status === "Diagnosa" &&
+      pendingStatus &&
+      TARGET_POST_DIAGNOSIS_STATUSES.includes(pendingStatus) &&
+      !validatePostDiagnosisEstimation(pendingStatus)
+    ) {
+      setStatusDialogOpen(false);
+      return;
+    }
+
     if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
       if (!validateEstimateForApproval()) return;
 
@@ -1911,9 +2023,9 @@ export default function OrderDetailPage() {
                   `${p.product_name} (${p.quantity}x @ Rp ${p.selling_price.toLocaleString("id-ID")})`
               )
               .join(", ")
-          : isPureService
+          : estimationCategory === "jasa_murni" || isPureService
             ? "Jasa Murni (Tanpa Sparepart)"
-            : "Belum dipilih (opsional)";
+            : "Belum dipilih";
       const actionPartText = techActionNote.trim()
         ? ` | Tindakan: ${techActionNote.trim()}`
         : "";
@@ -1925,7 +2037,7 @@ export default function OrderDetailPage() {
           order,
           techActionNote,
           techLaborCost,
-          isPureService
+          estimationCategory === "jasa_murni" && activeParts.length === 0
         );
         order.unit_checks = syncedChecks;
       } catch (err: any) {
@@ -2053,14 +2165,21 @@ export default function OrderDetailPage() {
       return;
     }
 
-    if (pendingStatus === "Menunggu Persetujuan Pelanggan") {
+    if (
+      pendingStatus === "Menunggu Persetujuan Pelanggan" ||
+      (order.status === "Diagnosa" &&
+        pendingStatus &&
+        TARGET_POST_DIAGNOSIS_STATUSES.includes(pendingStatus))
+    ) {
+      const activePartsCount = ticketSpareparts.filter((p) => p.status !== "cancelled").length;
       try {
-        await financeService.saveTicketServiceAction(
+        const syncedChecks = await financeService.saveTicketServiceAction(
           order,
           techActionNote,
           techLaborCost,
-          isPureService
+          estimationCategory === "jasa_murni" && activePartsCount === 0
         );
+        order.unit_checks = syncedChecks;
       } catch (err: any) {
         toast.error(err.message || "Gagal menyimpan estimasi biaya jasa");
         return;
@@ -3189,24 +3308,28 @@ export default function OrderDetailPage() {
             <div>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
                 <Wrench className="h-4 w-4 text-emerald-500" />
-                <span>Estimasi Pengerjaan & Pemakaian Sparepart</span>
+                <span>Keterangan Tindakan Perbaikan dan Estimasi Total Biaya</span>
                 {order.status === "Diagnosa" || order.status === "Menunggu Persetujuan Pelanggan" ? (
                   <Badge
                     variant="outline"
                     className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/10 text-amber-500"
                   >
-                    Wajib isi Tindakan &amp; Estimasi Biaya sebelum "Menunggu Persetujuan Pelanggan"
+                    Wajib isi kategori &amp; estimasi sebelum keluar dari Diagnosa
                   </Badge>
                 ) : (
                   <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
-                    Wajib saat Menunggu Persetujuan
+                    {estimationCategory === "jasa_murni"
+                      ? "Mode: Jasa Murni"
+                      : estimationCategory === "sparepart"
+                        ? "Mode: Pemakaian Sparepart"
+                        : "Estimasi Terpadu"}
                   </Badge>
                 )}
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {order.status === "Diagnosa"
-                  ? "Isi Keterangan Tindakan Perbaikan dan Estimasi Total Biaya (> Rp 0) sebelum melanjutkan ke status Menunggu Persetujuan Pelanggan. Pemilihan sparepart bersifat opsional pada tahap estimasi awal."
-                  : "Catat keterangan tindakan, estimasi biaya pengerjaan, dan sparepart terpakai (bila ada)."}
+                  ? "Sebelum keluar dari Diagnosa (ke Menunggu Persetujuan Pelanggan, Menunggu Sparepart, atau Perbaikan), wajib pilih salah satu kategori: Pemakaian Sparepart (min. 1 item) atau Jasa Murni (keterangan tindakan + biaya jasa > Rp 0)."
+                  : "Tampilan terpadu keterangan tindakan perbaikan, rincian sparepart, dan estimasi total biaya."}
               </p>
             </div>
             {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" && (
@@ -3214,7 +3337,11 @@ export default function OrderDetailPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={handleOpenAddPart}
+                  onClick={() => {
+                    setEstimationCategory("sparepart");
+                    setIsPureService(false);
+                    handleOpenAddPart();
+                  }}
                   className="text-xs h-8 gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -3222,7 +3349,11 @@ export default function OrderDetailPage() {
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => setNewPartModalOpen(true)}
+                  onClick={() => {
+                    setEstimationCategory("sparepart");
+                    setIsPureService(false);
+                    setNewPartModalOpen(true);
+                  }}
                   className="text-xs h-8 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -3232,44 +3363,117 @@ export default function OrderDetailPage() {
             )}
           </CardHeader>
           <CardContent className="space-y-4 pt-1">
-            {/* List of spareparts */}
+            {/* Segmented Category Selector (Unified Card, Tanpa Tab) */}
+            {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" ? (
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold text-foreground block">
+                  Pilih Kategori Estimasi Pengerjaan <span className="text-destructive">*</span>
+                </Label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEstimationCategory("sparepart");
+                      setIsPureService(false);
+                    }}
+                    className={`text-left p-3 rounded-lg border transition-all flex items-start gap-2.5 ${
+                      estimationCategory === "sparepart"
+                        ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/40"
+                        : estimateHighlight && !estimationCategory
+                          ? "border-destructive bg-destructive/5"
+                          : "border-border bg-background hover:border-emerald-500/40"
+                    }`}
+                  >
+                    <Boxes
+                      className={`h-4 w-4 mt-0.5 shrink-0 ${
+                        estimationCategory === "sparepart" ? "text-emerald-500" : "text-muted-foreground"
+                      }`}
+                    />
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="text-xs font-semibold text-foreground block">
+                        1. Pemakaian Sparepart
+                      </span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Wajib tambah minimal 1 item dari stok atau input manual (+ biaya jasa opsional).
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const hasActiveParts = ticketSpareparts.some((p) => p.status !== "cancelled");
+                      if (hasActiveParts) {
+                        toast.error(
+                          "Hapus atau batalkan item sparepart aktif terlebih dahulu untuk beralih ke kategori Jasa Murni."
+                        );
+                        return;
+                      }
+                      setEstimationCategory("jasa_murni");
+                      setIsPureService(true);
+                    }}
+                    className={`text-left p-3 rounded-lg border transition-all flex items-start gap-2.5 ${
+                      estimationCategory === "jasa_murni"
+                        ? "border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500/40"
+                        : estimateHighlight && !estimationCategory
+                          ? "border-destructive bg-destructive/5"
+                          : "border-border bg-background hover:border-indigo-500/40"
+                    }`}
+                  >
+                    <Wrench
+                      className={`h-4 w-4 mt-0.5 shrink-0 ${
+                        estimationCategory === "jasa_murni" ? "text-indigo-400" : "text-muted-foreground"
+                      }`}
+                    />
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="text-xs font-semibold text-foreground block">
+                        2. Jasa Murni (Tanpa Sparepart)
+                      </span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Wajib isi keterangan tindakan perbaikan dan nominal biaya jasa (&gt; Rp 0).
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-2.5 rounded-lg border border-border/80 bg-muted/30 text-xs flex items-center gap-2 flex-wrap">
+                <Badge
+                  variant="outline"
+                  className={
+                    estimationCategory === "jasa_murni" || isPureService
+                      ? "text-[10px] border-indigo-400/40 text-indigo-400"
+                      : "text-[10px] border-emerald-500/40 text-emerald-500"
+                  }
+                >
+                  {estimationCategory === "jasa_murni" || isPureService
+                    ? "Jasa Murni (Tanpa Sparepart)"
+                    : "Pemakaian Sparepart"}
+                </Badge>
+                <span className="text-muted-foreground">
+                  {estimationCategory === "jasa_murni" || isPureService
+                    ? "Perbaikan berupa jasa teknis tanpa penggantian komponen."
+                    : "Menggunakan rincian komponen/barang sesuai daftar di bawah."}
+                </span>
+              </div>
+            )}
+
+            {/* Daftar Sparepart (Unified View) */}
             {ticketSpareparts.length === 0 ? (
-              <div className="space-y-2.5">
+              estimationCategory !== "jasa_murni" && (
                 <div className="p-3 rounded-lg border border-dashed border-border/80 bg-muted/20 text-xs text-muted-foreground text-center">
                   {canEditTechnicalProgress ? (
                     <>
-                      Pemilihan sparepart bersifat <strong>opsional</strong> pada tahap estimasi awal. Anda dapat memilih barang dari stok (termasuk stok 0) atau menginput barang/jasa baru on-the-fly.
+                      Belum ada sparepart dipilih. Jika kategori{" "}
+                      <strong>Pemakaian Sparepart</strong> dipilih, klik{" "}
+                      <strong>Pilih dari Stok</strong> atau{" "}
+                      <strong>+ Input Barang / Jasa Baru</strong> di atas.
                     </>
                   ) : (
                     <span>Belum ada sparepart yang ditambahkan oleh teknisi.</span>
                   )}
                 </div>
-                {canEditTechnicalProgress ? (
-                  <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-background cursor-pointer hover:border-emerald-500/50 transition-colors">
-                    <Checkbox
-                      checked={isPureService}
-                      disabled={order.status === "Close" || order.status === "Cancelled"}
-                      onCheckedChange={(v) => setIsPureService(Boolean(v))}
-                      className="mt-0.5"
-                    />
-                    <div className="text-xs space-y-0.5">
-                      <span className="font-semibold text-foreground block">
-                        Jasa Murni (Tanpa Sparepart)
-                      </span>
-                      <span className="text-[11px] text-muted-foreground block">
-                        Konfirmasi bahwa perbaikan hanya berupa jasa teknis (contoh: jumper mainboard, reball, cleaning, flashing) tanpa komponen tambahan.
-                      </span>
-                    </div>
-                  </label>
-                ) : isPureService ? (
-                  <div className="p-2.5 rounded-lg border border-border/80 bg-muted/30 text-xs flex items-center gap-2">
-                    <Badge variant="outline" className="text-[10px] border-indigo-400/40 text-indigo-500">
-                      Jasa Murni (Tanpa Sparepart)
-                    </Badge>
-                    <span className="text-muted-foreground">Perbaikan berupa jasa teknis tanpa penggantian sparepart.</span>
-                  </div>
-                ) : null}
-              </div>
+              )
             ) : (
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between gap-2 flex-wrap">
@@ -3409,89 +3613,136 @@ export default function OrderDetailPage() {
               </div>
             )}
 
-            {/* Tindakan Perbaikan & Estimasi Biaya */}
-            {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" ? (
-              <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2.5">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">
-                    Keterangan Tindakan Perbaikan <span className="text-destructive">*</span>
-                  </Label>
-                  <Textarea
-                    placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau penggantian SSD & install ulang"
-                    value={techActionNote}
-                    onChange={(e) => setTechActionNote(e.target.value)}
-                    className={`text-xs min-h-[50px] ${
-                      estimateHighlight && !techActionNote.trim()
-                        ? "border-destructive ring-1 ring-destructive"
-                        : ""
-                    }`}
-                  />
-                </div>
+            {/* Tindakan Perbaikan & Estimasi Biaya (Unified Single Card) */}
+            {(() => {
+              const activePartsSubtotal = ticketSpareparts
+                .filter((p) => p.status !== "cancelled")
+                .reduce((sum, p) => sum + Number(p.selling_price || 0) * Number(p.quantity || 0), 0);
+              const totalEstimate = activePartsSubtotal + Number(techLaborCost || 0);
+              const isPureMode = estimationCategory === "jasa_murni";
+              return (
+                <>
+                  {canEditTechnicalProgress && order.status !== "Close" && order.status !== "Cancelled" ? (
+                    <div className="p-3.5 rounded-lg bg-muted/40 border space-y-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">
+                          Keterangan Tindakan Perbaikan{" "}
+                          {isPureMode ? (
+                            <span className="text-destructive">* (Wajib untuk Jasa Murni)</span>
+                          ) : (
+                            <span className="text-muted-foreground font-normal">(Opsional untuk Sparepart)</span>
+                          )}
+                        </Label>
+                        <Textarea
+                          placeholder="Contoh: Reball chipset, perbaikan jalur power 3.3V, atau penggantian SSD & install ulang"
+                          value={techActionNote}
+                          onChange={(e) => setTechActionNote(e.target.value)}
+                          className={`text-xs min-h-[55px] ${
+                            estimateHighlight && isPureMode && !techActionNote.trim()
+                              ? "border-destructive ring-1 ring-destructive"
+                              : ""
+                          }`}
+                        />
+                      </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Label className="text-xs font-semibold whitespace-nowrap">
-                        Estimasi Total Biaya (Rp){" "}
-                        <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={techLaborCost || ""}
-                        onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
-                        placeholder="Wajib > 0 sebelum persetujuan"
-                        className={`h-8 text-xs w-44 font-bold ${
-                          estimateHighlight && Number(techLaborCost) <= 0
-                            ? "border-destructive ring-1 ring-destructive"
-                            : ""
-                        }`}
-                      />
-                      {techLaborCost > 0 && (
-                        <span className="text-xs text-muted-foreground font-mono">
-                          = Rp {techLaborCost.toLocaleString("id-ID")}
+                      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Label className="text-xs font-semibold whitespace-nowrap">
+                              {isPureMode ? (
+                                <>
+                                  Nominal Biaya Jasa Murni (Rp){" "}
+                                  <span className="text-destructive">*</span>
+                                </>
+                              ) : (
+                                <>Biaya Jasa Pemasangan / Kerja (Rp)</>
+                              )}
+                            </Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={techLaborCost || ""}
+                              onChange={(e) => setTechLaborCost(Number(e.target.value) || 0)}
+                              placeholder={isPureMode ? "Wajib > 0" : "Opsional (0 jika inklusif)"}
+                              className={`h-8 text-xs w-44 font-bold ${
+                                estimateHighlight && isPureMode && Number(techLaborCost) <= 0
+                                  ? "border-destructive ring-1 ring-destructive"
+                                  : ""
+                              }`}
+                            />
+                            {techLaborCost > 0 && (
+                              <span className="text-xs text-muted-foreground font-mono">
+                                = Rp {techLaborCost.toLocaleString("id-ID")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            {isPureMode
+                              ? "Wajib diisi (> Rp 0) bersama Keterangan Tindakan Perbaikan sebelum keluar dari status Diagnosa."
+                              : "Biaya jasa bersifat opsional jika seluruh biaya sudah termasuk dalam item sparepart di atas."}
+                          </p>
+                        </div>
+
+                        <Button
+                          size="sm"
+                          onClick={handleSaveActionNote}
+                          disabled={savingActionLoading}
+                          className="text-xs h-8 gap-1.5 self-end sm:self-auto gradient-primary"
+                        >
+                          <CheckCircle className="h-3.5 w-3.5" />
+                          <span>{savingActionLoading ? "Menyimpan..." : "Simpan Tindakan & Estimasi"}</span>
+                        </Button>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-border/60 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-muted-foreground">
+                          Estimasi Total Biaya (Sparepart + Jasa):
                         </span>
-                      )}
+                        <span className="text-sm font-bold font-mono text-emerald-500">
+                          Rp {totalEstimate.toLocaleString("id-ID")}
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Keterangan tindakan &amp; estimasi biaya (&gt; Rp 0) wajib diisi sebelum status <strong>Menunggu Persetujuan Pelanggan</strong>.
-                    </p>
-                  </div>
-
-                  <Button
-                    size="sm"
-                    onClick={handleSaveActionNote}
-                    disabled={savingActionLoading}
-                    className="text-xs h-8 gap-1.5 self-end sm:self-auto gradient-primary"
-                  >
-                    <CheckCircle className="h-3.5 w-3.5" />
-                    <span>{savingActionLoading ? "Menyimpan..." : "Simpan Tindakan & Estimasi"}</span>
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-lg bg-muted/30 border space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-semibold text-foreground">
-                    Catatan Teknis &amp; Estimasi Biaya Jasa (View-Only)
-                  </span>
-                  {!isTechnician && (
-                    <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
-                      Khusus Role Teknisi
-                    </Badge>
+                  ) : (
+                    <div className="p-3.5 rounded-lg bg-muted/30 border space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-semibold text-foreground">
+                          Keterangan Tindakan Perbaikan &amp; Estimasi Biaya (View-Only)
+                        </span>
+                        {!isTechnician && (
+                          <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                            Khusus Role Teknisi
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-muted-foreground whitespace-pre-wrap">
+                        {techActionNote.trim() || "Belum ada catatan tindakan teknis dari teknisi."}
+                      </p>
+                      <div className="pt-1.5 border-t border-border/60 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Subtotal Sparepart Aktif:</span>
+                          <span className="font-mono text-foreground">
+                            Rp {activePartsSubtotal.toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Biaya Jasa / Estimasi Kerja:</span>
+                          <span className="font-mono text-foreground">
+                            Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-border/60">
+                          <span className="font-semibold text-foreground">Estimasi Total Biaya:</span>
+                          <span className="font-bold font-mono text-emerald-500">
+                            Rp {totalEstimate.toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   )}
-                </div>
-                <p className="text-muted-foreground whitespace-pre-wrap">
-                  {techActionNote.trim() || "Belum ada catatan tindakan teknis dari teknisi."}
-                </p>
-                <div className="pt-1 border-t border-border/60 flex items-center justify-between">
-                  <span className="text-muted-foreground">Biaya Jasa / Estimasi Kerja:</span>
-                  <span className="font-bold font-mono text-foreground">
-                    Rp {Number(techLaborCost || 0).toLocaleString("id-ID")}
-                  </span>
-                </div>
-              </div>
-            )}
+                </>
+              );
+            })()}
           </CardContent>
         </Card>
 
@@ -3858,6 +4109,14 @@ export default function OrderDetailPage() {
                       if (target === "Cancelled") {
                         setOwnerSelectValue("");
                         setCancelDialogOpen(true);
+                        return;
+                      }
+                      if (
+                        order.status === "Diagnosa" &&
+                        TARGET_POST_DIAGNOSIS_STATUSES.includes(target) &&
+                        !validatePostDiagnosisEstimation(target)
+                      ) {
+                        setOwnerSelectValue("");
                         return;
                       }
                       setOwnerRollbackTarget(target);
@@ -4653,6 +4912,7 @@ export default function OrderDetailPage() {
           );
           setTicketSpareparts(updated);
           setIsPureService(false);
+          setEstimationCategory("sparepart");
           setOrder((prev: any) => ({
             ...prev,
             unit_checks: {
