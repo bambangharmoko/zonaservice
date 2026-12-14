@@ -434,7 +434,8 @@ export default function OrdersPage() {
     const showCancelPickupAction = activeFilter === "cancel" && o.status === "Cancelled" && !o.is_picked_up;
     const isWaitingCustomerApproval = o.status === "Menunggu Persetujuan Pelanggan";
     const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status);
-    const isLateUpdate = showUpdateAge && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
+    const slaLimitMs = o.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const isLateUpdate = showUpdateAge && Date.now() - new Date(o.updated_at).getTime() > slaLimitMs;
 
     return (
       <Card key={o.id} className="hover:shadow-md transition-all duration-200">
@@ -708,9 +709,9 @@ export default function OrdersPage() {
                       {myTickets.filter((o) => o.status === "Diterima").length} baru
                     </span>
                   )}
-                  {myTickets.filter((o) => ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000).length > 0 && (
+                  {myTickets.filter((o) => ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > (o.status === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000).length > 0 && (
                     <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">
-                      {myTickets.filter((o) => ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000).length}
+                      {myTickets.filter((o) => ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > (o.status === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000).length}
                     </span>
                   )}
                 </TabsTrigger>

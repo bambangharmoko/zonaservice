@@ -76,8 +76,8 @@ Deno.serve(async (req) => {
       "Perbaikan",
     ];
 
-    // Ambil semua tiket aktif yang belum diupdate > 24 jam dan sudah ditugaskan ke teknisi
-    const { data: staleOrders, error: staleError } = await supabase
+    // Ambil semua tiket aktif yang melewati SLA (24 jam umum; 72 jam / 3 hari khusus Menunggu Sparepart)
+    const { data: rawStaleOrders, error: staleError } = await supabase
       .from("service_orders")
       .select("id, ticket_number, customer_name, device_brand, device_model, status, assigned_technician, updated_at")
       .in("status", staleStatuses)
@@ -87,9 +87,15 @@ Deno.serve(async (req) => {
 
     if (staleError) throw staleError;
 
-    if (!staleOrders || staleOrders.length === 0) {
+    const nowMs = Date.now();
+    const staleOrders = (rawStaleOrders || []).filter((ord) => {
+      const limitMs = ord.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+      return nowMs - new Date(ord.updated_at).getTime() > limitMs;
+    });
+
+    if (staleOrders.length === 0) {
       return new Response(
-        JSON.stringify({ ok: true, reminded: 0, message: "Tidak ada tiket tertunda > 24 jam yang ditugaskan ke teknisi." }),
+        JSON.stringify({ ok: true, reminded: 0, message: "Tidak ada tiket yang melewati SLA reminder." }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }

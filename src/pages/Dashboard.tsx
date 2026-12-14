@@ -156,7 +156,8 @@ export default function DashboardHome() {
   const staleTechOrders = allOrders
     .filter((o) => {
       const staleStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
-      return isTechnician && o.assigned_technician === user?.id && staleStatuses.includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > 24 * 60 * 60 * 1000;
+      const thresholdMs = o.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+      return isTechnician && o.assigned_technician === user?.id && staleStatuses.includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > thresholdMs;
     })
     .sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
 

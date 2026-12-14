@@ -355,6 +355,7 @@ export default function OrderDetailPage() {
   const [accAnnouncementQuoteNo, setAccAnnouncementQuoteNo] = useState<string>("");
   const accToastShownRef = useRef<string | null>(null);
   const [startingRepair, setStartingRepair] = useState(false);
+  const [isStartWorkModalOpen, setIsStartWorkModalOpen] = useState(false);
   const [completeRepairConfirmOpen, setCompleteRepairConfirmOpen] = useState(false);
   const [completingRepair, setCompletingRepair] = useState(false);
   const [statusActionsHighlight, setStatusActionsHighlight] = useState(false);
@@ -1090,10 +1091,12 @@ export default function OrderDetailPage() {
   const isMyTicket = isTechnician && order.assigned_technician === user?.id;
   const isWaitingCustomerApproval = order.status === "Menunggu Persetujuan Pelanggan";
   const staleTechnicianStatuses = ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
+  const slaThresholdMs =
+    order.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
   const isOrderLate =
     !isWaitingCustomerApproval &&
     staleTechnicianStatuses.includes(order.status) &&
-    Date.now() - new Date(order.updated_at).getTime() > 24 * 60 * 60 * 1000;
+    Date.now() - new Date(order.updated_at).getTime() > slaThresholdMs;
   const isStaleTechnicianTicket = isMyTicket && isOrderLate;
   const hasDelayReason = Boolean(((order as any).update_delay_reason || delayReason).trim());
   const shouldLockStatusForDelayReason = isStaleTechnicianTicket && !hasDelayReason;
@@ -1248,32 +1251,45 @@ export default function OrderDetailPage() {
     return false;
   };
 
-  const handleStartUnitRepair = async () => {
+  const handleStartServiceClick = () => {
+    if (!order || !user) return;
+    if (!assertTechnicianProgressAccess()) return;
+    if (triggerQuotationLockIfNeeded()) return;
+    if (order.status === "Disetujui Pelanggan") {
+      setIsStartWorkModalOpen(true);
+      return;
+    }
+    void handleConfirmStartWorkTarget("Perbaikan");
+  };
+
+  const handleConfirmStartWorkTarget = async (
+    targetStatus: "Menunggu Sparepart" | "Perbaikan"
+  ) => {
     if (!order || !user) return;
     if (!assertTechnicianProgressAccess()) return;
     if (triggerQuotationLockIfNeeded()) return;
 
+    setIsStartWorkModalOpen(false);
     setStartingRepair(true);
     try {
+      const nowIso = new Date().toISOString();
       const prevChecks = (order.unit_checks || {}) as Record<string, any>;
       const nextChecks = {
         ...prevChecks,
         _show_acc_popup: false,
-        _repair_started_at: new Date().toISOString(),
+        ...(targetStatus === "Perbaikan"
+          ? { _repair_started_at: nowIso }
+          : { _waiting_sparepart_started_at: nowIso }),
       };
-
-      const exitCustomerApprovalReset =
-        order.status === "Menunggu Persetujuan Pelanggan"
-          ? { update_delay_reason: null, updated_at: new Date().toISOString() }
-          : {};
 
       const { error: updateErr } = await supabase
         .from("service_orders")
         .update({
-          status: "Perbaikan" as any,
+          status: targetStatus as any,
           show_acc_popup: false,
+          update_delay_reason: null,
+          updated_at: nowIso,
           unit_checks: nextChecks as any,
-          ...exitCustomerApprovalReset,
         } as any)
         .eq("id", order.id);
 
@@ -1281,7 +1297,8 @@ export default function OrderDetailPage() {
         const { error: fallbackErr } = await supabase
           .from("service_orders")
           .update({
-            status: "Perbaikan" as any,
+            status: targetStatus as any,
+            updated_at: nowIso,
             unit_checks: nextChecks as any,
           })
           .eq("id", order.id);
@@ -1292,11 +1309,15 @@ export default function OrderDetailPage() {
         }
       }
 
+      const logDesc =
+        targetStatus === "Menunggu Sparepart"
+          ? "[MENUNGGU SPAREPART] Pelanggan menyetujui estimasi. Teknisi menandai unit menunggu pengadaan/kedatangan sparepart (SLA normal 3 hari)."
+          : "[MULAI PENGERJAAN] Teknisi mulai mengerjakan fisik unit setelah persetujuan pelanggan (Dalam Pengerjaan).";
+
       await insertServiceUpdate({
         order_id: order.id,
-        status: "Perbaikan" as any,
-        description:
-          "[MULAI PENGERJAAN] Teknisi mulai mengerjakan fisik unit setelah persetujuan pelanggan (Dalam Pengerjaan).",
+        status: targetStatus as any,
+        description: logDesc,
         updated_by: user.id,
       });
 
@@ -1304,14 +1325,20 @@ export default function OrderDetailPage() {
         prev
           ? {
               ...prev,
-              status: "Perbaikan",
+              status: targetStatus,
               show_acc_popup: false,
+              update_delay_reason: null,
+              updated_at: nowIso,
               unit_checks: nextChecks,
             }
           : prev
       );
 
-      toast.success("Status diperbarui: Unit dalam pengerjaan teknisi.");
+      toast.success(
+        targetStatus === "Menunggu Sparepart"
+          ? "Status diperbarui: Menunggu Sparepart (SLA normal 3 hari)."
+          : "Status diperbarui: Unit dalam pengerjaan teknisi."
+      );
       await fetchData();
     } catch (err: any) {
       handleSupabaseStatusError(err);
@@ -4077,12 +4104,12 @@ export default function OrderDetailPage() {
                   </Badge>
                   <Button
                     type="button"
-                    onClick={handleStartUnitRepair}
+                    onClick={handleStartServiceClick}
                     disabled={startingRepair || Boolean(pendingQuotationLock) || shouldLockStatusForDelayReason}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 shadow-sm px-5"
                   >
                     <Wrench className="h-4 w-4 shrink-0" />
-                    <span>{startingRepair ? "Memproses..." : "Mulai Pengerjaan Unit"}</span>
+                    <span>{startingRepair ? "Memproses..." : "Mulai Mengerjakan Tiket Service"}</span>
                   </Button>
                 </div>
               ) : isInRepairStatus(order.status) ? (
@@ -5649,6 +5676,78 @@ export default function OrderDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Modal Pilihan Tujuan Status saat Teknisi Mulai Mengerjakan Tiket Service dari "Disetujui Pelanggan" */}
+      <Dialog open={isStartWorkModalOpen} onOpenChange={setIsStartWorkModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Wrench className="h-5 w-5 text-emerald-500 shrink-0" />
+              <span>Pilih Tahap Pengerjaan Selanjutnya</span>
+            </DialogTitle>
+            <DialogDescription>
+              Pelanggan telah menyetujui estimasi servis. Pilih kondisi kesiapan pengerjaan untuk tiket ini:
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <button
+              type="button"
+              disabled={startingRepair}
+              onClick={() => void handleConfirmStartWorkTarget("Menunggu Sparepart")}
+              className="w-full text-left p-3.5 rounded-lg border border-amber-500/40 bg-amber-500/5 hover:bg-amber-500/15 hover:border-amber-500 transition-all space-y-1 disabled:opacity-50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-foreground">
+                  A. Menunggu Sparepart
+                </span>
+                <Badge
+                  variant="outline"
+                  className="text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400"
+                >
+                  SLA Normal 3 Hari
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Komponen/sparepart perlu dipesan atau ditunggu terlebih dahulu (SLA normal 3 hari).
+              </p>
+            </button>
+
+            <button
+              type="button"
+              disabled={startingRepair}
+              onClick={() => void handleConfirmStartWorkTarget("Perbaikan")}
+              className="w-full text-left p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/5 hover:bg-emerald-500/15 hover:border-emerald-500 transition-all space-y-1 disabled:opacity-50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-foreground">
+                  B. Perbaikan
+                </span>
+                <Badge
+                  variant="outline"
+                  className="text-[10px] border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                >
+                  Kerjakan Langsung
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Sparepart tersedia atau jasa teknis langsung mulai dikerjakan sekarang.
+              </p>
+            </button>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsStartWorkModalOpen(false)}
+              disabled={startingRepair}
+            >
+              Batal
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Owner-Only Modal: Edit Masa Garansi Tiket Status "Close" */}
       {hasRole("owner") && order.status === "Close" && (() => {

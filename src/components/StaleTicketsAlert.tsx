@@ -46,15 +46,20 @@ export function StaleTicketsAlert() {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const activeStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
 
-    const { data: orders } = await supabase
+    const { data: rawOrders } = await supabase
       .from("service_orders")
       .select("id, ticket_number, customer_name, status, updated_at, assigned_technician")
       .is("deleted_at", null)
       .in("status", activeStatuses)
       .lt("updated_at", oneDayAgo);
 
-    if (!orders || orders.length === 0) {
-      if (manual) toast.info("Tidak ada tiket tertunda lebih dari 24 jam.");
+    const orders = (rawOrders || []).filter((o) => {
+      const limitMs = o.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+      return Date.now() - new Date(o.updated_at).getTime() > limitMs;
+    });
+
+    if (orders.length === 0) {
+      if (manual) toast.info("Tidak ada tiket yang melewati batas waktu SLA.");
       return;
     }
 
