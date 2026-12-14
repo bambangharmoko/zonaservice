@@ -2460,7 +2460,23 @@ export const financeService = {
 
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
-    const updatedParts = [...currentParts, newPart];
+    const existingIndex = currentParts.findIndex(
+      (p) => p.product_id === product.id && p.status !== "cancelled"
+    );
+
+    const updatedParts =
+      existingIndex >= 0
+        ? currentParts.map((p, idx) =>
+            idx === existingIndex
+              ? {
+                  ...p,
+                  quantity: Number(p.quantity || 0) + quantity,
+                  stock_deducted: Boolean(p.stock_deducted) || deductQty > 0,
+                  stock_deducted_qty: Number(p.stock_deducted_qty || 0) + deductQty,
+                }
+              : p
+          )
+        : [...currentParts, newPart];
     const approvedPartsTotal = updatedParts
       .filter((p) => p.status !== "cancelled")
       .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useParams, useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
@@ -62,6 +62,7 @@ import {
   ShieldCheck,
   XCircle,
   RotateCcw,
+  Search,
 } from "lucide-react";
 import { UnifiedInventoryModal } from "@/components/finance/UnifiedInventoryForm";
 import {
@@ -363,8 +364,8 @@ export default function OrderDetailPage() {
   const [availableProducts, setAvailableProducts] = useState<FinanceProduct[]>([]);
   const [addPartModalOpen, setAddPartModalOpen] = useState(false);
   const [newPartModalOpen, setNewPartModalOpen] = useState(false);
-  const [selectedProductId, setSelectedProductId] = useState<string>("");
-  const [partQty, setPartQty] = useState<number>(1);
+  const [stockSearchQuery, setStockSearchQuery] = useState("");
+  const stockSearchInputRef = useRef<HTMLInputElement>(null);
   const [addingPartLoading, setAddingPartLoading] = useState(false);
   const [togglingPartId, setTogglingPartId] = useState<string | null>(null);
   const [estimateHighlight, setEstimateHighlight] = useState<boolean>(false);
@@ -380,35 +381,44 @@ export default function OrderDetailPage() {
     return true;
   };
 
+  const filteredInventoryItems = useMemo(() => {
+    const keyword = stockSearchQuery.trim().toLowerCase();
+    if (!keyword) return availableProducts;
+    return availableProducts.filter((item) => {
+      const matchName = item.name?.toLowerCase().includes(keyword);
+      const matchSku = item.sku?.toLowerCase().includes(keyword);
+      const matchCategory = item.category?.toLowerCase().includes(keyword);
+      const matchBrand = (item as any).brand?.toLowerCase?.().includes(keyword);
+      return Boolean(matchName || matchSku || matchCategory || matchBrand);
+    });
+  }, [availableProducts, stockSearchQuery]);
+
   const handleOpenAddPart = async () => {
     if (!assertTechnicianProgressAccess()) return;
     try {
       const prods = await financeService.getProducts();
       setAvailableProducts(prods);
-      if (prods.length > 0) setSelectedProductId(prods[0].id);
-      setPartQty(1);
+      setStockSearchQuery("");
       setAddPartModalOpen(true);
+      window.setTimeout(() => stockSearchInputRef.current?.focus(), 60);
     } catch (err: any) {
       toast.error("Gagal memuat daftar stok barang");
     }
   };
 
-  const handleAddSparepart = async () => {
+  const handlePickStockProduct = async (prod: FinanceProduct) => {
     if (!assertTechnicianProgressAccess()) return;
-    if (!selectedProductId || !order) return;
-    const prod = availableProducts.find((p) => p.id === selectedProductId);
-    if (!prod) {
-      toast.error("Barang tidak ditemukan");
-      return;
-    }
-    if (partQty <= 0) {
-      toast.error("Kuantitas harus minimal 1");
+    if (!order || addingPartLoading) return;
+    const isServiceItem = Boolean(prod.is_service || prod.category === "Jasa");
+    const stockAvailable = Math.max(0, Number(prod.stock) || 0);
+    if (!isServiceItem && stockAvailable <= 0) {
+      toast.error(`Stok "${prod.name}" habis (0). Gunakan '+ Input Barang / Jasa Baru' untuk input manual.`);
       return;
     }
 
     setAddingPartLoading(true);
     try {
-      const updated = await financeService.addSparepartToTicket(order, prod, partQty, user?.id);
+      const updated = await financeService.addSparepartToTicket(order, prod, 1, user?.id);
       setTicketSpareparts(updated);
       setOrder((prev: any) => ({
         ...prev,
@@ -417,13 +427,12 @@ export default function OrderDetailPage() {
           _used_spareparts: updated,
         },
       }));
-      const isServiceItem = Boolean(prod.is_service || prod.category === "Jasa");
-      const deducted = isServiceItem ? 0 : Math.min(Math.max(0, prod.stock), partQty);
       toast.success(
-        deducted > 0
-          ? `Item "${prod.name}" berhasil ditambahkan & stok terpotong (-${deducted})`
-          : `Item "${prod.name}" berhasil ditambahkan ke estimasi tiket`
+        isServiceItem
+          ? `Layanan "${prod.name}" berhasil ditambahkan ke estimasi`
+          : `Item "${prod.name}" ditambahkan ke estimasi (stok tersisa: ${Math.max(0, stockAvailable - 1)})`
       );
+      setStockSearchQuery("");
       setAddPartModalOpen(false);
     } catch (err: any) {
       toast.error(err.message || "Gagal menambahkan item");
@@ -4612,127 +4621,163 @@ export default function OrderDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Pilih Sparepart dari Stok Inventaris (Dashboard Teknisi & Admin) */}
-      <Dialog open={addPartModalOpen} onOpenChange={setAddPartModalOpen}>
-        <DialogContent className="max-w-md">
+      {/* Dialog: Pencarian Langsung Item Stok (Tanpa Dropdown) */}
+      <Dialog
+        open={addPartModalOpen}
+        onOpenChange={(open) => {
+          setAddPartModalOpen(open);
+          if (!open) setStockSearchQuery("");
+        }}
+      >
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Wrench className="h-5 w-5 text-emerald-500" />
-              <span>Pilih / Tambah Komponen &amp; Jasa Estimasi</span>
+              <Search className="h-5 w-5 text-emerald-500" />
+              <span>Cari &amp; Tambah dari Stok Master</span>
             </DialogTitle>
             <DialogDescription>
-              Pilih barang/jasa dari Master Stok (termasuk stok 0) atau buat item baru on-the-fly yang langsung tersinkronisasi ke Master Stok.
+              Ketik nama sparepart, kode/SKU, atau kategori untuk menambahkan langsung ke daftar estimasi.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2 text-xs">
-            <div className="flex justify-end">
+          <div className="space-y-3 py-1 text-xs">
+            <div className="relative">
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                ref={stockSearchInputRef}
+                autoFocus
+                type="text"
+                value={stockSearchQuery}
+                onChange={(e) => setStockSearchQuery(e.target.value)}
+                placeholder="Ketik nama sparepart, kode/SKU, atau kategori..."
+                className="pl-9 h-10 text-xs sm:text-sm"
+              />
+            </div>
+
+            {filteredInventoryItems.length === 0 ? (
+              <div className="p-5 rounded-lg border border-dashed border-border bg-muted/30 text-center space-y-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Sparepart tidak ditemukan di stok. Gunakan tombol{" "}
+                  <strong className="text-foreground">&apos;+ Input Barang / Jasa Baru&apos;</strong>{" "}
+                  untuk input manual.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setAddPartModalOpen(false);
+                    setNewPartModalOpen(true);
+                  }}
+                  className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ Input Barang / Jasa Baru</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto divide-y divide-border/60 border rounded-lg bg-card">
+                {filteredInventoryItems.map((p) => {
+                  const isSvc = Boolean(p.is_service || p.category === "Jasa");
+                  const stockQty = Math.max(0, Number(p.stock) || 0);
+                  const isOutOfStock = !isSvc && stockQty <= 0;
+                  const existingInTicket = ticketSpareparts.find(
+                    (sp) => sp.product_id === p.id && sp.status !== "cancelled"
+                  );
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={isOutOfStock || addingPartLoading}
+                      onClick={() => void handlePickStockProduct(p)}
+                      className={`w-full text-left p-3 flex items-center justify-between gap-3 transition-colors ${
+                        isOutOfStock
+                          ? "opacity-60 cursor-not-allowed bg-muted/20"
+                          : "hover:bg-emerald-500/10 cursor-pointer"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-foreground truncate text-xs sm:text-sm">
+                            {p.name}
+                          </span>
+                          {p.sku && (
+                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                              {p.sku}
+                            </span>
+                          )}
+                          {existingInTicket && (
+                            <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">
+                              +{existingInTicket.quantity} di tiket
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                          <span>{p.category}</span>
+                          <span>•</span>
+                          <span className="font-semibold text-emerald-500 font-mono">
+                            Rp {Number(p.selling_price || 0).toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {isSvc ? (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] border-indigo-400/40 bg-indigo-500/10 text-indigo-400"
+                          >
+                            Jasa
+                          </Badge>
+                        ) : isOutOfStock ? (
+                          <Badge
+                            variant="destructive"
+                            className="text-[10px] font-semibold"
+                          >
+                            Stok Habis (0)
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          >
+                            Stok: {stockQty}
+                          </Badge>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-muted-foreground">
+                Klik item untuk langsung menambahkan (+1 qty).
+              </span>
               <Button
                 type="button"
+                variant="link"
                 size="sm"
+                className="h-auto p-0 text-xs text-blue-500"
                 onClick={() => {
                   setAddPartModalOpen(false);
                   setNewPartModalOpen(true);
                 }}
-                className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>+ Input Barang / Jasa Baru (Auto-Sync Master Stok)</span>
+                + Input Barang / Jasa Baru
               </Button>
             </div>
-
-            {availableProducts.length === 0 ? (
-              <div className="p-4 rounded-lg bg-muted text-center text-muted-foreground">
-                Belum ada item di Master Stok Barang. Klik tombol biru di atas untuk membuat item baru.
-              </div>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Pilih Barang / Jasa dari Master Stok</Label>
-                  <Select value={selectedProductId} onValueChange={setSelectedProductId}>
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Pilih barang / jasa..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableProducts.map((p) => {
-                        const isSvc = Boolean(p.is_service || p.category === "Jasa");
-                        return (
-                          <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.name}{" "}
-                            {isSvc
-                              ? "(Layanan Jasa)"
-                              : `(Stok: ${p.stock} ${p.unit})`}{" "}
-                            — Rp {p.selling_price.toLocaleString("id-ID")}
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Jumlah / Kuantitas</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={partQty}
-                    onChange={(e) => setPartQty(Math.max(1, Number(e.target.value) || 1))}
-                    className="h-9 text-xs font-bold w-28"
-                  />
-                </div>
-
-                {selectedProductId && (
-                  <div className="p-3 rounded-lg bg-muted/60 border text-[11px] space-y-1">
-                    {(() => {
-                      const p = availableProducts.find((item) => item.id === selectedProductId);
-                      if (!p) return null;
-                      const isSvc = Boolean(p.is_service || p.category === "Jasa");
-                      return (
-                        <>
-                          <p className="font-semibold text-foreground">{p.name}</p>
-                          <div className="flex justify-between text-muted-foreground">
-                            <span>Kategori: {p.category}</span>
-                            <span>
-                              {isSvc ? (
-                                <strong className="text-indigo-400">Layanan Jasa</strong>
-                              ) : (
-                                <>
-                                  Sisa Stok: <strong className="text-foreground">{p.stock} {p.unit}</strong>
-                                </>
-                              )}
-                            </span>
-                          </div>
-                          {!isSvc && p.stock === 0 && (
-                            <p className="text-amber-500 font-medium">
-                              Stok gudang saat ini 0 — tetap dapat ditambahkan ke estimasi tanpa memblokir input.
-                            </p>
-                          )}
-                          <div className="flex justify-between pt-1 border-t border-border/40 font-semibold">
-                            <span>Total Harga:</span>
-                            <span className="text-emerald-400 font-bold">
-                              Rp {(p.selling_price * partQty).toLocaleString("id-ID")}
-                            </span>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-              </>
-            )}
           </div>
 
-          <DialogFooter className="pt-2">
-            <Button variant="outline" size="sm" onClick={() => setAddPartModalOpen(false)}>
-              Batal
-            </Button>
+          <DialogFooter className="pt-1">
             <Button
+              type="button"
+              variant="outline"
               size="sm"
-              onClick={handleAddSparepart}
-              disabled={addingPartLoading || availableProducts.length === 0}
-              className="gradient-primary"
+              onClick={() => setAddPartModalOpen(false)}
             >
-              {addingPartLoading ? "Menyimpan..." : "Tambahkan ke Estimasi"}
+              Tutup
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -4743,7 +4788,7 @@ export default function OrderDetailPage() {
         open={newPartModalOpen}
         onOpenChange={setNewPartModalOpen}
         mode="ticket_estimation"
-        defaultQuantity={partQty}
+        defaultQuantity={1}
         onSuccess={async (createdProd, qty) => {
           if (!order) return;
           const updated = await financeService.addSparepartToTicket(
