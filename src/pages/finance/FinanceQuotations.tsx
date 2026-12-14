@@ -769,7 +769,9 @@ export function QuotationsManagementTab({
                           >
                             {quote.approval_source === "customer_token"
                               ? "Dibatalkan Pelanggan (Via Link Token)"
-                              : "Ditolak"}
+                              : quote.approval_source === "ticket_cancel"
+                                ? "Ditolak (Tiket Dibatalkan)"
+                                : "Ditolak"}
                           </Badge>
                         )}
                         {quote.items?.some((it) => it.status === "cancelled") && (

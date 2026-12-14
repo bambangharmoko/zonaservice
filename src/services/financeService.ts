@@ -821,7 +821,8 @@ export function isQuotationExpired(q: Pick<FinanceQuotation, "status" | "valid_u
 }
 
 export function isQuotationActive(q: Pick<FinanceQuotation, "status" | "valid_until">): boolean {
-  if (q.status !== "sent" && q.status !== "draft") return false;
+  const st = String(q.status || "").toLowerCase();
+  if (st !== "sent" && st !== "draft" && st !== "pending") return false;
   return !isQuotationExpired(q);
 }
 
@@ -889,7 +890,7 @@ export function getTicketPendingQuotation(
 
   if (
     latest &&
-    (latest.status === "sent" || latest.status === "draft") &&
+    (latest.status === "sent" || latest.status === "draft" || latest.status === "pending") &&
     latest.status !== "expired"
   ) {
     const todayStr = new Date().toISOString().split("T")[0];
@@ -4409,6 +4410,95 @@ export const financeService = {
     }
 
     return updatedQuote;
+  },
+
+  async rejectQuotationsOnTicketCancel(
+    ticketId: string,
+    ticketNumber?: string,
+    reason?: string
+  ): Promise<number> {
+    const now = new Date().toISOString();
+    const noteSuffix = reason
+      ? `[Ditolak otomatis karena tiket servis dibatalkan (Cancel): ${reason}]`
+      : "[Ditolak otomatis karena tiket servis dibatalkan (Cancel)]";
+    const normTicketNo = String(ticketNumber || "").trim().toUpperCase();
+    let updatedCount = 0;
+
+    try {
+      const allQuotes = await this.getQuotations();
+      const targets = allQuotes.filter((q) => {
+        const matchesTicket =
+          (ticketId && q.ticket_id === ticketId) ||
+          (normTicketNo && String(q.ticket_number || "").trim().toUpperCase() === normTicketNo);
+        const isFinal =
+          q.status === "rejected" ||
+          q.status === "invoiced" ||
+          q.status === "expired" ||
+          Boolean(q.is_invoiced) ||
+          Boolean(q.is_converted);
+        return matchesTicket && !isFinal;
+      });
+
+      for (const q of targets) {
+        const nextNotes = q.notes
+          ? q.notes.includes("Ditolak otomatis karena tiket servis dibatalkan")
+            ? q.notes
+            : `${q.notes} | ${noteSuffix}`
+          : noteSuffix;
+
+        const { error } = await supabase
+          .from("finance_quotations" as any)
+          .update({
+            status: "rejected",
+            rejected_at: now,
+            approval_source: q.approval_source || "ticket_cancel",
+            ticket_id: q.ticket_id || ticketId,
+            notes: nextNotes,
+            updated_at: now,
+          })
+          .eq("id", q.id);
+
+        if (error && /rejected_at|approval_source/i.test(error.message || "")) {
+          await supabase
+            .from("finance_quotations" as any)
+            .update({
+              status: "rejected",
+              notes: nextNotes,
+              updated_at: now,
+            })
+            .eq("id", q.id);
+        }
+        updatedCount += 1;
+      }
+
+      const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
+      if (localQuotes.length > 0) {
+        const nextLocal = localQuotes.map((q) => {
+          const matchesTicket =
+            (ticketId && q.ticket_id === ticketId) ||
+            (normTicketNo && String(q.ticket_number || "").trim().toUpperCase() === normTicketNo);
+          const isFinal =
+            q.status === "rejected" ||
+            q.status === "invoiced" ||
+            q.status === "expired" ||
+            Boolean(q.is_invoiced) ||
+            Boolean(q.is_converted);
+          if (!matchesTicket || isFinal) return q;
+          return {
+            ...q,
+            status: "rejected" as const,
+            rejected_at: now,
+            approval_source: q.approval_source || "ticket_cancel",
+            updated_at: now,
+          };
+        });
+        setLocal(STORAGE_KEYS.QUOTATIONS, nextLocal);
+      }
+    } catch (err) {
+      console.warn("Failed to reject linked quotations on ticket cancel:", err);
+    }
+
+    return updatedCount;
   },
 
   async dismissTicketAccPopup(
