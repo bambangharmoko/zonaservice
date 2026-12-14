@@ -267,7 +267,7 @@ export const inventoryService = {
   async adjustStock(
     productId: string,
     delta: number,
-    type: "in" | "out" | "adjustment",
+    type: FinanceStockLog["type"],
     notes?: string
   ): Promise<FinanceProduct> {
     const products = await this.getProducts();

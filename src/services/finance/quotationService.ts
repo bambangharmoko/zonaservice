@@ -690,7 +690,7 @@ export const quotationService = {
 
           if (ticketData) {
             try {
-              await financeService.restoreCancelledTicketSpareparts(ticketData);
+              await inventoryService.restoreCancelledTicketSpareparts(ticketData);
             } catch (err) {
               console.warn("Failed to restore spareparts on quotation rejection:", err);
             }
