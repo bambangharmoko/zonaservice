@@ -21,8 +21,9 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 /**
- * Deletes all Cache Storage entries and unregisters Service Workers
+ * Deletes Cache Storage entries and unregisters Service Workers
  * so stale PWA HTML/chunk manifests cannot trap the app in a reload loop.
+ * IMPORTANT: Never call localStorage.clear() here so installed PWA auth session tokens remain intact.
  */
 export async function clearAppCachesAndServiceWorkers(): Promise<void> {
   try {

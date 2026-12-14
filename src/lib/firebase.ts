@@ -187,6 +187,49 @@ export const registerSwAndGetToken = async (): Promise<string | null> => {
   }
 };
 
+/**
+ * Sinkronisasi ulang token FCM secara asinkron (non-blocking) saat PWA terinstal
+ * dibuka kembali dalam kondisi sudah login dan izin notifikasi sudah granted.
+ */
+let lastPwaFcmSyncAt = 0;
+let lastPwaFcmSyncKey = "";
+
+export const syncPwaFcmTokenAsync = async (
+  userId?: string | null,
+  activeRole?: string | null
+): Promise<void> => {
+  if (!isMessagingSupported()) return;
+  try {
+    if (Notification.permission !== "granted") return;
+    const syncKey = `${userId || ""}:${activeRole || ""}`;
+    const now = Date.now();
+    if (syncKey === lastPwaFcmSyncKey && now - lastPwaFcmSyncAt < 15 * 60 * 1000) {
+      return;
+    }
+
+    const token = await registerSwAndGetToken();
+    if (!token) return;
+
+    const { error } = await supabase.functions.invoke("subscribe-staff-push-token", {
+      body: {
+        fcm_token: token,
+        user_agent: navigator.userAgent,
+        active_role: activeRole || null,
+      },
+    });
+    if (!error) {
+      lastPwaFcmSyncKey = syncKey;
+      lastPwaFcmSyncAt = now;
+    }
+  } catch (err) {
+    console.warn("[Firebase] Non-blocking PWA FCM token sync skipped:", err);
+  }
+};
+
+/**
+ * PENTING: Fungsi ini hanya boleh dipanggil saat pengguna menekan tombol Logout secara eksplisit,
+ * JANGAN pernah dipanggil saat window/app ditutup (beforeunload / pagehide).
+ */
 export const unregisterFCMToken = async (): Promise<boolean> => {
   if (!isMessagingSupported()) return false;
   try {

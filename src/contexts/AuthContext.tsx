@@ -1,7 +1,7 @@
 import { createContext, useContext, useCallback, useEffect, useState, useRef, ReactNode } from "react";
 import { User, Session } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
-import { registerSwAndGetToken, unregisterFCMToken, closeAllNotifications, isMessagingSupported } from "@/lib/firebase";
+import { supabase, isInstalledPWA } from "@/integrations/supabase/client";
+import { registerSwAndGetToken, unregisterFCMToken, closeAllNotifications, isMessagingSupported, syncPwaFcmTokenAsync } from "@/lib/firebase";
 import { useQueryClient } from "@tanstack/react-query";
 
 type AppRole = "owner" | "admin" | "technician" | "finance" | "pending";
@@ -35,16 +35,32 @@ const redirectToLogin = () => {
   if (isProtectedPath()) window.location.replace("/login");
 };
 
+const getActiveAuthStorage = (): Storage =>
+  isInstalledPWA() ? window.localStorage : window.sessionStorage;
+
 const extendSessionHint = () => {
-  localStorage.setItem(STAFF_SESSION_VALID_UNTIL_KEY, "true");
+  try {
+    getActiveAuthStorage().setItem(STAFF_SESSION_VALID_UNTIL_KEY, "true");
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const clearSessionHint = () => {
-  localStorage.removeItem(STAFF_SESSION_VALID_UNTIL_KEY);
+  try {
+    window.localStorage.removeItem(STAFF_SESSION_VALID_UNTIL_KEY);
+    window.sessionStorage.removeItem(STAFF_SESSION_VALID_UNTIL_KEY);
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const hasRecentSessionHint = () => {
-  return localStorage.getItem(STAFF_SESSION_VALID_UNTIL_KEY) === "true";
+  try {
+    return getActiveAuthStorage().getItem(STAFF_SESSION_VALID_UNTIL_KEY) === "true";
+  } catch {
+    return false;
+  }
 };
 
 const PROFILE_CACHE_KEY = "sk-staff-profile-cache";
@@ -52,7 +68,7 @@ const ROLES_CACHE_KEY = "sk-staff-roles-cache";
 
 const getCachedProfile = () => {
   try {
-    return JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || "null");
+    return JSON.parse(getActiveAuthStorage().getItem(PROFILE_CACHE_KEY) || "null");
   } catch {
     return null;
   }
@@ -60,7 +76,7 @@ const getCachedProfile = () => {
 
 const getCachedRoles = (): AppRole[] => {
   try {
-    return JSON.parse(localStorage.getItem(ROLES_CACHE_KEY) || "[]");
+    return JSON.parse(getActiveAuthStorage().getItem(ROLES_CACHE_KEY) || "[]");
   } catch {
     return [];
   }
@@ -68,29 +84,54 @@ const getCachedRoles = (): AppRole[] => {
 
 const cacheProfileAndRoles = (profile: any, roles: AppRole[]) => {
   try {
-    if (profile) localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
-    if (roles) localStorage.setItem(ROLES_CACHE_KEY, JSON.stringify(roles));
+    const storage = getActiveAuthStorage();
+    if (profile) storage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+    if (roles) storage.setItem(ROLES_CACHE_KEY, JSON.stringify(roles));
   } catch (err) {
     console.error("Failed to cache profile/roles", err);
   }
 };
 
 const clearCachedProfileAndRoles = () => {
-  localStorage.removeItem(PROFILE_CACHE_KEY);
-  localStorage.removeItem(ROLES_CACHE_KEY);
+  try {
+    window.localStorage.removeItem(PROFILE_CACHE_KEY);
+    window.localStorage.removeItem(ROLES_CACHE_KEY);
+    window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+    window.sessionStorage.removeItem(ROLES_CACHE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const getPersistedSession = (): Session | null => {
-  const key = Object.keys(localStorage).find((item) => item.startsWith("sb-") && item.endsWith("-auth-token"));
-  if (!key) return null;
-
   try {
-    const parsed = JSON.parse(localStorage.getItem(key) || "null");
+    const storage = getActiveAuthStorage();
+    const key = Object.keys(storage).find(
+      (item) => item.startsWith("sb-") && item.endsWith("-auth-token")
+    );
+    if (!key) return null;
+
+    const parsed = JSON.parse(storage.getItem(key) || "null");
     const candidate = parsed?.currentSession || parsed?.session || parsed;
-    return candidate?.access_token && candidate?.refresh_token && candidate?.user ? (candidate as Session) : null;
+    return candidate?.access_token && candidate?.refresh_token && candidate?.user
+      ? (candidate as Session)
+      : null;
   } catch {
     return null;
   }
+};
+
+const isExplicitRevokedAuthError = (error: unknown): boolean => {
+  const msg = String((error as { message?: string; code?: string })?.message || "").toLowerCase();
+  const code = String((error as { code?: string })?.code || "").toLowerCase();
+  return (
+    code === "user_not_found" ||
+    code === "user_banned" ||
+    msg.includes("user not found") ||
+    msg.includes("user is banned") ||
+    msg.includes("account disabled") ||
+    msg.includes("user from sub claim in jwt does not exist")
+  );
 };
 
 const shouldRefreshSession = (candidate: Session | null) => {
@@ -261,12 +302,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(persistedSession.user);
         }
 
-        if (shouldRefreshSession(sessionRef.current || persistedSession)) {
-          await withTimeout(supabase.auth.refreshSession(), SESSION_CHECK_TIMEOUT_MS).catch(() => null);
+        if (shouldRefreshSession(sessionRef.current || persistedSession) && navigator.onLine) {
+          const refreshRes = await withTimeout(supabase.auth.refreshSession(), SESSION_CHECK_TIMEOUT_MS).catch(() => null);
+          if (refreshRes?.error && isExplicitRevokedAuthError(refreshRes.error)) {
+            await supabase.auth.signOut().catch(() => null);
+            return;
+          }
         }
 
         const { data: { session }, error } = await withTimeout(supabase.auth.getSession(), SESSION_CHECK_TIMEOUT_MS);
-        if (error) throw error;
+        if (error) {
+          if (isExplicitRevokedAuthError(error)) {
+            await supabase.auth.signOut().catch(() => null);
+            return;
+          }
+          throw error;
+        }
         if (!mounted) return;
         if (session?.user) {
           extendSessionHint();
@@ -278,19 +329,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await fetchUserData(session.user.id);
           }
         } else if (persistedSession?.user) {
+          // Pertahankan sesi terakhir saat token/jaringan belum selesai refresh tanpa memanggil signOut
           extendSessionHint();
           if (sessionRef.current?.access_token !== persistedSession.access_token) {
             setSession(persistedSession);
             setUser(persistedSession.user);
           }
-          
+
           const cachedProfile = getCachedProfile();
           const cachedRoles = getCachedRoles();
           if (cachedProfile && !profileRef.current) {
             setProfile(cachedProfile);
             setRoles(cachedRoles);
           }
-          if (!profileRef.current || !initializedRef.current) {
+          if ((!profileRef.current || !initializedRef.current) && navigator.onLine) {
             await fetchUserData(persistedSession.user.id);
           }
         } else {
@@ -305,20 +357,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         console.error("Session validation check:", error);
         const fallbackSession = sessionRef.current || getPersistedSession();
+        // Gangguan jaringan sementara TIDAK boleh memanggil supabase.auth.signOut()
         if (mounted && fallbackSession?.user) {
           extendSessionHint();
           if (sessionRef.current?.access_token !== fallbackSession.access_token) {
             setSession(fallbackSession);
             setUser(fallbackSession.user);
           }
-          
+
           const cachedProfile = getCachedProfile();
           const cachedRoles = getCachedRoles();
           if (cachedProfile && !profileRef.current) {
             setProfile(cachedProfile);
             setRoles(cachedRoles);
           }
-          if (!profileRef.current) {
+          if (!profileRef.current && navigator.onLine) {
             void fetchUserData(fallbackSession.user.id);
           }
         } else if (mounted) {
@@ -336,17 +389,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && isProtectedPath()) {
+      if (document.visibilityState !== "visible") return;
+      if (isInstalledPWA()) {
+        // Silent refresh ringan di latar belakang khusus mode PWA terinstal tanpa reload halaman
+        withTimeout(supabase.auth.getSession(), SESSION_CHECK_TIMEOUT_MS)
+          .then(({ data }) => {
+            if (!mounted) return;
+            if (data?.session?.user) {
+              extendSessionHint();
+              if (sessionRef.current?.access_token !== data.session.access_token) {
+                setSession(data.session);
+                setUser(data.session.user);
+              }
+            }
+          })
+          .catch(() => {
+            // Abaikan error jaringan sementara; pertahankan sesi saat ini
+          });
+      }
+      if (isProtectedPath()) {
         void checkSession(false);
+      }
+    };
+
+    const handleOnlineRecover = () => {
+      if (userRef.current || sessionRef.current || getPersistedSession()) {
+        void checkSession(true);
       }
     };
 
     void checkSession(true);
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnlineRecover);
 
     return () => {
       mounted = false;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnlineRecover);
       subscription.unsubscribe();
     };
   }, [fetchUserData]);
@@ -381,10 +460,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSessionHint();
     clearCachedProfileAndRoles();
     try {
-      Object.keys(localStorage).forEach((k) => {
-        if (k.startsWith("sb-") && k.endsWith("-auth-token")) {
-          localStorage.removeItem(k);
-        }
+      [window.localStorage, window.sessionStorage].forEach((store) => {
+        Object.keys(store).forEach((k) => {
+          if (k.startsWith("sb-") && k.endsWith("-auth-token")) {
+            store.removeItem(k);
+          }
+        });
       });
       sessionStorage.removeItem("zontra_ai_chat_history_v3");
     } catch {
@@ -398,6 +479,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasRole = useCallback((role: AppRole) => roles.includes(role), [roles]);
   const isApproved = profile?.is_approved === true;
+
+  // Non-blocking async FCM re-sync saat PWA terinstal dibuka kembali dalam kondisi login
+  useEffect(() => {
+    if (!isAuthInitialized || !user?.id || !session?.access_token || !isApproved) return;
+    if (!isInstalledPWA()) return;
+
+    const activeRole = roles.includes("owner")
+      ? "owner"
+      : roles.includes("admin")
+        ? "admin"
+        : roles.includes("finance")
+          ? "finance"
+          : roles.includes("technician")
+            ? "technician"
+            : null;
+
+    const timerId = window.setTimeout(() => {
+      void syncPwaFcmTokenAsync(user.id, activeRole);
+    }, 800);
+
+    return () => window.clearTimeout(timerId);
+  }, [isAuthInitialized, isApproved, roles, session?.access_token, user?.id]);
 
   // Realtime subscription for account deletion or revocation (deferred until auth hydration completes)
   useEffect(() => {

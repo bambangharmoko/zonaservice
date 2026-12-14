@@ -20,7 +20,7 @@ declare const self: ServiceWorkerGlobalScope;
 // Workbox akan mengisi array ini saat build
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Hapus cache dari versi lama
+// Hapus cache aset versi lama saja (tidak menyentuh token sesi login di localStorage klien)
 cleanupOutdatedCaches();
 
 // ── Bypass WebSocket / Supabase Realtime completely in PWA Service Worker ──
@@ -123,12 +123,13 @@ registerRoute(
   })
 );
 
-// 4. Supabase REST API — NetworkFirst (data real-time), fallback ke cache (skip realtime/ws)
+// 4. Supabase REST API — NetworkFirst (data real-time), fallback ke cache (selalu bypass auth & realtime/ws)
 registerRoute(
   ({ url, request }) =>
     request.method === "GET" &&
     url.hostname.includes("supabase.co") &&
     url.pathname.includes("/rest/") &&
+    !url.pathname.includes("/auth/") &&
     !url.pathname.includes("/realtime/"),
   new NetworkFirst({
     cacheName: "supabase-api",
