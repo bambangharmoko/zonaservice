@@ -64,10 +64,18 @@ export default function LoginPage() {
         { _identifier: cleanIdentifier }
       );
 
-      if (lookupErr || !emailLookup) {
+      if (lookupErr) {
         const failState = recordRateLimitFailure("login");
         if (failState.blocked) setLockSeconds(failState.remainingSeconds);
-        throw new Error(GENERIC_LOGIN_ERROR);
+        throw new Error(`Gagal memeriksa akun (${lookupErr.code || "RPC_ERR"}): ${lookupErr.message}`);
+      }
+
+      if (!emailLookup) {
+        const failState = recordRateLimitFailure("login");
+        if (failState.blocked) setLockSeconds(failState.remainingSeconds);
+        throw new Error(
+          "Email atau username tidak terdaftar. Periksa kembali penulisan atau daftar akun terlebih dahulu."
+        );
       }
 
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -79,7 +87,30 @@ export default function LoginPage() {
       if (error || !data?.user) {
         const failState = recordRateLimitFailure("login");
         if (failState.blocked) setLockSeconds(failState.remainingSeconds);
-        throw new Error(GENERIC_LOGIN_ERROR);
+
+        const rawMsg = (error?.message || "").toLowerCase();
+        const errCode = (error as { code?: string; status?: number } | null)?.code || "";
+        const errStatus = (error as { status?: number } | null)?.status;
+
+        if (rawMsg.includes("invalid login credentials") || errCode === "invalid_credentials") {
+          throw new Error(
+            "Password yang Anda masukkan salah. Periksa kembali atau klik Lupa Password."
+          );
+        }
+        if (rawMsg.includes("email not confirmed") || errCode === "email_not_confirmed") {
+          throw new Error(
+            "Email Anda belum terkonfirmasi. Cek inbox email Anda atau minta Owner menyetujui akun Anda."
+          );
+        }
+        if (rawMsg.includes("captcha") || rawMsg.includes("turnstile")) {
+          throw new Error("Verifikasi CAPTCHA gagal atau kedaluwarsa. Silakan ulangi.");
+        }
+        if (rawMsg.includes("rate limit") || rawMsg.includes("too many") || errStatus === 429) {
+          throw new Error("Terlalu banyak percobaan login (HTTP 429). Tunggu beberapa menit.");
+        }
+
+        const codePrefix = errCode || (errStatus ? `HTTP ${errStatus}` : "AUTH_ERR");
+        throw new Error(`Gagal login (${codePrefix}): ${error?.message || "Sesi tidak valid"}`);
       }
 
       const [{ data: profile }, { data: roles }] = await Promise.all([
@@ -96,13 +127,14 @@ export default function LoginPage() {
         ["owner", "admin", "technician", "finance"].includes(r)
       );
 
-      // Pending / unapproved / non-staff accounts receive generic non-enumerating denial
       if (!profile?.is_approved || !isStaff) {
         await supabase.auth.signOut();
         const failState = recordRateLimitFailure("login");
         if (failState.blocked) setLockSeconds(failState.remainingSeconds);
         throw new Error(
-          "Akun tidak valid atau masih menunggu aktivasi dari Owner."
+          !profile?.is_approved
+            ? "Akun Anda belum disetujui oleh Owner (Status: Pending Approval)."
+            : "Akun Anda belum memiliki role staf aktif. Hubungi Owner untuk penetapan role."
         );
       }
 

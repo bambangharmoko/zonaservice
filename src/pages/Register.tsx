@@ -65,7 +65,7 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
         options: {
@@ -80,9 +80,60 @@ export default function RegisterPage() {
       if (error) {
         const failState = recordRateLimitFailure("register");
         if (failState.blocked) setLockSeconds(failState.remainingSeconds);
-        // Anti User-Enumeration: never reveal if email is already registered
+
+        const rawMsg = (error.message || "").toLowerCase();
+        const errCode = (error as { code?: string; status?: number }).code || "";
+        const errStatus = (error as { status?: number }).status;
+
+        if (
+          rawMsg.includes("already registered") ||
+          rawMsg.includes("already been registered") ||
+          errCode === "user_already_exists" ||
+          errCode === "email_exists"
+        ) {
+          throw new Error(
+            "Email Anda sudah terdaftar. Silakan login atau gunakan Lupa Password."
+          );
+        }
+
+        if (
+          rawMsg.includes("duplicate") ||
+          rawMsg.includes("unique") ||
+          rawMsg.includes("database error saving new user")
+        ) {
+          throw new Error(
+            "Email atau username sudah digunakan (Error: DUPLICATE_USER). Gunakan username lain atau silakan login."
+          );
+        }
+
+        if (rawMsg.includes("rate limit") || rawMsg.includes("too many") || errStatus === 429) {
+          throw new Error(
+            "Terlalu banyak percobaan pendaftaran (HTTP 429). Silakan tunggu beberapa menit lagi."
+          );
+        }
+
+        if (rawMsg.includes("captcha") || rawMsg.includes("turnstile")) {
+          throw new Error(
+            "Verifikasi CAPTCHA gagal atau kedaluwarsa. Silakan centang ulang CAPTCHA."
+          );
+        }
+
+        if (rawMsg.includes("invalid email") || rawMsg.includes("unable to validate email")) {
+          throw new Error("Format email tidak valid. Periksa kembali penulisan email Anda.");
+        }
+
+        if (rawMsg.includes("password") || errCode === "weak_password") {
+          throw new Error(`Password tidak memenuhi ketentuan: ${error.message}`);
+        }
+
+        const codePrefix = errCode || (errStatus ? `HTTP ${errStatus}` : "AUTH_ERR");
+        throw new Error(`Gagal mendaftar (${codePrefix}): ${error.message}`);
+      }
+
+      // Supabase returns empty identities array when Confirm Email is ON and email already exists
+      if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
         throw new Error(
-          "Pendaftaran tidak dapat diproses saat ini. Periksa kembali data Anda atau hubungi Admin."
+          "Email Anda sudah terdaftar. Silakan login atau gunakan Lupa Password."
         );
       }
 
@@ -99,7 +150,7 @@ export default function RegisterPage() {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Pendaftaran tidak dapat diproses saat ini."
+          : "Gagal mendaftar. Terjadi kesalahan tidak terduga."
       );
       setCaptchaReset((n) => n + 1);
     } finally {
