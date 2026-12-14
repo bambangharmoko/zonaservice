@@ -177,7 +177,7 @@ Deno.serve(async (req) => {
       }
 
       // Reassign/nullify all foreign keys referencing auth.users(id) across operational, finance, and ads tables
-      const safeCleanup = async (label: string, op: Promise<{ error: any }>) => {
+      const safeCleanup = async (label: string, op: PromiseLike<{ error: any }>) => {
         try {
           const { error } = await op;
           if (error) console.warn(`[delete-user] Non-fatal cleanup warning (${label}):`, error.message);
