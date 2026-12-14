@@ -92,57 +92,76 @@ Deno.serve(async (req) => {
 
     const action = body.action as OtpAction;
     const purpose = body.purpose as OtpPurpose;
-    if (!['request', 'verify', 'reset-password', 'confirm-email', 'delete-user'].includes(action)) throw new Error("Aksi tidak valid");
-
-    if (action !== "delete-user" && !['owner_register', 'password_reset'].includes(purpose)) {
-      throw new Error("Tujuan OTP tidak valid");
+    if (!['request', 'verify', 'reset-password', 'confirm-email', 'delete-user'].includes(action)) {
+      return jsonResponse({ error: "Aksi tidak valid" }, 400);
     }
 
-    const email = normalizeEmail(body.email);
-
-    if (action === "confirm-email") {
-      // Strictly require authenticated & approved Owner JWT
+    const verifyOwnerCaller = async () => {
       const authHeader = req.headers.get("Authorization");
-      if (!authHeader) return jsonResponse({ error: "Akses ditolak. Token tidak ditemukan." }, 401);
+      if (!authHeader) return { error: "Akses ditolak. Token tidak ditemukan.", status: 401 as const };
 
-      const { data: { user: caller }, error: callerError } = await admin.auth.getUser(authHeader.replace("Bearer ", ""));
-      if (callerError || !caller) return jsonResponse({ error: "Token tidak valid atau kedaluwarsa." }, 401);
+      const { data: { user: caller }, error: callerError } = await admin.auth.getUser(
+        authHeader.replace("Bearer ", "").trim()
+      );
+      if (callerError || !caller) return { error: "Token tidak valid atau kedaluwarsa.", status: 401 as const };
 
       const [{ data: callerProfile }, { data: callerRoles }] = await Promise.all([
         admin.from("profiles").select("is_approved").eq("id", caller.id).maybeSingle(),
         admin.from("user_roles").select("role").eq("user_id", caller.id),
       ]);
-      const isCallerOwner = Boolean(callerProfile?.is_approved && callerRoles?.some((r: any) => r.role === "owner"));
-      if (!isCallerOwner) return jsonResponse({ error: "Hanya Owner terverifikasi yang dapat mengonfirmasi email akun." }, 403);
+      const isCallerOwner = Boolean(
+        callerProfile?.is_approved && callerRoles?.some((r: any) => r.role === "owner")
+      );
+      if (!isCallerOwner) {
+        return { error: "Hanya Owner terverifikasi yang dapat melakukan tindakan ini.", status: 403 as const };
+      }
 
-      const { data: profile, error: profileError } = await admin
-        .from("profiles")
-        .select("id, is_approved")
-        .eq("email", email)
-        .maybeSingle();
+      return { caller, status: 200 as const };
+    };
+
+    if (action === "confirm-email") {
+      const authCheck = await verifyOwnerCaller();
+      if ("error" in authCheck) return jsonResponse({ error: authCheck.error }, authCheck.status);
+
+      const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const relaxedEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      if (!targetUserId && !relaxedEmail) {
+        return jsonResponse({ error: "User ID atau email target wajib diisi." }, 400);
+      }
+
+      const profileQuery = admin.from("profiles").select("id, is_approved, email");
+      const { data: profile, error: profileError } = targetUserId
+        ? await profileQuery.eq("id", targetUserId).maybeSingle()
+        : await profileQuery.ilike("email", relaxedEmail).maybeSingle();
+
       if (profileError) throw profileError;
       if (!profile) return jsonResponse({ error: "Pengguna tidak ditemukan" }, 404);
       if (!profile.is_approved) return jsonResponse({ error: "Akun belum disetujui Owner" }, 403);
 
-      const { error: confirmError } = await admin.auth.admin.updateUserById(profile.id, { email_confirm: true });
-      if (confirmError) throw confirmError;
+      const { data: authLookup } = await admin.auth.admin.getUserById(profile.id);
+      if (authLookup?.user?.email_confirmed_at) {
+        return jsonResponse({ success: true, already_confirmed: true });
+      }
+
+      const { error: confirmError } = await admin.auth.admin.updateUserById(profile.id, {
+        email_confirm: true,
+      });
+      if (confirmError) {
+        return jsonResponse(
+          { error: `Gagal mengonfirmasi email di Auth: ${confirmError.message}` },
+          400
+        );
+      }
       return jsonResponse({ success: true });
     }
 
     if (action === "delete-user") {
-      const targetUserId = body.userId;
+      const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
       if (!targetUserId) return jsonResponse({ error: "User ID target wajib diisi" }, 400);
 
-      // Verifikasi Autentikasi Caller
-      const authHeader = req.headers.get("Authorization");
-      if (!authHeader) return jsonResponse({ error: "Akses ditolak. Token tidak ditemukan." }, 401);
-
-      const { data: { user: caller }, error: callerError } = await admin.auth.getUser(authHeader.replace("Bearer ", ""));
-      if (callerError || !caller) return jsonResponse({ error: "Token tidak valid atau kedaluwarsa." }, 401);
-
-      const { data: callerRoles } = await admin.from("user_roles").select("role").eq("user_id", caller.id);
-      const isCallerOwner = callerRoles?.some((r: any) => r.role === "owner");
-      if (!isCallerOwner) return jsonResponse({ error: "Hanya Owner yang dapat melakukan tindakan ini." }, 403);
+      const authCheck = await verifyOwnerCaller();
+      if ("error" in authCheck) return jsonResponse({ error: authCheck.error }, authCheck.status);
+      const { caller } = authCheck;
 
       if (targetUserId === caller.id) return jsonResponse({ error: "Tidak dapat menghapus akun Anda sendiri." }, 400);
 
@@ -157,29 +176,59 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Reassign FKs to prevent constraint violations
+      // Reassign/nullify all foreign keys referencing auth.users(id) across operational, finance, and ads tables
+      const safeCleanup = async (label: string, op: Promise<{ error: any }>) => {
+        try {
+          const { error } = await op;
+          if (error) console.warn(`[delete-user] Non-fatal cleanup warning (${label}):`, error.message);
+        } catch (err) {
+          console.warn(`[delete-user] Cleanup exception (${label}):`, err);
+        }
+      };
+
       const { error: err1 } = await admin.from("service_orders").update({ created_by: caller.id }).eq("created_by", targetUserId);
-      if (err1) { console.error("Error updating service_orders.created_by:", err1); throw err1; }
-      
+      if (err1) throw err1;
+
       const { error: err2 } = await admin.from("service_orders").update({ assigned_technician: null }).eq("assigned_technician", targetUserId);
-      if (err2) { console.error("Error updating service_orders.assigned_technician:", err2); throw err2; }
-      
+      if (err2) throw err2;
+
       const { error: err3 } = await admin.from("service_updates").update({ updated_by: caller.id }).eq("updated_by", targetUserId);
-      if (err3) { console.error("Error updating service_updates.updated_by:", err3); throw err3; }
-      
+      if (err3) throw err3;
+
       const { error: err4 } = await admin.from("saved_customers").update({ created_by: caller.id }).eq("created_by", targetUserId);
-      if (err4) { console.error("Error updating saved_customers.created_by:", err4); throw err4; }
-      
-      await admin.from("staff_push_tokens").delete().eq("user_id", targetUserId);
+      if (err4) throw err4;
+
+      await Promise.all([
+        safeCleanup("service_orders.warranty_updated_by", admin.from("service_orders").update({ warranty_updated_by: null }).eq("warranty_updated_by", targetUserId)),
+        safeCleanup("finance_products.created_by", admin.from("finance_products").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("finance_stock_logs.created_by", admin.from("finance_stock_logs").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("finance_invoices.created_by", admin.from("finance_invoices").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("finance_invoices.void_by", admin.from("finance_invoices").update({ void_by: null }).eq("void_by", targetUserId)),
+        safeCleanup("finance_expenses.created_by", admin.from("finance_expenses").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("finance_quotations.created_by", admin.from("finance_quotations").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("finance_settings.updated_by", admin.from("finance_settings").update({ updated_by: null }).eq("updated_by", targetUserId)),
+        safeCleanup("finance_delivery_orders.created_by", admin.from("finance_delivery_orders").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("public_ads.created_by", admin.from("public_ads").update({ created_by: null }).eq("created_by", targetUserId)),
+        safeCleanup("ai_settings.updated_by", admin.from("ai_settings").update({ updated_by: null }).eq("updated_by", targetUserId)),
+        safeCleanup("notifications", admin.from("notifications").delete().eq("user_id", targetUserId)),
+        safeCleanup("staff_push_tokens", admin.from("staff_push_tokens").delete().eq("user_id", targetUserId)),
+        safeCleanup("user_roles", admin.from("user_roles").delete().eq("user_id", targetUserId)),
+      ]);
 
       const { error: deleteError } = await admin.auth.admin.deleteUser(targetUserId);
       if (deleteError) {
         console.error("Delete user error:", deleteError);
-        return jsonResponse({ error: "Gagal menghapus user dari database. Kemungkinan masih ada relasi data." }, 500);
+        return jsonResponse({ error: `Gagal menghapus user: ${deleteError.message}` }, 500);
       }
-      
+
       return jsonResponse({ success: true });
     }
+
+    if (!['owner_register', 'password_reset'].includes(purpose)) {
+      return jsonResponse({ error: "Tujuan OTP tidak valid" }, 400);
+    }
+
+    const email = normalizeEmail(body.email);
 
     if (action === "request") {
       // Block public owner self-registration OTP backdoor

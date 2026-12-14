@@ -96,15 +96,7 @@ export default function LoginPage() {
         ["owner", "admin", "technician", "finance"].includes(r)
       );
 
-      // Customer role: allow sign-in and route to public tracking portal cleanly
-      if (roleList.includes("customer") && !isStaff) {
-        resetRateLimit("login");
-        toast.success("Login berhasil!");
-        navigate("/", { replace: true });
-        return;
-      }
-
-      // Pending / unapproved accounts receive generic non-enumerating denial
+      // Pending / unapproved / non-staff accounts receive generic non-enumerating denial
       if (!profile?.is_approved || !isStaff) {
         await supabase.auth.signOut();
         const failState = recordRateLimitFailure("login");
@@ -140,7 +132,7 @@ export default function LoginPage() {
           <div className="flex justify-center mb-4">
             <AppLogo className="h-10" />
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Login</h1>
+          <h1 className="text-xl font-bold text-white tracking-tight">Login Staff</h1>
           <p className="text-[10px] sm:text-xs text-slate-500 leading-tight mt-1 tracking-wide uppercase">
             ZONTRA — Zona Tracking &amp; Real-Time Application
           </p>

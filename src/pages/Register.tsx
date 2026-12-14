@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { UserPlus, Eye, EyeOff, ShieldAlert, Lock } from "lucide-react";
 import { AppLogo } from "@/components/AppLogo";
@@ -16,12 +15,9 @@ import {
 export default function RegisterPage() {
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
-  const [phone, setPhone] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  // Security Hardening: Public signup ONLY allows 'customer' or awaiting-approval 'staff' (DB forces 'pending')
-  const [accountType, setAccountType] = useState<"customer" | "staff">("staff");
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -56,7 +52,6 @@ export default function RegisterPage() {
     const cleanName = sanitizePlainText(fullName, 120);
     const cleanUsername = sanitizePlainText(username, 60).toLowerCase().replace(/\s+/g, "");
     const cleanEmail = sanitizePlainText(email, 160).toLowerCase();
-    const cleanPhone = phone.replace(/\D/g, "");
 
     if (!cleanName || !cleanUsername || !cleanEmail || !password) {
       toast.error("Semua kolom wajib diisi (Nama Lengkap, Username, Email, Password)!");
@@ -65,11 +60,6 @@ export default function RegisterPage() {
 
     if (password.length < 8) {
       toast.error("Password minimal 8 karakter demi keamanan akun.");
-      return;
-    }
-
-    if (accountType === "customer" && cleanPhone.length < 9) {
-      toast.error("Masukkan nomor WhatsApp/HP aktif minimal 9 digit untuk akses pelacakan tiket.");
       return;
     }
 
@@ -83,8 +73,6 @@ export default function RegisterPage() {
           data: {
             full_name: cleanName,
             username: cleanUsername,
-            account_type: accountType,
-            ...(cleanPhone ? { phone: cleanPhone } : {}),
           },
         },
       });
@@ -98,19 +86,13 @@ export default function RegisterPage() {
         );
       }
 
-      // Sign out immediately if Supabase returned an unverified/pending session
+      // Ensure pending/unapproved user does not hold an active session
       await supabase.auth.signOut().catch(() => null);
       resetRateLimit("register");
 
-      if (accountType === "customer") {
-        toast.success(
-          "Pendaftaran pelanggan berhasil! Cek email Anda untuk verifikasi sebelum login."
-        );
-      } else {
-        toast.success(
-          "Pendaftaran berhasil! Akun Anda dikunci pada status Pending dan memerlukan persetujuan serta penetapan role oleh Owner."
-        );
-      }
+      toast.success(
+        "Registrasi berhasil! Akun Anda menunggu persetujuan dan penetapan role dari Owner sebelum bisa login."
+      );
       navigate("/login");
     } catch (error) {
       console.error("register error:", error);
@@ -141,7 +123,7 @@ export default function RegisterPage() {
           <div className="flex justify-center mb-4">
             <AppLogo className="h-10" />
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Registrasi Akun</h1>
+          <h1 className="text-xl font-bold text-white tracking-tight">Registrasi Staff</h1>
           <p className="text-[10px] sm:text-xs text-slate-500 leading-tight mt-1 tracking-wide uppercase">
             ZONTRA — Zona Tracking &amp; Real-Time Application
           </p>
@@ -230,49 +212,10 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* Safe Account Type (NO privileged role selection) */}
-            <div className="space-y-2">
-              <label className={labelClass}>Jenis Akun</label>
-              <RadioGroup
-                value={accountType}
-                onValueChange={(v) => setAccountType(v as "customer" | "staff")}
-                className="space-y-1.5"
-              >
-                <div className="flex items-center gap-2.5">
-                  <RadioGroupItem value="staff" id="acc-staff" className="border-white/20 text-blue-500" />
-                  <label htmlFor="acc-staff" className="text-sm text-slate-300 cursor-pointer select-none">
-                    Calon Staf (Menunggu Persetujuan Owner)
-                  </label>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <RadioGroupItem value="customer" id="acc-customer" className="border-white/20 text-blue-500" />
-                  <label htmlFor="acc-customer" className="text-sm text-slate-300 cursor-pointer select-none">
-                    Pelanggan (Pelacakan Tiket Pribadi)
-                  </label>
-                </div>
-              </RadioGroup>
-            </div>
-
-            {accountType === "customer" && (
-              <div className="space-y-1.5">
-                <label htmlFor="phone" className={labelClass}>Nomor WhatsApp / HP Terdaftar</label>
-                <input
-                  id="phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                  disabled={lockSeconds > 0}
-                  placeholder="Contoh: 085117081297"
-                  className={inputClass}
-                />
-              </div>
-            )}
-
             <div className="rounded-lg border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-[11px] text-slate-400 flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 text-blue-400 shrink-0 mt-0.5" />
               <span>
-                Demi keamanan, hak akses staf (Admin, Finance, Teknisi) hanya dapat ditetapkan oleh Owner setelah akun terverifikasi.
+                Setiap akun pendaftar baru otomatis dikunci pada status Pending hingga disetujui dan ditetapkan rolenya oleh Owner.
               </span>
             </div>
 

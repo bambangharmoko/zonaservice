@@ -579,7 +579,6 @@ export type Database = {
         | "technician"
         | "finance"
         | "pending"
-        | "customer"
       service_status:
         | "Diterima"
         | "Diagnosa"

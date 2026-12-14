@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
+import { getErrorMessage } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -95,10 +96,10 @@ export default function UserManagementPage() {
   const promoteUserRole = async (userId: string, targetRole: string, approve: boolean) => {
     const target = users.find((u) => u.id === userId);
     const validRole = (
-      ["owner", "admin", "technician", "finance", "customer", "pending"].includes(targetRole)
+      ["owner", "admin", "technician", "finance", "pending"].includes(targetRole)
         ? targetRole
         : "technician"
-    ) as "owner" | "admin" | "technician" | "finance" | "customer" | "pending";
+    ) as "owner" | "admin" | "technician" | "finance" | "pending";
 
     setMutatingUserId(userId);
     try {
@@ -110,12 +111,21 @@ export default function UserManagementPage() {
 
       if (rpcError) throw rpcError;
 
-      if (approve && target?.email) {
+      if (approve) {
         const { data, error } = await supabase.functions.invoke("send-otp", {
-          body: { action: "confirm-email", purpose: "password_reset", email: target.email },
+          body: {
+            action: "confirm-email",
+            purpose: "password_reset",
+            userId,
+            email: target?.email || "",
+          },
         });
-        if (error || data?.error) {
-          throw new Error(data?.error || error?.message || "Gagal mengonfirmasi email akun");
+        if (error) {
+          const msg = await getErrorMessage(error);
+          throw new Error(msg);
+        }
+        if (data?.error) {
+          throw new Error(data.error);
         }
       }
 
@@ -127,6 +137,7 @@ export default function UserManagementPage() {
       await fetchUsers();
     } catch (error) {
       console.error("promote/revoke user error:", error);
+      await fetchUsers();
       toast.error(error instanceof Error ? error.message : "Gagal memperbarui role pengguna");
     } finally {
       setMutatingUserId(null);
@@ -134,7 +145,11 @@ export default function UserManagementPage() {
   };
 
   const approveUser = async (userId: string, requestedRole: string) => {
-    const chosen = selectedRoles[userId] || (["owner", "admin", "technician", "finance", "customer"].includes(requestedRole) ? requestedRole : "technician");
+    const chosen =
+      selectedRoles[userId] ||
+      (["owner", "admin", "technician", "finance"].includes(requestedRole)
+        ? requestedRole
+        : "technician");
     await promoteUserRole(userId, chosen, true);
   };
 
@@ -157,8 +172,12 @@ export default function UserManagementPage() {
         body: { action: "delete-user", userId: deleteTarget.id, email: deleteTarget.email },
       });
 
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || "Gagal menghapus user");
+      if (error) {
+        const msg = await getErrorMessage(error);
+        throw new Error(msg);
+      }
+      if (data?.error) {
+        throw new Error(data.error);
       }
 
       toast.success(`Akun ${deleteTarget.full_name} berhasil dihapus`);
@@ -227,8 +246,10 @@ export default function UserManagementPage() {
                           <Select
                             value={
                               selectedRoles[u.id] ||
-                              currentRole ||
-                              (["owner", "admin", "technician", "finance", "customer"].includes(u.requested_role)
+                              (currentRole && ["owner", "admin", "technician", "finance"].includes(currentRole)
+                                ? currentRole
+                                : null) ||
+                              (["owner", "admin", "technician", "finance"].includes(u.requested_role)
                                 ? u.requested_role
                                 : "technician")
                             }
@@ -248,7 +269,6 @@ export default function UserManagementPage() {
                               <SelectItem value="admin">Admin</SelectItem>
                               <SelectItem value="finance">Finance</SelectItem>
                               <SelectItem value="owner">Owner</SelectItem>
-                              <SelectItem value="customer">Customer</SelectItem>
                             </SelectContent>
                           </Select>
                           {!u.is_approved ? (
