@@ -531,8 +531,8 @@ export default function FinancePOS() {
     const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
       (p) => p.status !== "cancelled"
     );
-    const techActionNote = checks._technician_action_note || "";
-    const techLaborCost = Number(checks._service_labor_cost ?? order.estimated_cost ?? order.final_cost ?? 0);
+    const techActionNote = String(checks._technician_action_note || "").trim();
+    const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
     const deviceName = [order.device_type, order.device_brand, order.device_model]
       .filter(Boolean)
       .join(" ");
@@ -546,33 +546,43 @@ export default function FinancePOS() {
 
     const newTicketItems: CartItem[] = [];
 
-    // 1. Service Labor item (HPP = Rp 0, selling price editable)
-    const laborTitle = techActionNote
-      ? `Jasa Servis: ${techActionNote}`
-      : `Jasa Servis - Tiket #${order.ticket_number}${deviceName ? ` (${deviceName})` : ""}`;
-
-    newTicketItems.push({
-      id: `labor-${order.id}`,
-      product_name: laborTitle,
-      purchase_price: 0, // PRD: Jasa murni HPP = Rp 0
-      selling_price: techLaborCost > 0 ? techLaborCost : 0,
-      quantity: 1,
-      is_service_labor: true,
-    });
-
-    // 2. Spareparts recorded by technician (is_from_ticket: true)
+    // 1. Item barang/sparepart & jasa yang diinput teknisi pada tiket (Single Source of Truth)
     parts.forEach((p) => {
+      const isServiceItem = Boolean(p.is_service || p.category === "Jasa");
       newTicketItems.push({
         id: `part-${p.id}`,
         product_id: p.product_id,
         product_name: p.product_name,
         sku: p.sku,
-        purchase_price: p.purchase_price,
+        purchase_price: isServiceItem ? 0 : p.purchase_price,
         selling_price: p.selling_price,
         quantity: p.quantity,
-        is_from_ticket: true,
+        is_from_ticket: !isServiceItem,
+        is_service_labor: isServiceItem,
       });
     });
+
+    // 2. Fallback untuk tiket lama yang masih memakai _service_labor_cost terpisah atau belum memiliki item
+    if (explicitLegacyLabor > 0 || newTicketItems.length === 0) {
+      const fallbackCost =
+        explicitLegacyLabor > 0
+          ? explicitLegacyLabor
+          : newTicketItems.length === 0
+            ? Number(order.final_cost ?? order.estimated_cost ?? 0)
+            : 0;
+      const laborTitle = techActionNote
+        ? `Jasa Servis: ${techActionNote}`
+        : `Jasa Servis - Tiket #${order.ticket_number}${deviceName ? ` (${deviceName})` : ""}`;
+
+      newTicketItems.push({
+        id: `labor-${order.id}`,
+        product_name: laborTitle,
+        purchase_price: 0,
+        selling_price: fallbackCost > 0 ? fallbackCost : 0,
+        quantity: 1,
+        is_service_labor: true,
+      });
+    }
 
     // Keep retail items if already present in cart
     const existingRetailItems = cart.filter((item) => !item.is_service_labor && !item.is_from_ticket);
@@ -1929,10 +1939,18 @@ export default function FinancePOS() {
                   filteredUnbilledTickets.map((ticket) => {
                     const checks = (ticket.unit_checks || {}) as Record<string, any>;
                     const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
-      (p) => p.status !== "cancelled"
-    );
-                    const techActionNote = checks._technician_action_note || "";
-                    const laborCost = Number(checks._service_labor_cost ?? ticket.estimated_cost ?? ticket.final_cost ?? 0);
+                      (p) => p.status !== "cancelled"
+                    );
+                    const partsTotal = parts.reduce(
+                      (s, p) => s + Number(p.selling_price || 0) * Number(p.quantity || 1),
+                      0
+                    );
+                    const techActionNote = String(checks._technician_action_note || "").trim();
+                    const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
+                    const totalTicketEstimate =
+                      parts.length > 0
+                        ? partsTotal + explicitLegacyLabor
+                        : Number(ticket.final_cost ?? ticket.estimated_cost ?? explicitLegacyLabor ?? 0);
                     const deviceName = [ticket.device_type, ticket.device_brand, ticket.device_model]
                       .filter(Boolean)
                       .join(" ");
@@ -1964,7 +1982,7 @@ export default function FinancePOS() {
                           </div>
 
                           {/* Technician Notes & Parts Summary */}
-                          {(techActionNote || parts.length > 0 || laborCost > 0 || ticket.warranty_duration || checks._warranty_duration) && (
+                          {(techActionNote || parts.length > 0 || totalTicketEstimate > 0 || ticket.warranty_duration || checks._warranty_duration) && (
                             <div className="pt-1.5 flex items-center gap-2 flex-wrap text-[11px]">
                               {techActionNote && (
                                 <span className="bg-muted px-2 py-0.5 rounded text-foreground font-medium">
@@ -1973,12 +1991,12 @@ export default function FinancePOS() {
                               )}
                               {parts.length > 0 && (
                                 <Badge variant="outline" className="text-[10px] border-cyan-500/40 text-cyan-300 bg-cyan-500/10">
-                                  {parts.length} Sparepart Terpasang
+                                  {parts.length} Item Estimasi
                                 </Badge>
                               )}
-                              {laborCost > 0 && (
+                              {totalTicketEstimate > 0 && (
                                 <span className="text-emerald-400 font-bold">
-                                  Estimasi Jasa: {formatRupiah(laborCost)}
+                                  Total: {formatRupiah(totalTicketEstimate)}
                                 </span>
                               )}
                               {(() => {

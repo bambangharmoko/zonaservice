@@ -2805,11 +2805,13 @@ export const financeService = {
       (sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1),
       0
     );
-    const laborCost = Number(checks._service_labor_cost ?? order?.estimated_cost ?? 0);
+    const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
     const totalCost =
       overrides?.totalCost !== undefined
         ? Number(overrides.totalCost)
-        : partsTotal + laborCost;
+        : parts.length > 0
+          ? partsTotal + explicitLegacyLabor
+          : Number(order?.estimated_cost ?? explicitLegacyLabor ?? 0);
 
     const unitBase = [order?.device_type, order?.device_brand, order?.device_model]
       .filter(Boolean)
@@ -2820,9 +2822,14 @@ export const financeService = {
         : unitBase
       : order?.serial_number || "Perangkat Elektronik";
 
+    const itemsSummary = parts
+      .map((p) => `${p.product_name} (${p.quantity}x)`)
+      .join(", ");
+
     const actionDisplay =
       overrides?.actionNote?.trim() ||
       checks._technician_action_note ||
+      itemsSummary ||
       order?.damage_description ||
       order?.problem_explanation ||
       "Perbaikan unit sesuai hasil diagnosa teknisi";

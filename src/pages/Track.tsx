@@ -679,19 +679,21 @@ export default function TrackPage() {
               </CardHeader>
               <CardContent className="p-4 pt-2 space-y-3 text-xs">
                 <div className="p-3 rounded-lg bg-background/80 border border-border/70 space-y-2">
-                  <div>
-                    <span className="text-muted-foreground block">
-                      Info Kerusakan &amp; Tindakan Perbaikan:
-                    </span>
-                    <p className="font-semibold text-foreground mt-0.5">
-                      {tokenCheck.action_note || "Perbaikan unit sesuai hasil diagnosa teknisi"}
-                    </p>
-                  </div>
+                  {tokenCheck.action_note && (
+                    <div>
+                      <span className="text-muted-foreground block">
+                        Info Kerusakan &amp; Tindakan Perbaikan:
+                      </span>
+                      <p className="font-semibold text-foreground mt-0.5">
+                        {tokenCheck.action_note}
+                      </p>
+                    </div>
+                  )}
                   {Array.isArray(tokenCheck.spareparts) &&
                     tokenCheck.spareparts.length > 0 && (
-                      <div className="pt-1 border-t border-border/50">
+                      <div className={tokenCheck.action_note ? "pt-1 border-t border-border/50" : ""}>
                         <span className="text-muted-foreground block mb-1">
-                          Rincian Sparepart / Komponen:
+                          Rincian Item Barang / Jasa Perbaikan:
                         </span>
                         <ul className="space-y-0.5 pl-3 list-disc text-foreground">
                           {tokenCheck.spareparts.map((sp: any, idx: number) => {

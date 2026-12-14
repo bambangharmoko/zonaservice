@@ -355,34 +355,43 @@ export function QuotationFormWorkspace({
     const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
       (p) => p.status !== "cancelled"
     );
-    const laborCost = Number(checks._service_labor_cost ?? order.estimated_cost ?? 0);
+    const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
 
     const initialItems: QuotationItemDraft[] = [];
 
     parts.forEach((p) => {
+      const isServiceItem = Boolean(p.is_service || p.category === "Jasa");
       initialItems.push({
         product_id: p.product_id || null,
-        description: `Penggantian ${p.product_name}`,
+        description: isServiceItem ? p.product_name : `Penggantian ${p.product_name}`,
         quantity: p.quantity,
-        unit: p.unit || "Pcs",
+        unit: p.unit || (isServiceItem ? "Jasa" : "Pcs"),
         unit_price: p.selling_price,
         item_discount: 0,
-        is_sparepart: !p.is_service,
+        is_sparepart: !isServiceItem,
         status: "approved",
       });
     });
 
-    const laborTitle = actionNote
-      ? `Jasa Perbaikan: ${actionNote}`
-      : `Biaya Jasa Servis & Analisis Teknis`;
-    initialItems.push({
-      description: laborTitle,
-      quantity: 1,
-      unit: "Jasa",
-      unit_price: laborCost > 0 ? laborCost : 150000,
-      item_discount: 0,
-      is_sparepart: false,
-    });
+    if (explicitLegacyLabor > 0 || initialItems.length === 0) {
+      const laborPrice =
+        explicitLegacyLabor > 0
+          ? explicitLegacyLabor
+          : Number(order.estimated_cost || 0) > 0
+            ? Number(order.estimated_cost || 0)
+            : 150000;
+      const laborTitle = actionNote
+        ? `Jasa Perbaikan: ${actionNote}`
+        : `Biaya Jasa Servis & Analisis Teknis`;
+      initialItems.push({
+        description: laborTitle,
+        quantity: 1,
+        unit: "Jasa",
+        unit_price: laborPrice,
+        item_discount: 0,
+        is_sparepart: false,
+      });
+    }
 
     setQuotationItems(initialItems);
     setDiscountType("fixed");
@@ -1914,23 +1923,31 @@ export function QuotationFormWorkspace({
                           </p>
                           {(() => {
                             const c = (order.unit_checks || {}) as Record<string, any>;
-                            const usedParts = (c._used_spareparts || []) as TicketSparepart[];
-                            const estLabor = Number(c._service_labor_cost ?? order.estimated_cost ?? 0);
-                            if (usedParts.length === 0 && estLabor <= 0 && !c._is_pure_service) {
+                            const usedParts = ((c._used_spareparts || []) as TicketSparepart[]).filter(
+                              (p) => p.status !== "cancelled"
+                            );
+                            const partsTotal = usedParts.reduce(
+                              (s, p) => s + Number(p.selling_price || 0) * Number(p.quantity || 1),
+                              0
+                            );
+                            const explicitLegacyLabor = Number(c._service_labor_cost || 0);
+                            const displayEst =
+                              usedParts.length > 0
+                                ? partsTotal + explicitLegacyLabor
+                                : Number(order.estimated_cost || explicitLegacyLabor || 0);
+                            if (usedParts.length === 0 && displayEst <= 0) {
                               return null;
                             }
                             return (
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px]">
-                                <Badge variant="outline" className="text-[10px]">
-                                  {usedParts.length > 0
-                                    ? `${usedParts.length} Sparepart`
-                                    : c._is_pure_service
-                                      ? "Jasa Murni (Tanpa Sparepart)"
-                                      : "Tanpa Sparepart"}
-                                </Badge>
-                                {estLabor > 0 && (
+                                {usedParts.length > 0 && (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {usedParts.length} Item Estimasi
+                                  </Badge>
+                                )}
+                                {displayEst > 0 && (
                                   <span className="font-semibold text-emerald-500">
-                                    Estimasi Jasa: {formatRupiah(estLabor)}
+                                    Total Estimasi: {formatRupiah(displayEst)}
                                   </span>
                                 )}
                               </div>
