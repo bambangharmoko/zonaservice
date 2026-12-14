@@ -1,10 +1,15 @@
 -- Migration: Atomic Synchronization of service_orders and finance_quotations on Customer Link Token Decision
 -- Date: 2026-12-14
 
--- 1. Extend finance_quotations with approval source & rejection timestamp metadata
+-- 1. Extend finance_quotations & service_orders cleanly (idempotent)
 ALTER TABLE public.finance_quotations
+  ADD COLUMN IF NOT EXISTS is_invoiced BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_converted BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS approval_source TEXT,
   ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+
+ALTER TABLE public.service_orders
+  ADD COLUMN IF NOT EXISTS update_delay_reason TEXT;
 
 -- 2. Allow approved Technicians to READ finance_quotations & finance_quotation_items
 --    (so OrderDetail.tsx and Realtime subscriptions see live quotation status without RLS blocking)
