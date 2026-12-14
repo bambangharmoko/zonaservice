@@ -10,6 +10,7 @@ import {
   getDocumentCategoryCode,
   getLocal,
   getNextSequenceForPrefix,
+  isWalkInCustomer,
   normalizeLegacyBankSettings,
   normalizePhoneForMatch,
   resolveActorIdentities,

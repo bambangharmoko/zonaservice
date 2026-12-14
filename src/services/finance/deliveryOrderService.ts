@@ -7,6 +7,7 @@ import {
   DEFAULT_PRODUCTS,
   formatDateDDMMYYYY,
   generateNextSkuForCategory,
+  getDeliveryOrderTransactionType,
   getDocumentCategoryCode,
   getLocal,
   getNextSequenceForPrefix,

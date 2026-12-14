@@ -8,6 +8,9 @@ import {
   formatDateDDMMYYYY,
   generateNextSkuForCategory,
   getDocumentCategoryCode,
+  getInvoiceQuotationNumber,
+  getInvoiceTicketNumber,
+  getInvoiceTransactionType,
   getLocal,
   getNextSequenceForPrefix,
   normalizeLegacyBankSettings,
@@ -36,7 +39,8 @@ import {
   type InvoiceTransactionType,
   type TicketSparepart,
   filterInvoicesByParams,
-} from "./shared";import { inventoryService } from "./inventoryService";
+} from "./shared";
+import { inventoryService } from "./inventoryService";
 import { posService } from "./posService";
 import { quotationService } from "./quotationService";
 

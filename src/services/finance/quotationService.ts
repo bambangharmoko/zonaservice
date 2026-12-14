@@ -10,6 +10,7 @@ import {
   getDocumentCategoryCode,
   getLocal,
   getNextSequenceForPrefix,
+  isQuotationActive,
   normalizeLegacyBankSettings,
   normalizePhoneForMatch,
   resolveActorIdentities,
@@ -36,7 +37,8 @@ import {
   type InvoiceTransactionType,
   type TicketSparepart,
   filterInvoicesByParams,
-} from "./shared";import { inventoryService } from "./inventoryService";
+} from "./shared";
+import { inventoryService } from "./inventoryService";
 import { posService } from "./posService";
 
 export const quotationService = {
