@@ -1158,6 +1158,7 @@ export default function OrderDetailPage() {
   // STRICT RBAC MATRIX:
   // - Admin, Finance, Owner BOLEH membatalkan (Cancel) tiket baik sudah ada maupun belum ada teknisi (selama belum Close/Cancelled)
   // - Role Teknisi TIDAK memiliki akses Cancel tiket (hanya alur linear teknis)
+  const canCancelOrder = isNonTechStaff && !["Close", "Cancelled"].includes(order.status);
   // - Owner memiliki wewenang memilih status ke mana saja via dropdown (kecuali saat tiket sedang Aktif Penawaran)
   const canOwnerFullOverride = isOwner && order.status !== "Cancelled";
   const rollbackNeedsReassign = ownerRollbackTarget === "Diagnosa";
