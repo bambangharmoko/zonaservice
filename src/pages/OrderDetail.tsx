@@ -737,7 +737,9 @@ export default function OrderDetailPage() {
               .eq("order_id", oid),
           { retries: 2, delayMs: 450 }
         ),
-        financeService.getQuotationsByTicketId(oid).catch(() => [] as FinanceQuotation[]),
+        financeService
+          .getQuotationsByTicketId(oid, orderData.ticket_number || ticketId)
+          .catch(() => [] as FinanceQuotation[]),
       ]);
       const orderRes = { data: orderData };
       const updatesRes = { data: updatesData };
@@ -1251,6 +1253,23 @@ export default function OrderDetailPage() {
   const unitChecks = (order.unit_checks || {}) as Record<string, boolean>;
   const pendingQuotationLock = getTicketPendingQuotation(order, ticketQuotations);
   const approvedQuotationBadge = getTicketApprovedQuotation(order, ticketQuotations);
+  const latestTicketQuotation = (() => {
+    const cached = (order.unit_checks as any)?._latest_quotation || null;
+    if (Array.isArray(ticketQuotations) && ticketQuotations.length > 0) {
+      const preferred =
+        ticketQuotations.find((q) => !q.is_invoiced && (q.status === "sent" || q.status === "draft")) ||
+        ticketQuotations[0];
+      return {
+        ...cached,
+        ...preferred,
+        status:
+          preferred.is_converted || preferred.is_invoiced || preferred.status === "invoiced"
+            ? "invoiced"
+            : preferred.status,
+      };
+    }
+    return cached;
+  })();
 
   const handleDismissAccAnnouncement = async (scrollToStatusActions: boolean) => {
     setAccAnnouncementOpen(false);
@@ -2769,7 +2788,26 @@ export default function OrderDetailPage() {
                 title={`Penawaran Resmi ${approvedQuotationBadge.quotation_number} telah disetujui pelanggan`}
               >
                 <CheckCircle className="h-3 w-3 shrink-0" />
-                <span>Penawaran Disetujui</span>
+                <span>
+                  {latestTicketQuotation?.approval_source === "customer_token" ||
+                  order.approval_status === "approved"
+                    ? "Penawaran Disetujui Pelanggan"
+                    : "Penawaran Disetujui"}
+                </span>
+              </Badge>
+            ) : latestTicketQuotation?.status === "rejected" ? (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-semibold border-destructive/50 bg-destructive/10 text-destructive gap-1"
+                title={`Penawaran Resmi ${latestTicketQuotation.quotation_number} dibatalkan/ditolak`}
+              >
+                <XCircle className="h-3 w-3 shrink-0" />
+                <span>
+                  {latestTicketQuotation?.approval_source === "customer_token" ||
+                  order.approval_status === "cancelled"
+                    ? "Penawaran Dibatalkan Pelanggan"
+                    : "Penawaran Ditolak"}
+                </span>
               </Badge>
             ) : null}
           </div>
@@ -3895,7 +3933,7 @@ export default function OrderDetailPage() {
         )}
 
         {/* Banner Surat Penawaran Resmi (Jika ada) */}
-        {(order.unit_checks as any)?._latest_quotation && (
+        {latestTicketQuotation && (
           <Card className="border-primary/40 bg-primary/5 print:hidden">
             <CardContent className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -3906,29 +3944,41 @@ export default function OrderDetailPage() {
                   <p className="font-semibold text-xs text-foreground flex items-center gap-1.5 flex-wrap">
                     <span>Surat Penawaran Resmi:</span>
                     <span className="font-mono text-primary font-bold">
-                      {(order.unit_checks as any)._latest_quotation.quotation_number}
+                      {latestTicketQuotation.quotation_number}
                     </span>
                     <Badge
                       variant="outline"
                       className={`text-[10px] font-normal ${
-                        (order.unit_checks as any)._latest_quotation.status === "approved" ||
-                        (order.unit_checks as any)._latest_quotation.status === "invoiced"
+                        latestTicketQuotation.status === "approved" ||
+                        latestTicketQuotation.status === "invoiced"
                           ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500 font-semibold"
-                          : (order.unit_checks as any)._latest_quotation.status === "rejected"
-                            ? "border-destructive/40 text-destructive"
+                          : latestTicketQuotation.status === "rejected"
+                            ? "border-destructive/40 text-destructive font-semibold"
                             : "border-amber-500/40 text-amber-500"
                       }`}
                     >
-                      {(order.unit_checks as any)._latest_quotation.status === "approved" ||
-                      (order.unit_checks as any)._latest_quotation.status === "invoiced"
-                        ? "Disetujui (Kunci Dibuka)"
-                        : (order.unit_checks as any)._latest_quotation.status === "rejected"
-                          ? "Ditolak"
+                      {latestTicketQuotation.status === "approved" ||
+                      latestTicketQuotation.status === "invoiced"
+                        ? latestTicketQuotation.approval_source === "customer_token" ||
+                          order.approval_status === "approved"
+                          ? "Penawaran Disetujui Pelanggan (Kunci Dibuka)"
+                          : "Disetujui (Kunci Dibuka)"
+                        : latestTicketQuotation.status === "rejected"
+                          ? latestTicketQuotation.approval_source === "customer_token" ||
+                            order.approval_status === "cancelled"
+                            ? "Penawaran Dibatalkan Pelanggan"
+                            : "Ditolak"
                           : "Pending"}
                     </Badge>
                   </p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Total: {new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format((order.unit_checks as any)._latest_quotation.grand_total || 0)} • Berlaku s/d: {(order.unit_checks as any)._latest_quotation.valid_until}
+                    Total:{" "}
+                    {new Intl.NumberFormat("id-ID", {
+                      style: "currency",
+                      currency: "IDR",
+                      maximumFractionDigits: 0,
+                    }).format(latestTicketQuotation.grand_total || 0)}{" "}
+                    • Berlaku s/d: {latestTicketQuotation.valid_until}
                   </p>
                 </div>
               </div>
@@ -3940,8 +3990,7 @@ export default function OrderDetailPage() {
                   onClick={() =>
                     navigate(
                       `/dashboard/finance/documents?tab=quotations&previewId=${encodeURIComponent(
-                        (order.unit_checks as any)._latest_quotation.id ||
-                          (order.unit_checks as any)._latest_quotation.quotation_number
+                        latestTicketQuotation.id || latestTicketQuotation.quotation_number
                       )}`
                     )
                   }

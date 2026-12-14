@@ -136,7 +136,9 @@ export default function TrackPage() {
     spareparts?: any[];
     labor_cost?: number;
     total_estimate?: number;
+    quotation_id?: string | null;
     quotation_number?: string | null;
+    quotation_status?: string | null;
   } | null>(null);
   const [decisionModalType, setDecisionModalType] = useState<"approved" | "cancelled" | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -144,6 +146,8 @@ export default function TrackPage() {
   const [decisionResultMsg, setDecisionResultMsg] = useState<{
     type: "approved" | "cancelled";
     message: string;
+    quotationNumber?: string | null;
+    quotationStatus?: string | null;
   } | null>(null);
 
   // Use a ref so the channel builder can always call the latest fetchData
@@ -370,6 +374,14 @@ export default function TrackPage() {
       setDecisionResultMsg({
         type: decisionModalType,
         message: parsed.message,
+        quotationNumber: parsed.quotation_number || tokenCheck?.quotation_number || null,
+        quotationStatus:
+          parsed.quotation_status ||
+          (parsed.quotation_number || tokenCheck?.quotation_number
+            ? decisionModalType === "approved"
+              ? "approved"
+              : "rejected"
+            : null),
       });
       // Notify assigned technician, admin, finance, & owner via Web Push (verified via approval_token)
       supabase.functions
@@ -382,7 +394,7 @@ export default function TrackPage() {
             decision: decisionModalType,
             status: parsed.new_status || (decisionModalType === "approved" ? "Disetujui Pelanggan" : "Cancelled"),
             reason: decisionModalType === "cancelled" ? cancelReason.trim() || null : null,
-            quotation_number: tokenCheck?.quotation_number || null,
+            quotation_number: parsed.quotation_number || tokenCheck?.quotation_number || null,
           },
         })
         .catch((err) => console.warn("Failed to notify staff of customer decision:", err));
@@ -580,6 +592,26 @@ export default function TrackPage() {
                 <p className="text-muted-foreground leading-relaxed">
                   {decisionResultMsg.message}
                 </p>
+                {decisionResultMsg.quotationNumber && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-muted-foreground">Surat Penawaran:</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {decisionResultMsg.quotationNumber}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        decisionResultMsg.quotationStatus === "approved" || decisionResultMsg.type === "approved"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-500 text-[10px]"
+                      }
+                    >
+                      {decisionResultMsg.quotationStatus === "approved" || decisionResultMsg.type === "approved"
+                        ? "Disetujui Pelanggan"
+                        : "Dibatalkan Pelanggan"}
+                    </Badge>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -594,6 +626,17 @@ export default function TrackPage() {
                 <p className="text-muted-foreground leading-relaxed">
                   Estimasi biaya perbaikan unit Anda telah disetujui dan tiket siap dilanjutkan ke proses pengerjaan oleh teknisi kami.
                 </p>
+                {(tokenCheck?.quotation_number || (order.unit_checks as any)?._latest_quotation?.quotation_number) && (
+                  <div className="pt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-muted-foreground">Ref. Surat Penawaran:</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {tokenCheck?.quotation_number || (order.unit_checks as any)?._latest_quotation?.quotation_number}
+                    </span>
+                    <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]">
+                      Disetujui Pelanggan
+                    </Badge>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -682,12 +725,17 @@ export default function TrackPage() {
                     </span>
                   </div>
                   {tokenCheck.quotation_number && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Ref. Penawaran Resmi:{" "}
-                      <span className="font-mono font-semibold text-foreground">
-                        {tokenCheck.quotation_number}
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] pt-1">
+                      <span className="text-muted-foreground">
+                        Ref. Penawaran Resmi:{" "}
+                        <span className="font-mono font-semibold text-foreground">
+                          {tokenCheck.quotation_number}
+                        </span>
                       </span>
-                    </p>
+                      <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px]">
+                        Menunggu Persetujuan Anda
+                      </Badge>
+                    </div>
                   )}
                 </div>
 
@@ -739,10 +787,29 @@ export default function TrackPage() {
           <Card className="border-border bg-muted/30">
             <CardContent className="p-3.5 flex items-start gap-2.5 text-xs">
               <AlertTriangle className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
-              <p className="text-muted-foreground">
-                {tokenCheck.message ||
-                  `Tautan persetujuan sudah tidak aktif (Status tiket: ${order.status}).`}
-              </p>
+              <div className="space-y-1">
+                <p className="text-muted-foreground">
+                  {tokenCheck.message ||
+                    `Tautan persetujuan sudah tidak aktif (Status tiket: ${order.status}).`}
+                </p>
+                {tokenCheck.quotation_number && (
+                  <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                    <span>Surat Penawaran:</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {tokenCheck.quotation_number}
+                    </span>
+                    {tokenCheck.quotation_status && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {tokenCheck.quotation_status === "approved" || tokenCheck.quotation_status === "invoiced"
+                          ? "Disetujui"
+                          : tokenCheck.quotation_status === "rejected"
+                            ? "Dibatalkan / Ditolak"
+                            : tokenCheck.quotation_status}
+                      </Badge>
+                    )}
+                  </p>
+                )}
+              </div>
             </CardContent>
           </Card>
         ) : null}

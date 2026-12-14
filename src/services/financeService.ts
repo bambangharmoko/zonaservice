@@ -356,6 +356,8 @@ export interface FinanceQuotation {
   invoice_number?: string | null;
   invoiced_at?: string | null;
   approved_at?: string | null;
+  rejected_at?: string | null;
+  approval_source?: string | null;
   notes?: string | null;
   created_by?: string | null;
   created_at: string;
@@ -849,6 +851,17 @@ export function getTicketPendingQuotation(
       };
     }
 
+    // If unit_checks explicitly marks quotation resolved/unlocked
+    if (
+      (order?.unit_checks as any)?._is_quotation_locked === false &&
+      (latest?.status === "approved" ||
+        latest?.status === "rejected" ||
+        latest?.status === "invoiced" ||
+        latest?.status === "expired")
+    ) {
+      return null;
+    }
+
     // If the latest quotation on ticket is resolved in authoritative table, do not lock from stale unit_checks
     if (latest?.id || latest?.quotation_number) {
       const resolvedMatch = ticketQuotations.find(
@@ -857,6 +870,20 @@ export function getTicketPendingQuotation(
           (latest.quotation_number && q.quotation_number === latest.quotation_number)
       );
       if (resolvedMatch) return null;
+    }
+
+    // If ticketQuotations already contains at least one resolved quotation for this ticket and NO active ones, unlock cleanly
+    if (
+      ticketQuotations.some(
+        (q) =>
+          q.status === "approved" ||
+          q.status === "rejected" ||
+          q.status === "invoiced" ||
+          Boolean(q.is_invoiced) ||
+          Boolean(q.is_converted)
+      )
+    ) {
+      return null;
     }
   }
 
@@ -3284,7 +3311,11 @@ export const financeService = {
           .order("created_at", { ascending: false })
       );
 
-      if (quotes && quotes.length > 0) {
+      if (Array.isArray(quotes)) {
+        if (quotes.length === 0) {
+          setLocal(STORAGE_KEYS.QUOTATIONS, []);
+          return [];
+        }
         const items = await runSupabaseQuery(async () =>
           supabase.from("finance_quotation_items" as any).select("*")
         ).catch(() => [] as any[]);
@@ -3368,9 +3399,18 @@ export const financeService = {
     return list.find((q) => q.id === id) || null;
   },
 
-  async getQuotationsByTicketId(ticketId: string): Promise<FinanceQuotation[]> {
+  async getQuotationsByTicketId(
+    ticketId: string,
+    ticketNumber?: string
+  ): Promise<FinanceQuotation[]> {
     const list = await this.getQuotations();
-    return list.filter((q) => q.ticket_id === ticketId || q.ticket_number === ticketId);
+    const normTicketId = String(ticketId || "").trim();
+    const normTicketNo = String(ticketNumber || "").trim().toUpperCase();
+    return list.filter(
+      (q) =>
+        (normTicketId && (q.ticket_id === normTicketId || q.ticket_number === normTicketId)) ||
+        (normTicketNo && String(q.ticket_number || "").trim().toUpperCase() === normTicketNo)
+    );
   },
 
   async generateQuotationNumber(type: "service" | "goods" = "service"): Promise<string> {

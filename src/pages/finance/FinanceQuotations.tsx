@@ -747,7 +747,9 @@ export function QuotationsManagementTab({
                             variant="secondary"
                             className="bg-success/10 text-success text-[10px] border-success/20"
                           >
-                            Disetujui Pelanggan
+                            {quote.approval_source === "customer_token"
+                              ? "Disetujui Pelanggan (Via Link Token)"
+                              : "Disetujui Pelanggan"}
                           </Badge>
                         )}
                         {isInvoiced && (
@@ -765,7 +767,9 @@ export function QuotationsManagementTab({
                             variant="secondary"
                             className="bg-destructive/10 text-destructive text-[10px] border-destructive/20"
                           >
-                            Ditolak
+                            {quote.approval_source === "customer_token"
+                              ? "Dibatalkan Pelanggan (Via Link Token)"
+                              : "Ditolak"}
                           </Badge>
                         )}
                         {quote.items?.some((it) => it.status === "cancelled") && (

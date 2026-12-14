@@ -209,7 +209,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             `Struk #${invNo} telah di-Void / dibatalkan.`
           );
         }
-      } else if (event.table === "finance_quotations" && canSubscribeFinance) {
+      } else if (
+        event.table === "finance_quotations" &&
+        (canSubscribeFinance || hasRole("technician"))
+      ) {
         const qNo = row.quotation_number || "ZS/OFF";
         if (event.eventType === "INSERT") {
           fireOnce(
