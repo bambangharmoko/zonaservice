@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import { AppLogo } from "./AppLogo";
 
 export function AppLoading() {
@@ -9,7 +8,7 @@ export function AppLoading() {
           <div className="absolute inset-0 rounded-full border border-primary/20" />
           <div className="absolute inset-2 rounded-full border-2 border-primary/25 border-t-primary animate-spin" />
           <div className="absolute inset-5 rounded-full bg-card shadow-lg shadow-primary/20" />
-          <AppLogo className="relative h-16 w-16 animate-pulse" />
+          <AppLogo className="relative h-14 w-14 animate-pulse" />
         </div>
         <p className="text-sm font-medium text-muted-foreground">Memuat aplikasi...</p>
       </div>

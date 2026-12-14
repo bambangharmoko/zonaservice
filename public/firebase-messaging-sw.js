@@ -3,11 +3,11 @@
 // Firebase web config bersifat publik; disimpan di sini agar background handler
 // selalu aktif sinkron saat browser membangunkan service worker untuk push event.
 //
-// CATATAN PENTING (Service Worker Scope):
-// File ini hanya digunakan sebagai SW khusus FCM yang terdaftar dengan scope "/".
-// Jika Workbox SW (/sw.js) sudah aktif pada scope "/", Firebase SDK akan
-// menggunakan Workbox SW tersebut untuk push token (via serviceWorkerRegistration).
-// File ini tetap dipertahankan sebagai fallback dan untuk kompatibilitas.
+// CATATAN PENTING (Service Worker Scope Terisolasi):
+// Workbox SW utama (/sw.js) aktif pada scope "/" dan menangani caching PWA + push/notificationclick.
+// Firebase SDK di firebase.ts menggunakan registration Workbox SW (/) via serviceWorkerRegistration
+// agar hanya ada 1 SW aktif di scope "/". File ini tetap dipertahankan sebagai fallback FCM khusus
+// pada scope terisolasi (/firebase-cloud-messaging-push-scope) agar tidak pernah menimpa scope "/".
 
 importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js");

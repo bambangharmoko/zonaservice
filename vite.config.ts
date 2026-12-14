@@ -33,10 +33,9 @@ export default defineConfig(({ mode: _mode }) => ({
       injectManifest: {
         // Glob patterns aset yang akan di-precache
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        // Jangan precache service worker Firebase, dan jangan precache async chunks
+        // Jangan precache service worker fallback Firebase dan jangan precache async chunks
         globIgnores: [
-          "firebase-messaging-sw.js", 
-          "staff-notifications-sw.js",
+          "firebase-messaging-sw.js",
           "assets/async/*.js"
         ],
         // Rollup input untuk SW (TypeScript)

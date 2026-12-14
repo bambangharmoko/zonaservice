@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { openDirectWhatsApp, openDirectWhatsAppFromUrl } from "@/lib/whatsapp";
+import { AppLogo } from "@/components/AppLogo";
 
 interface ChatMessage {
   id: string;
@@ -375,8 +376,8 @@ export function ChatAssistant() {
             >
               <div className="flex items-start justify-between gap-2 mb-1">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                  <div className="w-4 h-4 rounded-full bg-white p-0.5 border border-primary/20 flex items-center justify-center overflow-hidden shrink-0">
-                    <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
+                  <div className="w-4 h-4 rounded-full flex items-center justify-center overflow-hidden shrink-0">
+                    <AppLogo className="w-full h-full" />
                   </div>
                   <span>ZONTRA AI</span>
                 </div>
@@ -409,8 +410,8 @@ export function ChatAssistant() {
           aria-label="Buka Chatbot ZONTRA AI"
         >
           <div className="relative">
-            <div className="w-6 h-6 rounded-full bg-white p-0.5 flex items-center justify-center overflow-hidden shadow-xs">
-              <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain group-hover:scale-110 transition-transform" />
+            <div className="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden shadow-xs">
+              <AppLogo className="w-full h-full group-hover:scale-110 transition-transform" />
             </div>
             <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -437,8 +438,8 @@ export function ChatAssistant() {
             {/* ═══ Header ═══ */}
             <div className="bg-gradient-to-r from-sidebar via-sidebar to-sidebar/95 text-sidebar-foreground px-4 py-3 border-b border-sidebar-border flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-white p-1 border border-sidebar-border/40 flex items-center justify-center relative shrink-0 shadow-sm overflow-hidden">
-                  <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
+                <div className="w-9 h-9 rounded-full flex items-center justify-center relative shrink-0 shadow-sm">
+                  <AppLogo className="w-full h-full" />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-sidebar" />
                 </div>
                 <div>
@@ -495,8 +496,8 @@ export function ChatAssistant() {
                     className={`flex items-start gap-2.5 ${isBot ? "justify-start" : "justify-end"}`}
                   >
                     {isBot && (
-                      <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                        <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
+                      <div className="w-7 h-7 rounded-full shadow-xs flex items-center justify-center shrink-0 mt-0.5 overflow-hidden">
+                        <AppLogo className="w-full h-full" />
                       </div>
                     )}
                     <div
@@ -530,8 +531,8 @@ export function ChatAssistant() {
               {/* Loading Thinking Indicator */}
               {loading && (
                 <div className="flex items-start gap-2.5 justify-start">
-                  <div className="w-7 h-7 rounded-full bg-white border border-border shadow-xs flex items-center justify-center shrink-0 mt-0.5 p-0.5 overflow-hidden">
-                    <img src="/zontra_v2.gif" alt="ZONTRA AI" className="w-full h-full object-contain" />
+                  <div className="w-7 h-7 rounded-full shadow-xs flex items-center justify-center shrink-0 mt-0.5 overflow-hidden">
+                    <AppLogo className="w-full h-full animate-pulse" />
                   </div>
                   <div className="bg-card border border-border text-card-foreground rounded-2xl rounded-tl-none px-4 py-3 text-sm shadow-sm flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-primary" />

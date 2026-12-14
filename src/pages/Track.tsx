@@ -192,7 +192,7 @@ export default function TrackPage() {
         setVerifyingToken(true);
         try {
           const { data: verifyRes, error: verifyErr } = await supabase.rpc(
-            "verify_customer_approval_token" as any,
+            "verify_customer_approval_token",
             { _ticket: ticket, _token: approvalToken }
           );
           if (verifyErr) {
@@ -347,7 +347,7 @@ export default function TrackPage() {
     setSubmittingDecision(true);
     try {
       const { data: res, error } = await supabase.rpc(
-        "submit_customer_ticket_decision" as any,
+        "submit_customer_ticket_decision",
         {
           _ticket: order.ticket_number,
           _token: approvalToken,
@@ -1339,9 +1339,8 @@ export default function TrackPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle
-              className={`flex items-center gap-2 ${
-                decisionModalType === "approved" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500"
-              }`}
+              className={`flex items-center gap-2 ${decisionModalType === "approved" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500"
+                }`}
             >
               {decisionModalType === "approved" ? (
                 <>
@@ -1358,8 +1357,8 @@ export default function TrackPage() {
             <DialogDescription className="text-xs pt-1">
               {decisionModalType === "approved"
                 ? `Dengan menekan konfirmasi, Anda menyetujui estimasi biaya sebesar Rp ${Number(
-                    tokenCheck?.total_estimate || 0
-                  ).toLocaleString("id-ID")} dan teknisi akan segera melanjutkan perbaikan unit.`
+                  tokenCheck?.total_estimate || 0
+                ).toLocaleString("id-ID")} dan teknisi akan segera melanjutkan perbaikan unit.`
                 : "Dengan membatalkan servis, unit tidak akan dikerjakan dan Anda dapat mengambil unit kembali di toko (Free Diagnostic)."}
             </DialogDescription>
           </DialogHeader>

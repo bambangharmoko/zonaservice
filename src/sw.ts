@@ -75,10 +75,9 @@ registerRoute(
       return precached || Response.error();
     },
     {
-      // Jangan intercept service worker, endpoint realtime, atau file aset statis
+      // Jangan intercept service worker Firebase fallback, endpoint realtime, atau file aset statis
       denylist: [
         /\/firebase-messaging-sw\.js/,
-        /\/staff-notifications-sw\.js/,
         /\/realtime\//,
         /\/assets\//,
       ],

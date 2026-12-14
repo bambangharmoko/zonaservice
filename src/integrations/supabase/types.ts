@@ -44,6 +44,606 @@ export type Database = {
         }
         Relationships: []
       }
+      finance_delivery_orders: {
+        Row: {
+          author_name: string | null
+          contact_person: string | null
+          contact_phone: string | null
+          courier_name: string | null
+          created_at: string
+          created_by: string | null
+          delivery_address: string | null
+          delivery_category: string | null
+          delivery_date: string
+          delivery_number: string
+          id: string
+          invoice_id: string | null
+          invoice_number: string | null
+          items: Json
+          notes: string | null
+          quotation_id: string | null
+          quotation_number: string | null
+          recipient_company: string | null
+          recipient_name: string
+          source_number: string
+          source_type: string
+          updated_at: string
+        }
+        Insert: {
+          author_name?: string | null
+          contact_person?: string | null
+          contact_phone?: string | null
+          courier_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          delivery_address?: string | null
+          delivery_category?: string | null
+          delivery_date?: string
+          delivery_number: string
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          items?: Json
+          notes?: string | null
+          quotation_id?: string | null
+          quotation_number?: string | null
+          recipient_company?: string | null
+          recipient_name: string
+          source_number: string
+          source_type?: string
+          updated_at?: string
+        }
+        Update: {
+          author_name?: string | null
+          contact_person?: string | null
+          contact_phone?: string | null
+          courier_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          delivery_address?: string | null
+          delivery_category?: string | null
+          delivery_date?: string
+          delivery_number?: string
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          items?: Json
+          notes?: string | null
+          quotation_id?: string | null
+          quotation_number?: string | null
+          recipient_company?: string | null
+          recipient_name?: string
+          source_number?: string
+          source_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      finance_expenses: {
+        Row: {
+          amount: number
+          category: string
+          created_at: string
+          created_by: string | null
+          date: string
+          id: string
+          notes: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          amount?: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          id?: string
+          notes?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          id?: string
+          notes?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      finance_invoice_items: {
+        Row: {
+          created_at: string
+          id: string
+          invoice_id: string
+          product_id: string | null
+          product_name: string
+          purchase_price: number
+          quantity: number
+          selling_price: number
+          serial_number: string | null
+          sku: string | null
+          subtotal: number
+          unit: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invoice_id: string
+          product_id?: string | null
+          product_name: string
+          purchase_price?: number
+          quantity?: number
+          selling_price?: number
+          serial_number?: string | null
+          sku?: string | null
+          subtotal?: number
+          unit?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          product_id?: string | null
+          product_name?: string
+          purchase_price?: number
+          quantity?: number
+          selling_price?: number
+          serial_number?: string | null
+          sku?: string | null
+          subtotal?: number
+          unit?: string | null
+        }
+        Relationships: []
+      }
+      finance_invoices: {
+        Row: {
+          amount_paid: number
+          author_name: string | null
+          change_amount: number
+          created_at: string
+          created_by: string | null
+          customer_address: string | null
+          customer_company: string | null
+          customer_id: string | null
+          customer_name: string
+          customer_phone: string | null
+          date: string
+          device_info: string | null
+          discount_type: string
+          discount_value: number
+          document_category: string
+          document_format: string
+          grand_total: number
+          id: string
+          invoice_number: string
+          invoice_type: string
+          is_tax_active: boolean
+          notes: string | null
+          payment_method: string
+          quotation_id: string | null
+          quotation_number: string | null
+          status: string
+          subtotal: number
+          tax_amount: number | null
+          tax_operation: string | null
+          tax_rate: number | null
+          tax_type: string | null
+          ticket_id: string | null
+          ticket_number: string | null
+          total_discount: number
+          total_hpp: number
+          updated_at: string
+          void_at: string | null
+          void_by: string | null
+          void_reason: string | null
+          warranty_duration: number | null
+          warranty_end_date: string | null
+          warranty_notes: string | null
+          warranty_start_date: string | null
+        }
+        Insert: {
+          amount_paid?: number
+          author_name?: string | null
+          change_amount?: number
+          created_at?: string
+          created_by?: string | null
+          customer_address?: string | null
+          customer_company?: string | null
+          customer_id?: string | null
+          customer_name?: string
+          customer_phone?: string | null
+          date?: string
+          device_info?: string | null
+          discount_type?: string
+          discount_value?: number
+          document_category?: string
+          document_format?: string
+          grand_total?: number
+          id?: string
+          invoice_number: string
+          invoice_type?: string
+          is_tax_active?: boolean
+          notes?: string | null
+          payment_method?: string
+          quotation_id?: string | null
+          quotation_number?: string | null
+          status?: string
+          subtotal?: number
+          tax_amount?: number | null
+          tax_operation?: string | null
+          tax_rate?: number | null
+          tax_type?: string | null
+          ticket_id?: string | null
+          ticket_number?: string | null
+          total_discount?: number
+          total_hpp?: number
+          updated_at?: string
+          void_at?: string | null
+          void_by?: string | null
+          void_reason?: string | null
+          warranty_duration?: number | null
+          warranty_end_date?: string | null
+          warranty_notes?: string | null
+          warranty_start_date?: string | null
+        }
+        Update: {
+          amount_paid?: number
+          author_name?: string | null
+          change_amount?: number
+          created_at?: string
+          created_by?: string | null
+          customer_address?: string | null
+          customer_company?: string | null
+          customer_id?: string | null
+          customer_name?: string
+          customer_phone?: string | null
+          date?: string
+          device_info?: string | null
+          discount_type?: string
+          discount_value?: number
+          document_category?: string
+          document_format?: string
+          grand_total?: number
+          id?: string
+          invoice_number?: string
+          invoice_type?: string
+          is_tax_active?: boolean
+          notes?: string | null
+          payment_method?: string
+          quotation_id?: string | null
+          quotation_number?: string | null
+          status?: string
+          subtotal?: number
+          tax_amount?: number | null
+          tax_operation?: string | null
+          tax_rate?: number | null
+          tax_type?: string | null
+          ticket_id?: string | null
+          ticket_number?: string | null
+          total_discount?: number
+          total_hpp?: number
+          updated_at?: string
+          void_at?: string | null
+          void_by?: string | null
+          void_reason?: string | null
+          warranty_duration?: number | null
+          warranty_end_date?: string | null
+          warranty_notes?: string | null
+          warranty_start_date?: string | null
+        }
+        Relationships: []
+      }
+      finance_products: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_service: boolean
+          min_stock: number
+          name: string
+          purchase_price: number
+          selling_price: number
+          sku: string | null
+          stock: number
+          unit: string
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_service?: boolean
+          min_stock?: number
+          name: string
+          purchase_price?: number
+          selling_price?: number
+          sku?: string | null
+          stock?: number
+          unit?: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_service?: boolean
+          min_stock?: number
+          name?: string
+          purchase_price?: number
+          selling_price?: number
+          sku?: string | null
+          stock?: number
+          unit?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      finance_quotation_items: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          is_sparepart: boolean | null
+          item_discount: number
+          product_id: string | null
+          quantity: number
+          status: string
+          stock_deducted: boolean
+          subtotal: number
+          unit: string
+          unit_price: number
+          quotation_id: string
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          id?: string
+          is_sparepart?: boolean | null
+          item_discount?: number
+          product_id?: string | null
+          quantity?: number
+          status?: string
+          stock_deducted?: boolean
+          subtotal?: number
+          unit?: string
+          unit_price?: number
+          quotation_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          is_sparepart?: boolean | null
+          item_discount?: number
+          product_id?: string | null
+          quantity?: number
+          status?: string
+          stock_deducted?: boolean
+          subtotal?: number
+          unit?: string
+          unit_price?: number
+          quotation_id?: string
+        }
+        Relationships: []
+      }
+      finance_quotations: {
+        Row: {
+          accessories: string | null
+          approval_source: string | null
+          approved_at: string | null
+          created_at: string
+          created_by: string | null
+          customer_company: string | null
+          customer_email: string | null
+          customer_id: string | null
+          customer_name: string
+          customer_phone: string | null
+          damage_description: string | null
+          date: string
+          device_info: string | null
+          digital_signature_url: string | null
+          discount_type: string
+          discount_value: number
+          grand_total: number
+          id: string
+          invoice_id: string | null
+          invoice_number: string | null
+          invoiced_at: string | null
+          is_converted: boolean
+          is_invoiced: boolean
+          is_tax_active: boolean
+          notes: string | null
+          quotation_number: string
+          quotation_type: string
+          rejected_at: string | null
+          serial_number: string | null
+          signer_name: string | null
+          status: string
+          subtotal: number
+          tax_amount: number | null
+          tax_operation: string | null
+          tax_rate: number | null
+          tax_type: string | null
+          technician_diagnosis: string | null
+          ticket_id: string | null
+          ticket_number: string | null
+          total_discount: number
+          updated_at: string
+          valid_until: string
+        }
+        Insert: {
+          accessories?: string | null
+          approval_source?: string | null
+          approved_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_company?: string | null
+          customer_email?: string | null
+          customer_id?: string | null
+          customer_name: string
+          customer_phone?: string | null
+          damage_description?: string | null
+          date?: string
+          device_info?: string | null
+          digital_signature_url?: string | null
+          discount_type?: string
+          discount_value?: number
+          grand_total?: number
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          invoiced_at?: string | null
+          is_converted?: boolean
+          is_invoiced?: boolean
+          is_tax_active?: boolean
+          notes?: string | null
+          quotation_number: string
+          quotation_type?: string
+          rejected_at?: string | null
+          serial_number?: string | null
+          signer_name?: string | null
+          status?: string
+          subtotal?: number
+          tax_amount?: number | null
+          tax_operation?: string | null
+          tax_rate?: number | null
+          tax_type?: string | null
+          technician_diagnosis?: string | null
+          ticket_id?: string | null
+          ticket_number?: string | null
+          total_discount?: number
+          updated_at?: string
+          valid_until: string
+        }
+        Update: {
+          accessories?: string | null
+          approval_source?: string | null
+          approved_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_company?: string | null
+          customer_email?: string | null
+          customer_id?: string | null
+          customer_name?: string
+          customer_phone?: string | null
+          damage_description?: string | null
+          date?: string
+          device_info?: string | null
+          digital_signature_url?: string | null
+          discount_type?: string
+          discount_value?: number
+          grand_total?: number
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          invoiced_at?: string | null
+          is_converted?: boolean
+          is_invoiced?: boolean
+          is_tax_active?: boolean
+          notes?: string | null
+          quotation_number?: string
+          quotation_type?: string
+          rejected_at?: string | null
+          serial_number?: string | null
+          signer_name?: string | null
+          status?: string
+          subtotal?: number
+          tax_amount?: number | null
+          tax_operation?: string | null
+          tax_rate?: number | null
+          tax_type?: string | null
+          technician_diagnosis?: string | null
+          ticket_id?: string | null
+          ticket_number?: string | null
+          total_discount?: number
+          updated_at?: string
+          valid_until?: string
+        }
+        Relationships: []
+      }
+      finance_settings: {
+        Row: {
+          bank_account_holder: string
+          bank_account_number: string
+          bank_name: string
+          digital_signature_url: string | null
+          id: string
+          signer_name: string
+          signer_title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          bank_account_holder?: string
+          bank_account_number?: string
+          bank_name?: string
+          digital_signature_url?: string | null
+          id?: string
+          signer_name?: string
+          signer_title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          bank_account_holder?: string
+          bank_account_number?: string
+          bank_name?: string
+          digital_signature_url?: string | null
+          id?: string
+          signer_name?: string
+          signer_title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      finance_stock_logs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          current_stock: number
+          id: string
+          notes: string | null
+          product_id: string
+          quantity: number
+          reference_id: string | null
+          type: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          current_stock: number
+          id?: string
+          notes?: string | null
+          product_id: string
+          quantity: number
+          reference_id?: string | null
+          type: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          current_stock?: number
+          id?: string
+          notes?: string | null
+          product_id?: string
+          quantity?: number
+          reference_id?: string | null
+          type?: string
+        }
+        Relationships: []
+      }
       internal_notes: {
         Row: {
           content: string
@@ -89,6 +689,7 @@ export type Database = {
           is_read: boolean
           message: string
           order_id: string | null
+          target_url: string | null
           title: string
           user_id: string
         }
@@ -98,6 +699,7 @@ export type Database = {
           is_read?: boolean
           message: string
           order_id?: string | null
+          target_url?: string | null
           title: string
           user_id: string
         }
@@ -107,6 +709,7 @@ export type Database = {
           is_read?: boolean
           message?: string
           order_id?: string | null
+          target_url?: string | null
           title?: string
           user_id?: string
         }
@@ -241,6 +844,7 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string
+          customer_address: string | null
           customer_email: string | null
           customer_name: string
           customer_phone: string
@@ -250,6 +854,7 @@ export type Database = {
         Insert: {
           created_at?: string
           created_by: string
+          customer_address?: string | null
           customer_email?: string | null
           customer_name: string
           customer_phone: string
@@ -259,6 +864,7 @@ export type Database = {
         Update: {
           created_at?: string
           created_by?: string
+          customer_address?: string | null
           customer_email?: string | null
           customer_name?: string
           customer_phone?: string
@@ -269,6 +875,10 @@ export type Database = {
       }
       service_orders: {
         Row: {
+          approval_decided_at: string | null
+          approval_status: string | null
+          approval_token: string | null
+          approval_token_created_at: string | null
           assigned_technician: string | null
           created_at: string
           created_by: string
@@ -287,10 +897,12 @@ export type Database = {
           final_cost: number | null
           id: string
           invoice_items: Json | null
+          is_locked: boolean
           is_picked_up: boolean
           notes: string | null
           serial_number: string | null
           service_type: string
+          show_acc_popup: boolean
           status: Database["public"]["Enums"]["service_status"]
           ticket_number: string
           unit_accessories: string | null
@@ -303,8 +915,14 @@ export type Database = {
           warranty_linked_ticket_id: string | null
           warranty_notes: string | null
           warranty_unit: string | null
+          warranty_updated_at: string | null
+          warranty_updated_by: string | null
         }
         Insert: {
+          approval_decided_at?: string | null
+          approval_status?: string | null
+          approval_token?: string | null
+          approval_token_created_at?: string | null
           assigned_technician?: string | null
           created_at?: string
           created_by: string
@@ -323,10 +941,12 @@ export type Database = {
           final_cost?: number | null
           id?: string
           invoice_items?: Json | null
+          is_locked?: boolean
           is_picked_up?: boolean
           notes?: string | null
           serial_number?: string | null
           service_type: string
+          show_acc_popup?: boolean
           status?: Database["public"]["Enums"]["service_status"]
           ticket_number: string
           unit_accessories?: string | null
@@ -339,8 +959,14 @@ export type Database = {
           warranty_linked_ticket_id?: string | null
           warranty_notes?: string | null
           warranty_unit?: string | null
+          warranty_updated_at?: string | null
+          warranty_updated_by?: string | null
         }
         Update: {
+          approval_decided_at?: string | null
+          approval_status?: string | null
+          approval_token?: string | null
+          approval_token_created_at?: string | null
           assigned_technician?: string | null
           created_at?: string
           created_by?: string
@@ -359,10 +985,12 @@ export type Database = {
           final_cost?: number | null
           id?: string
           invoice_items?: Json | null
+          is_locked?: boolean
           is_picked_up?: boolean
           notes?: string | null
           serial_number?: string | null
           service_type?: string
+          show_acc_popup?: boolean
           status?: Database["public"]["Enums"]["service_status"]
           ticket_number?: string
           unit_accessories?: string | null
@@ -375,6 +1003,8 @@ export type Database = {
           warranty_linked_ticket_id?: string | null
           warranty_notes?: string | null
           warranty_unit?: string | null
+          warranty_updated_at?: string | null
+          warranty_updated_by?: string | null
         }
         Relationships: []
       }
@@ -450,28 +1080,34 @@ export type Database = {
       }
       staff_push_tokens: {
         Row: {
+          active_role: string | null
           created_at: string
           fcm_token: string
           id: string
           is_active: boolean
+          last_seen_at: string
           updated_at: string
           user_agent: string | null
           user_id: string
         }
         Insert: {
+          active_role?: string | null
           created_at?: string
           fcm_token: string
           id?: string
           is_active?: boolean
+          last_seen_at?: string
           updated_at?: string
           user_agent?: string | null
           user_id: string
         }
         Update: {
+          active_role?: string | null
           created_at?: string
           fcm_token?: string
           id?: string
           is_active?: boolean
+          last_seen_at?: string
           updated_at?: string
           user_agent?: string | null
           user_id?: string
@@ -514,10 +1150,28 @@ export type Database = {
           invoice_items: Json
           notes: string
           service_type: string
-          status: string
+          status: Database["public"]["Enums"]["service_status"]
           ticket_number: string
           unit_checks: Json
           unit_condition: string
+          warranty_duration: number | null
+          warranty_expiry: string | null
+          warranty_notes: string | null
+          warranty_unit: string | null
+        }[]
+      }
+      get_public_orders_by_phone: {
+        Args: { _phone: string }
+        Returns: {
+          created_at: string
+          customer_name: string
+          device_brand: string
+          device_model: string
+          device_type: string
+          id: string
+          service_type: string
+          status: string
+          ticket_number: string
         }[]
       }
       get_public_photos_by_ticket: {
@@ -569,6 +1223,43 @@ export type Database = {
           _new_role: Database["public"]["Enums"]["app_role"]
           _target_user_id: string
         }
+        Returns: Json
+      }
+      search_customers: {
+        Args: { p_limit?: number; p_query: string }
+        Returns: Database["public"]["Tables"]["saved_customers"]["Row"][]
+      }
+      submit_customer_ticket_decision: {
+        Args: {
+          _decision: string
+          _reason?: string | null
+          _ticket: string
+          _token: string
+        }
+        Returns: Json
+      }
+      update_closed_ticket_warranty: {
+        Args: {
+          _order_id: string
+          _reason?: string | null
+          _warranty_days: number
+          _warranty_notes?: string | null
+        }
+        Returns: Json
+      }
+      upsert_saved_customer: {
+        Args: {
+          p_created_by?: string | null
+          p_customer_address?: string | null
+          p_customer_email?: string | null
+          p_customer_name: string
+          p_customer_phone: string
+          p_nama_perusahaan?: string | null
+        }
+        Returns: Database["public"]["Tables"]["saved_customers"]["Row"]
+      }
+      verify_customer_approval_token: {
+        Args: { _ticket: string; _token: string }
         Returns: Json
       }
     }
@@ -717,7 +1408,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["owner", "admin", "technician", "finance"],
+      app_role: ["owner", "admin", "technician", "finance", "pending"],
       service_status: [
         "Diterima",
         "Diagnosa",

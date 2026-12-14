@@ -108,9 +108,21 @@
 </head>
 
 <body>
-  <!-- Splash screen: tampil langsung saat HTML dimuat, disembunyikan oleh React -->
+  <!-- Splash screen: tampil langsung saat HTML dimuat (inline SVG < 1 KB), disembunyikan oleh React -->
   <div id="splash-screen">
-    <img src="/zontra_v2.gif" alt="ZONTRA — Zona Service" />
+    <svg viewBox="0 0 64 64" width="84" height="84" fill="none" role="img" aria-label="ZONTRA — Zona Service" style="animation: splash-pulse 1.6s ease-in-out infinite;">
+      <defs>
+        <linearGradient id="splash-z-grad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2563eb" />
+          <stop offset="55%" stop-color="#0ea5e9" />
+          <stop offset="100%" stop-color="#10b981" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#splash-z-grad)" />
+      <rect x="7" y="7" width="50" height="50" rx="13" stroke="white" stroke-opacity="0.24" stroke-width="1.5" />
+      <path d="M19 21H45L23 43H45" stroke="white" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="46" cy="21" r="3" fill="#34d399" />
+    </svg>
     <p>Memuat aplikasi ZONTRA...</p>
   </div>
 

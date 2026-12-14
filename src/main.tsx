@@ -35,6 +35,15 @@ createRoot(document.getElementById("root")!).render(<App />);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
+      // Hapus registrasi SW lawas (staff-notifications-sw.js) agar tidak bentrok dengan Workbox SW (/)
+      const existingRegs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+      for (const reg of existingRegs) {
+        const scriptUrl = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || "";
+        if (scriptUrl.includes("staff-notifications-sw.js")) {
+          await reg.unregister().catch(() => false);
+        }
+      }
+
       if (import.meta.env.PROD) {
         // Daftarkan Workbox SW sebagai SW utama (scope "/")
         const { registerSW } = await import("virtual:pwa-register");
