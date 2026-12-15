@@ -35,18 +35,19 @@ import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface Order {
   id: string;
-  ticket_number: string;
-  customer_name: string;
-  customer_phone: string;
-  device_type: string;
-  device_brand: string;
-  device_model: string;
-  service_type: string;
-  unit_condition: string;
+  ticket_number: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  device_type: string | null;
+  device_brand: string | null;
+  device_model: string | null;
+  service_type: string | null;
+  unit_condition: unknown;
   unit_accessories: string | null;
+  unit_checks?: Record<string, unknown> | null;
   status: string;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
   warranty_expiry: string | null;
   assigned_technician: string | null;
   is_picked_up: boolean;
@@ -54,6 +55,32 @@ interface Order {
 }
 
 type ServiceStatus = Enums<"service_status">;
+
+function safeFormatText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => safeFormatText(item)).filter(Boolean).join(", ");
+  }
+  if (typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => Boolean(v))
+      .map(([k, v]) => (typeof v === "boolean" ? k : `${k}: ${String(v)}`))
+      .join(", ");
+  }
+  return String(value);
+}
+
+function safeTimeMs(value: unknown): number {
+  if (!value) return 0;
+  const ms = new Date(String(value)).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function safeDateLabel(value: unknown): string {
+  const ms = safeTimeMs(value);
+  return ms > 0 ? new Date(ms).toLocaleDateString("id-ID") : "-";
+}
 
 const FILTER_LABELS: Record<string, string> = {
   all: "Semua Pesanan",
@@ -130,7 +157,9 @@ export default function OrdersPage() {
   const [sortOrder, setSortOrder] = useSessionStorageState<"newest" | "oldest">("orders_sort_order", "newest");
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
   const [claimConfirmOpen, setClaimConfirmOpen] = useState(false);
   const activeFilter = searchParams.get("filter") || "";
   const hasLoadedRef = useRef(false);
@@ -163,7 +192,7 @@ export default function OrdersPage() {
         { retries: 2, delayMs: 500, signal: controller.signal }
       );
       if (fetchRun !== fetchRunRef.current) return;
-      setOrders(data || []);
+      setOrders(Array.isArray(data) ? (data as unknown as Order[]) : []);
       setFetchError(null);
       hasLoadedRef.current = true;
     } catch (error) {
@@ -231,29 +260,32 @@ export default function OrdersPage() {
 
   const applyDashboardFilter = (list: Order[]) => {
     if (!activeFilter || activeFilter === "all") return list;
-    const now = new Date();
-    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const nowMs = Date.now();
+    const oneDayAgoMs = nowMs - 24 * 60 * 60 * 1000;
     const staleStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
     const inProgressStatuses = ["Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
 
     switch (activeFilter) {
       case "in_progress":
-        return list.filter((o) => inProgressStatuses.includes(o.status));
+        return list.filter((o) => inProgressStatuses.includes(safeFormatText(o.status)));
       case "running_test":
       case "completed":
         return list.filter((o) => o.status === "Selesai");
       case "stale":
-        return list.filter(
-          (o) => staleStatuses.includes(o.status) && new Date(o.updated_at) < oneDayAgo
-        );
+        return list.filter((o) => {
+          const updatedMs = safeTimeMs(o.updated_at);
+          return staleStatuses.includes(safeFormatText(o.status)) && updatedMs > 0 && updatedMs < oneDayAgoMs;
+        });
       case "awaiting_pickup_stale":
-        return list.filter(
-          (o) => o.status === "Siap diAmbil" && new Date(o.updated_at) < oneDayAgo
-        );
+        return list.filter((o) => {
+          const updatedMs = safeTimeMs(o.updated_at);
+          return o.status === "Siap diAmbil" && updatedMs > 0 && updatedMs < oneDayAgoMs;
+        });
       case "under_warranty":
-        return list.filter(
-          (o) => o.status === "Close" && o.warranty_expiry && new Date(o.warranty_expiry) >= now
-        );
+        return list.filter((o) => {
+          const expiryMs = safeTimeMs(o.warranty_expiry);
+          return o.status === "Close" && expiryMs > 0 && expiryMs >= nowMs;
+        });
       case "cancel":
         return list.filter((o) => o.status === "Cancelled" && !o.is_picked_up);
       default:
@@ -262,23 +294,29 @@ export default function OrdersPage() {
   };
 
   const getWarrantyDaysLeft = (expiry?: string | null) => {
-    if (!expiry) return null;
-    return Math.max(0, Math.ceil((new Date(expiry).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
+    const expiryMs = safeTimeMs(expiry);
+    if (!expiryMs) return null;
+    return Math.max(0, Math.ceil((expiryMs - Date.now()) / (24 * 60 * 60 * 1000)));
   };
 
-  const getUpdateAgeLabel = (updatedAt: string) => {
-    const hours = Math.max(0, Math.floor((Date.now() - new Date(updatedAt).getTime()) / (60 * 60 * 1000)));
+  const getUpdateAgeLabel = (updatedAt?: string | null) => {
+    const updatedMs = safeTimeMs(updatedAt);
+    if (!updatedMs) return "Waktu update tidak tersedia";
+    const hours = Math.max(0, Math.floor((Date.now() - updatedMs) / (60 * 60 * 1000)));
     if (hours < 24) return `Belum di-update selama ${hours} jam`;
     return `Belum di-update selama ${Math.floor(hours / 24)} hari`;
   };
 
+  const safeSearchQuery = safeFormatText(search).toLowerCase();
+  const safeOrders = Array.isArray(orders) ? orders : [];
+
   const filtered = applyDashboardFilter(
-    orders.filter((o) => {
-      const q = search.toLowerCase();
+    safeOrders.filter((o) => {
+      if (!o || typeof o !== "object") return false;
       return (
-        o.ticket_number.toLowerCase().includes(q) ||
-        o.customer_name.toLowerCase().includes(q) ||
-        o.customer_phone.includes(q)
+        safeFormatText(o.ticket_number).toLowerCase().includes(safeSearchQuery) ||
+        safeFormatText(o.customer_name).toLowerCase().includes(safeSearchQuery) ||
+        safeFormatText(o.customer_phone).toLowerCase().includes(safeSearchQuery)
       );
     })
   );
@@ -286,34 +324,34 @@ export default function OrdersPage() {
   // Technician views
   const openPool = filtered
     .filter((o) => o.status === "Diterima" && !o.assigned_technician)
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    .sort((a, b) => safeTimeMs(a.created_at) - safeTimeMs(b.created_at));
   const activeWorkStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
   const finishedWorkStatuses = ["Selesai", "Siap diAmbil", "Close"];
   const threeMonthsAgo = new Date();
   threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
   const myTickets = filtered
-    .filter((o) => o.assigned_technician === user?.id && activeWorkStatuses.includes(o.status))
+    .filter((o) => o.assigned_technician === user?.id && activeWorkStatuses.includes(safeFormatText(o.status)))
     .sort((a, b) => {
       // Prioritaskan tiket Disetujui Pelanggan & Diterima di urutan teratas agar teknisi segera melihat tugas siap dikerjakan
       const priority = (st: string) => (st === "Disetujui Pelanggan" ? 0 : st === "Diterima" ? 1 : 2);
-      const pa = priority(a.status);
-      const pb = priority(b.status);
+      const pa = priority(safeFormatText(a.status));
+      const pb = priority(safeFormatText(b.status));
       if (pa !== pb) return pa - pb;
-      return new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime();
+      return safeTimeMs(a.updated_at) - safeTimeMs(b.updated_at);
     });
   const completedTickets = filtered
     .filter(
       (o) =>
         o.assigned_technician === user?.id &&
-        finishedWorkStatuses.includes(o.status) &&
-        (o.status !== "Close" || new Date(o.updated_at) >= threeMonthsAgo)
+        finishedWorkStatuses.includes(safeFormatText(o.status)) &&
+        (o.status !== "Close" || safeTimeMs(o.updated_at) >= threeMonthsAgo.getTime())
     )
-    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+    .sort((a, b) => safeTimeMs(b.updated_at) - safeTimeMs(a.updated_at));
 
   // Admin / Finance / Owner views (separated active orders vs Close tickets + time sorting)
   const sortByCreatedAt = (list: Order[]) =>
     [...list].sort((a, b) => {
-      const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      const diff = safeTimeMs(a.created_at) - safeTimeMs(b.created_at);
       return sortOrder === "oldest" ? diff : -diff;
     });
 
@@ -327,30 +365,40 @@ export default function OrdersPage() {
   // Paginate helper
   const paginate = (list: Order[]) => {
     const totalPages = Math.max(1, Math.ceil(list.length / ITEMS_PER_PAGE));
-    const safePage = Math.min(currentPage, totalPages);
+    const parsedPage = Number(currentPage);
+    const safePage = Math.max(
+      1,
+      Math.min(Number.isFinite(parsedPage) ? Math.floor(parsedPage) : 1, totalPages)
+    );
     const start = (safePage - 1) * ITEMS_PER_PAGE;
     return { items: list.slice(start, start + ITEMS_PER_PAGE), totalPages, total: list.length };
   };
 
   const sendWhatsApp = (order: Order) => {
-    const link = `${window.location.origin}/track/${order.ticket_number}`;
-    const date = new Date(order.created_at).toLocaleDateString("id-ID");
-    const unitName = [order.device_brand, order.device_model].filter(Boolean).join(" ") || order.device_type || "-";
+    const ticketNo = safeFormatText(order.ticket_number);
+    const link = `${window.location.origin}/track/${ticketNo}`;
+    const date = safeDateLabel(order.created_at);
+    const unitName =
+      [safeFormatText(order.device_brand), safeFormatText(order.device_model)]
+        .filter(Boolean)
+        .join(" ") ||
+      safeFormatText(order.device_type) ||
+      "-";
     const msg = encodeURIComponent(
-      `Halo *${order.customer_name}*, terima kasih telah mempercayakan perbaikan unit Anda di *Zona Service*. Berikut adalah rangkuman detail tiket penerimaan servis Anda:\n\n` +
-      `🧾 *Nomor Tiket:* ${order.ticket_number}\n\n` +
+      `Halo *${safeFormatText(order.customer_name) || "Pelanggan"}*, terima kasih telah mempercayakan perbaikan unit Anda di *Zona Service*. Berikut adalah rangkuman detail tiket penerimaan servis Anda:\n\n` +
+      `🧾 *Nomor Tiket:* ${ticketNo}\n\n` +
       `📅 *Tanggal Masuk:* ${date}\n\n` +
-      `🔧 *Tipe Servis:* ${order.service_type || "-"}\n\n` +
+      `🔧 *Tipe Servis:* ${safeFormatText(order.service_type) || "-"}\n\n` +
       `💻 *Unit:* ${unitName}\n\n` +
-      `⚠️ *Kondisi Unit:* ${order.unit_condition || "-"}\n\n` +
-      `🎒 *Kelengkapan:* ${order.unit_accessories || "-"}\n\n` +
-      `📌 *Status Saat Ini:* ${order.status}\n\n` +
+      `⚠️ *Kondisi Unit:* ${safeFormatText(order.unit_condition) || "-"}\n\n` +
+      `🎒 *Kelengkapan:* ${safeFormatText(order.unit_accessories) || "-"}\n\n` +
+      `📌 *Status Saat Ini:* ${safeFormatText(order.status) || "-"}\n\n` +
       `🔍 *Pantau Status Servis:*\n\n` +
       `Kakak bisa melacak proses pengerjaan secara real-time melalui link berikut:\n\n` +
       `👉 ${link}\n\n` +
       `Kami akan segera menginformasikan jika ada update atau pengecekan lebih lanjut. Terima kasih! 🙏`,
     );
-    openDirectWhatsApp(order.customer_phone, msg);
+    openDirectWhatsApp(safeFormatText(order.customer_phone), msg);
   };
 
   const toggleSelect = (id: string) => {
@@ -430,12 +478,20 @@ export default function OrdersPage() {
   };
 
   const renderOrderCard = (o: Order, showCheckbox = false) => {
+    const safeStatus = safeFormatText(o.status);
+    const safeTicketNo = safeFormatText(o.ticket_number) || "-";
     const warrantyDaysLeft = activeFilter === "under_warranty" ? getWarrantyDaysLeft(o.warranty_expiry) : null;
-    const showCancelPickupAction = activeFilter === "cancel" && o.status === "Cancelled" && !o.is_picked_up;
-    const isWaitingCustomerApproval = o.status === "Menunggu Persetujuan Pelanggan";
-    const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status);
-    const slaLimitMs = o.status === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-    const isLateUpdate = showUpdateAge && Date.now() - new Date(o.updated_at).getTime() > slaLimitMs;
+    const showCancelPickupAction = activeFilter === "cancel" && safeStatus === "Cancelled" && !o.is_picked_up;
+    const isWaitingCustomerApproval = safeStatus === "Menunggu Persetujuan Pelanggan";
+    const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(safeStatus);
+    const slaLimitMs = safeStatus === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const updatedMs = safeTimeMs(o.updated_at);
+    const isLateUpdate = showUpdateAge && updatedMs > 0 && Date.now() - updatedMs > slaLimitMs;
+    const unitChecksObj =
+      o.unit_checks && typeof o.unit_checks === "object" && !Array.isArray(o.unit_checks)
+        ? (o.unit_checks as Record<string, any>)
+        : null;
+    const latestQuotationStatus = safeFormatText(unitChecksObj?._latest_quotation?.status);
 
     return (
       <Card key={o.id} className="hover:shadow-md transition-all duration-200">
@@ -450,10 +506,9 @@ export default function OrdersPage() {
               )}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-bold text-sm">{o.ticket_number}</p>
-                  <StatusBadge status={o.status} />
-                  {((o as any).unit_checks?._latest_quotation?.status === "sent" ||
-                    (o as any).unit_checks?._latest_quotation?.status === "draft") ? (
+                  <p className="font-bold text-sm">{safeTicketNo}</p>
+                  <StatusBadge status={safeStatus} />
+                  {(latestQuotationStatus === "sent" || latestQuotationStatus === "draft") ? (
                     <Badge
                       variant="outline"
                       className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400 gap-1"
@@ -461,8 +516,7 @@ export default function OrdersPage() {
                     >
                       <Lock className="h-2.5 w-2.5 shrink-0" /> Terkunci Penawaran
                     </Badge>
-                  ) : ((o as any).unit_checks?._latest_quotation?.status === "approved" ||
-                    (o as any).unit_checks?._latest_quotation?.status === "invoiced") ? (
+                  ) : (latestQuotationStatus === "approved" || latestQuotationStatus === "invoiced") ? (
                     <Badge
                       variant="outline"
                       className="text-[10px] font-semibold border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 gap-1"
@@ -471,22 +525,24 @@ export default function OrdersPage() {
                       <CheckCircle className="h-2.5 w-2.5 shrink-0" /> Penawaran Disetujui
                     </Badge>
                   ) : null}
-                  {isTechnician && o.status === "Diterima" && o.assigned_technician === user?.id && (
+                  {isTechnician && safeStatus === "Diterima" && o.assigned_technician === user?.id && (
                     <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 text-[11px] font-semibold">
                       Baru Ditugaskan
                     </Badge>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">{o.service_type}</p>
+                <p className="text-xs text-muted-foreground mt-1">{safeFormatText(o.service_type) || "-"}</p>
               </div>
             </div>
             <span className="text-xs text-muted-foreground sm:text-right">
-              {new Date(o.created_at).toLocaleDateString("id-ID")}
+              {safeDateLabel(o.created_at)}
             </span>
           </div>
           <div className="text-sm mb-3">
-            <p className="font-medium">{o.customer_name}</p>
-            <p className="text-muted-foreground text-xs">{o.customer_phone} • {o.device_brand} {o.device_type}</p>
+            <p className="font-medium">{safeFormatText(o.customer_name) || "-"}</p>
+            <p className="text-muted-foreground text-xs">
+              {safeFormatText(o.customer_phone) || "-"} • {safeFormatText(o.device_brand)} {safeFormatText(o.device_type)}
+            </p>
             {warrantyDaysLeft !== null && (
               <p className={`text-xs font-medium mt-1 ${warrantyDaysLeft <= 2 ? "text-destructive" : "text-success"}`}>
                 Sisa Garansi: {warrantyDaysLeft} Hari lagi
@@ -502,17 +558,17 @@ export default function OrdersPage() {
                 {getUpdateAgeLabel(o.updated_at)}
               </p>
             )}
-            {isLateUpdate && !o.update_delay_reason && (
+            {isLateUpdate && !safeFormatText(o.update_delay_reason) && (
               <Badge variant="destructive" className="mt-2">Alasan terlambat belum diisi</Badge>
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            {isTechnician && o.status === "Diterima" && o.assigned_technician === user?.id ? (
-              <Button size="sm" className="gradient-primary" onClick={() => navigate(`/dashboard/orders/${o.ticket_number}`)}>
+            {isTechnician && safeStatus === "Diterima" && o.assigned_technician === user?.id ? (
+              <Button size="sm" className="gradient-primary" onClick={() => navigate(`/dashboard/orders/${safeTicketNo}`)}>
                 <Wrench className="h-3 w-3 mr-1" /> Mulai Diagnosa
               </Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => navigate(`/dashboard/orders/${o.ticket_number}`)}>
+              <Button variant="outline" size="sm" onClick={() => navigate(`/dashboard/orders/${safeTicketNo}`)}>
                 <Eye className="h-3 w-3 mr-1" /> Detail
               </Button>
             )}
@@ -576,7 +632,11 @@ export default function OrdersPage() {
             {items.map((o) => renderOrderCard(o, showCheckbox))}
           </div>
         )}
-        <PaginationControls currentPage={Math.min(currentPage, totalPages)} totalPages={totalPages} onPageChange={handlePageChange} />
+        <PaginationControls
+          currentPage={Math.max(1, Math.min(Number.isFinite(Number(currentPage)) ? Math.floor(Number(currentPage)) : 1, totalPages))}
+          totalPages={totalPages}
+          onPageChange={handlePageChange}
+        />
       </>
     );
   };
@@ -635,7 +695,7 @@ export default function OrdersPage() {
               <Input
                 placeholder="Cari tiket, nama, atau no HP..."
                 className="pl-9"
-                value={search}
+                value={safeFormatText(search)}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
@@ -709,9 +769,25 @@ export default function OrdersPage() {
                       {myTickets.filter((o) => o.status === "Diterima").length} baru
                     </span>
                   )}
-                  {myTickets.filter((o) => ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > (o.status === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000).length > 0 && (
+                  {myTickets.filter((o) => {
+                    const st = safeFormatText(o.status);
+                    const updatedMs = safeTimeMs(o.updated_at);
+                    return (
+                      ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(st) &&
+                      updatedMs > 0 &&
+                      Date.now() - updatedMs > (st === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000
+                    );
+                  }).length > 0 && (
                     <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">
-                      {myTickets.filter((o) => ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(o.status) && Date.now() - new Date(o.updated_at).getTime() > (o.status === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000).length}
+                      {myTickets.filter((o) => {
+                        const st = safeFormatText(o.status);
+                        const updatedMs = safeTimeMs(o.updated_at);
+                        return (
+                          ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(st) &&
+                          updatedMs > 0 &&
+                          Date.now() - updatedMs > (st === "Menunggu Sparepart" ? 72 : 24) * 60 * 60 * 1000
+                        );
+                      }).length}
                     </span>
                   )}
                 </TabsTrigger>

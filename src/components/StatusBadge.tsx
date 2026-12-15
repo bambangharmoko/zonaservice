@@ -13,7 +13,11 @@ const statusConfig: Record<string, { label: string; className: string }> = {
   Cancelled: { label: "Cancelled", className: "bg-destructive text-destructive-foreground" },
 };
 
-export function StatusBadge({ status }: { status: string }) {
-  const config = statusConfig[status] || { label: status, className: "bg-muted text-muted-foreground" };
+export function StatusBadge({ status }: { status?: string | null }) {
+  const safeStatus = typeof status === "string" && status.trim() ? status : "-";
+  const config = statusConfig[safeStatus] || {
+    label: safeStatus,
+    className: "bg-muted text-muted-foreground",
+  };
   return <Badge className={config.className}>{config.label}</Badge>;
 }
