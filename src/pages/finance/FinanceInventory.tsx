@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
 import {
   financeService,
@@ -7,6 +8,12 @@ import {
   FinanceStockLog,
 } from "@/services/financeService";
 import { UnifiedInventoryModal } from "@/components/finance/UnifiedInventoryForm";
+import { ExcelImportDialog, type ExcelPreviewColumn } from "@/components/finance/ExcelImportDialog";
+import {
+  downloadInventoryExcelTemplate,
+  parseAndValidateInventoryExcel,
+  type InventoryImportPayload,
+} from "@/lib/excelImport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,12 +48,28 @@ import {
   AlertTriangle,
   CheckCircle,
   TrendingUp,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 
+const INVENTORY_PREVIEW_COLUMNS: ExcelPreviewColumn[] = [
+  { key: "sku", label: "Kode SKU" },
+  { key: "name", label: "Nama Barang" },
+  { key: "category", label: "Kategori" },
+  { key: "type", label: "Tipe" },
+  { key: "stock", label: "Stok Awal", align: "right" },
+  { key: "unit", label: "Satuan" },
+  { key: "purchase_price", label: "Harga Beli", align: "right" },
+  { key: "selling_price", label: "Harga Jual", align: "right" },
+];
+
 export default function FinanceInventory() {
+  const { hasRole } = useAuth();
+  const canManageFinance = hasRole("owner") || hasRole("finance");
+
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [stockLogs, setStockLogs] = useState<FinanceStockLog[]>([]);
   const [search, setSearch] = useState("");
@@ -55,6 +78,7 @@ export default function FinanceInventory() {
 
   // Modals
   const [productModalOpen, setProductModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<FinanceProduct | null>(null);
   const [quickStockTarget, setQuickStockTarget] = useState<FinanceProduct | null>(null);
   const [quickStockType, setQuickStockType] = useState<"kulakan" | "adjustment">("kulakan");
@@ -114,8 +138,27 @@ export default function FinanceInventory() {
   }, [products]);
 
   const openAddModal = () => {
+    if (!canManageFinance) {
+      toast.error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menambah barang.");
+      return;
+    }
     setEditingProduct(null);
     setProductModalOpen(true);
+  };
+
+  const handleConfirmInventoryImport = async (validItems: InventoryImportPayload[]) => {
+    if (!canManageFinance) {
+      toast.error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengimpor stok.");
+      throw new Error("Forbidden");
+    }
+    try {
+      const created = await financeService.bulkImportProducts(validItems);
+      toast.success(`${created.length} item stok barang berhasil diimpor ke Master Stok.`);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengimpor data stok barang");
+      throw err;
+    }
   };
 
   const openEditModal = (p: FinanceProduct) => {
@@ -197,7 +240,7 @@ export default function FinanceInventory() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -207,14 +250,36 @@ export default function FinanceInventory() {
               <History className="h-4 w-4" />
               <span>Riwayat Mutasi</span>
             </Button>
-            <Button
-              size="sm"
-              onClick={openAddModal}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tambah Barang Baru</span>
-            </Button>
+            {canManageFinance && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={downloadInventoryExcelTemplate}
+                  className="gap-1.5 text-xs"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Template Excel</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setImportModalOpen(true)}
+                  className="gap-1.5 text-xs border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  <span>Import Excel</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={openAddModal}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Barang Baru</span>
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -652,6 +717,23 @@ export default function FinanceInventory() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <ExcelImportDialog<InventoryImportPayload>
+          open={importModalOpen}
+          onOpenChange={setImportModalOpen}
+          title="Import Data Stok Barang dari Excel"
+          description="Unggah file Excel (.xlsx / .xls) sesuai template ZONTRA. Sistem mengecek duplikasi SKU/nama barang dan validasi angka sebelum disimpan."
+          columns={INVENTORY_PREVIEW_COLUMNS}
+          parseFile={(buffer) => parseAndValidateInventoryExcel(buffer, products)}
+          onDownloadTemplate={downloadInventoryExcelTemplate}
+          onConfirmImport={handleConfirmInventoryImport}
+          formatCellValue={(key, val) => {
+            if ((key === "purchase_price" || key === "selling_price") && typeof val === "number") {
+              return formatRupiah(val);
+            }
+            return String(val);
+          }}
+        />
       </div>
     </DashboardLayout>
   );

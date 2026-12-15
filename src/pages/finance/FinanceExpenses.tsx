@@ -1,7 +1,14 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
-import { financeService, FinanceExpense } from "@/services/financeService";
+import { EXPENSE_CATEGORIES, financeService, FinanceExpense } from "@/services/financeService";
+import { ExcelImportDialog, type ExcelPreviewColumn } from "@/components/finance/ExcelImportDialog";
+import {
+  downloadExpenseExcelTemplate,
+  parseAndValidateExpenseExcel,
+  type ExpenseImportPayload,
+} from "@/lib/excelImport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,24 +40,26 @@ import {
   Edit,
   DollarSign,
   ReceiptText,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 
-const EXPENSE_CATEGORIES = [
-  "Utilitas & Listrik",
-  "Internet & Telp",
-  "Gaji & Uang Makan Staf",
-  "Sewa Ruko / Tempat",
-  "ATK & Perlengkapan Toko",
-  "Kebersihan & Konsumsi",
-  "Transport & Ekspedisi",
-  "Maintenance & Servis Alat",
-  "Lain-lain",
+const EXPENSE_PREVIEW_COLUMNS: ExcelPreviewColumn[] = [
+  { key: "date", label: "Tanggal" },
+  { key: "category", label: "Kategori" },
+  { key: "title", label: "Deskripsi Pengeluaran" },
+  { key: "amount", label: "Nominal", align: "right" },
+  { key: "payment_method", label: "Metode" },
+  { key: "notes", label: "Catatan" },
 ];
 
 export default function FinanceExpenses() {
+  const { hasRole } = useAuth();
+  const canManageFinance = hasRole("owner") || hasRole("finance");
+
   const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
@@ -58,6 +67,7 @@ export default function FinanceExpenses() {
 
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<FinanceExpense | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FinanceExpense | null>(null);
 
@@ -122,6 +132,10 @@ export default function FinanceExpenses() {
   }, [expenses]);
 
   const openAddModal = () => {
+    if (!canManageFinance) {
+      toast.error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mencatat pengeluaran.");
+      return;
+    }
     setEditingExpense(null);
     setFormDate(format(new Date(), "yyyy-MM-dd"));
     setFormTitle("");
@@ -129,6 +143,21 @@ export default function FinanceExpenses() {
     setFormAmount(0);
     setFormNotes("");
     setModalOpen(true);
+  };
+
+  const handleConfirmExpenseImport = async (validItems: ExpenseImportPayload[]) => {
+    if (!canManageFinance) {
+      toast.error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengimpor pengeluaran.");
+      throw new Error("Forbidden");
+    }
+    try {
+      const created = await financeService.bulkImportExpenses(validItems);
+      toast.success(`${created.length} catatan pengeluaran berhasil diimpor.`);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengimpor data pengeluaran");
+      throw err;
+    }
   };
 
   const openEditModal = (exp: FinanceExpense) => {
@@ -214,14 +243,38 @@ export default function FinanceExpenses() {
             </p>
           </div>
 
-          <Button
-            size="sm"
-            onClick={openAddModal}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Catat Pengeluaran Baru</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {canManageFinance && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={downloadExpenseExcelTemplate}
+                  className="gap-1.5 text-xs"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Template Excel</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setImportModalOpen(true)}
+                  className="gap-1.5 text-xs border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  <span>Import Excel</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={openAddModal}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Catat Pengeluaran Baru</span>
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Metric Cards */}
@@ -480,6 +533,28 @@ export default function FinanceExpenses() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <ExcelImportDialog<ExpenseImportPayload>
+          open={importModalOpen}
+          onOpenChange={setImportModalOpen}
+          title="Import Data Pengeluaran dari Excel"
+          description="Unggah file Excel (.xlsx / .xls) sesuai template ZONTRA. Sistem memeriksa format tanggal (YYYY-MM-DD), kategori pengeluaran, dan nominal (> 0) sebelum disimpan."
+          columns={EXPENSE_PREVIEW_COLUMNS}
+          parseFile={(buffer) => parseAndValidateExpenseExcel(buffer)}
+          onDownloadTemplate={downloadExpenseExcelTemplate}
+          onConfirmImport={handleConfirmExpenseImport}
+          formatExtraSummary={(result) =>
+            result.validCount > 0
+              ? `Total Nominal Valid: ${formatRupiah(result.totalAmount || 0)}`
+              : null
+          }
+          formatCellValue={(key, val) => {
+            if (key === "amount" && typeof val === "number") {
+              return formatRupiah(val);
+            }
+            return String(val);
+          }}
+        />
       </div>
     </DashboardLayout>
   );

@@ -170,6 +170,124 @@ export const inventoryService = {
     }
   },
 
+  async bulkImportProducts(
+    items: Array<Omit<FinanceProduct, "id" | "created_at" | "updated_at">>
+  ): Promise<FinanceProduct[]> {
+    if (!items.length) return [];
+
+    const existingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
+    const workingList: Array<{ sku?: string | null; category?: string | null; name?: string }> =
+      existingProducts.map((p) => ({ sku: p.sku, category: p.category, name: p.name }));
+
+    const usedSkus = new Set(
+      workingList.map((p) => (p.sku || "").trim().toLowerCase()).filter(Boolean)
+    );
+    const usedNames = new Set(
+      workingList.map((p) => (p.name || "").trim().toLowerCase()).filter(Boolean)
+    );
+
+    const now = new Date().toISOString();
+    const preparedRows: Array<Omit<FinanceProduct, "id" | "created_at" | "updated_at"> & { updated_at: string }> = [];
+
+    for (const item of items) {
+      const trimmedName = (item.name || "").trim();
+      const normName = trimmedName.toLowerCase();
+      if (!trimmedName) {
+        throw new Error("Terdapat baris dengan Nama Barang kosong.");
+      }
+      if (usedNames.has(normName)) {
+        throw new Error(`Nama barang "${trimmedName}" sudah terdaftar di Master Stok atau duplikat dalam file.`);
+      }
+
+      const category = (item.category || "Sparepart").trim() || "Sparepart";
+      const isService = Boolean(item.is_service || category.toLowerCase() === "jasa");
+      const manualSku = (item.sku || "").trim();
+
+      if (manualSku && usedSkus.has(manualSku.toLowerCase())) {
+        throw new Error(`Kode / SKU "${manualSku}" sudah terdaftar di Master Stok atau duplikat dalam file.`);
+      }
+
+      const finalSku = manualSku || generateNextSkuForCategory(category, workingList);
+      usedSkus.add(finalSku.toLowerCase());
+      usedNames.add(normName);
+      workingList.push({ sku: finalSku, category, name: trimmedName });
+
+      preparedRows.push({
+        sku: finalSku,
+        name: trimmedName,
+        category,
+        purchase_price: isService ? 0 : Math.max(0, Number(item.purchase_price) || 0),
+        selling_price: Math.max(0, Number(item.selling_price) || 0),
+        stock: isService ? 0 : Math.max(0, Math.trunc(Number(item.stock) || 0)),
+        min_stock: isService ? 0 : Math.max(0, Math.trunc(Number(item.min_stock) || 0)),
+        unit: isService ? "Jasa" : (item.unit || "").trim() || "Pcs",
+        is_service: isService,
+        description: item.description ? item.description.trim() : null,
+        updated_at: now,
+      });
+    }
+
+    const insertedProducts: FinanceProduct[] = [];
+    const chunkSize = 50;
+
+    for (let i = 0; i < preparedRows.length; i += chunkSize) {
+      const chunk = preparedRows.slice(i, i + chunkSize);
+      let { data, error } = await supabase
+        .from("finance_products" as any)
+        .insert(chunk as any)
+        .select();
+
+      if (error && /is_service/i.test(error.message || "")) {
+        const legacyChunk = chunk.map(({ is_service: _drop, ...rest }) => rest);
+        const retry = await supabase
+          .from("finance_products" as any)
+          .insert(legacyChunk as any)
+          .select();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        if (error.code === "23505" || /duplicate key/i.test(error.message || "")) {
+          throw new Error("Terdapat Kode SKU yang bentrok dengan database. Periksa ulang kolom Kode_SKU.");
+        }
+        if (error.code === "42501" || /permission|policy/i.test(error.message || "")) {
+          throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengimpor stok barang.");
+        }
+        throw new Error(error.message || "Gagal menyimpan data import stok barang ke database.");
+      }
+
+      const chunkInserted = ((data || []) as unknown as FinanceProduct[]).map((row, idx) => ({
+        ...row,
+        is_service: Boolean(row.is_service ?? chunk[idx]?.is_service ?? row.category === "Jasa"),
+      }));
+      insertedProducts.push(...chunkInserted);
+    }
+
+    const stockLogsForDb = insertedProducts
+      .filter((p) => !(p.is_service || p.category === "Jasa") && p.stock > 0)
+      .map((p) => ({
+        product_id: p.id,
+        type: "in",
+        quantity: p.stock,
+        current_stock: p.stock,
+        notes: "Stok awal import Excel",
+      }));
+
+    if (stockLogsForDb.length > 0) {
+      try {
+        await supabase.from("finance_stock_logs" as any).insert(stockLogsForDb);
+      } catch (err) {
+        console.warn("Gagal mencatat histori stok batch:", err);
+      }
+    }
+
+    const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    setLocal(STORAGE_KEYS.PRODUCTS, [...insertedProducts, ...local]);
+
+    return insertedProducts;
+  },
+
   async updateProduct(id: string, updates: Partial<FinanceProduct>): Promise<FinanceProduct> {
     const now = new Date().toISOString();
     const isService =

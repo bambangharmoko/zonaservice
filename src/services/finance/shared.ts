@@ -139,6 +139,24 @@ export const STANDARD_UNIT_OPTIONS = [
   "Pack",
 ] as const;
 
+export const EXPENSE_CATEGORIES = [
+  "Utilitas & Listrik",
+  "Internet & Telp",
+  "Gaji & Uang Makan Staf",
+  "Sewa Ruko / Tempat",
+  "ATK & Perlengkapan Toko",
+  "Kebersihan & Konsumsi",
+  "Transport & Ekspedisi",
+  "Maintenance & Servis Alat",
+  "Lain-lain",
+] as const;
+
+export const EXPENSE_PAYMENT_METHODS = [
+  "Tunai",
+  "Transfer Bank",
+  "QRIS",
+] as const;
+
 export interface FinanceProduct {
   id: string;
   sku: string | null;
