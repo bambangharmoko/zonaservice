@@ -22,6 +22,7 @@ export function useReconnectableChannel(
   const retryRef = useRef<number | null>(null);
   const debounceRef = useRef<number | null>(null);
   const lastReconnectAtRef = useRef<number>(0);
+  const lastSoftRefreshAtRef = useRef<number>(0);
   const buildChannelRef = useRef(buildChannel);
   const onReconnectRef = useRef(onReconnect);
 
@@ -113,19 +114,22 @@ export function useReconnectableChannel(
       }
     };
 
-    const handleResumeCheck = () => {
+    const handleResumeCheck = (event?: Event) => {
       if (disposed) return;
       const now = Date.now();
       if (now - lastReconnectAtRef.current < 2000) return;
       lastReconnectAtRef.current = now;
 
       const currentState = (channelRef.current as unknown as { state?: string } | null)?.state;
-      // Only tear down & reconnect if socket is not alive/joining
+      // Only tear down & reconnect if socket is not alive/joining; throttle silent refresh when already joined
       if (currentState === "joined" || currentState === "joining") {
-        try {
-          onReconnectRef.current?.();
-        } catch {
-          // ignore silent refresh error
+        if (event?.type === "online" || now - lastSoftRefreshAtRef.current >= 15000) {
+          lastSoftRefreshAtRef.current = now;
+          try {
+            onReconnectRef.current?.();
+          } catch {
+            // ignore silent refresh error
+          }
         }
         return;
       }

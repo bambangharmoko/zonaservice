@@ -219,6 +219,19 @@ const UNIT_FIELD_RESET: Pick<
   hardwareDetails: "",
 };
 
+const createInitialFormState = (): FormData => ({
+  serviceType: "",
+  customerName: "",
+  customerCompany: "",
+  customerPhone: "",
+  customerEmail: "",
+  rememberCustomer: false,
+  ...UNIT_FIELD_RESET,
+  unitConditions: [],
+  unitChecks: {},
+  installServices: [],
+});
+
 const withTimeout = async <T,>(promise: PromiseLike<T>, ms: number, message: string): Promise<T> => {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
@@ -355,16 +368,23 @@ const loadAllPhotosFromDB = async (pendingLength: number): Promise<{ pendingPhot
         const currentPhotos: PhotoFile[] = [];
 
         data.forEach((item: any) => {
-          const photo: PhotoFile = {
-            file: item.file,
-            label: item.label,
-            preview: URL.createObjectURL(item.file),
-          };
-          if (item.unitIdx === pendingLength) {
-            currentPhotos.push(photo);
-          } else if (item.unitIdx < pendingLength) {
-            if (!pendingPhotos[item.unitIdx]) pendingPhotos[item.unitIdx] = [];
-            pendingPhotos[item.unitIdx].push(photo);
+          if (!item?.file || typeof Blob === "undefined" || !(item.file instanceof Blob)) {
+            return;
+          }
+          try {
+            const photo: PhotoFile = {
+              file: item.file,
+              label: item.label,
+              preview: URL.createObjectURL(item.file),
+            };
+            if (item.unitIdx === pendingLength) {
+              currentPhotos.push(photo);
+            } else if (item.unitIdx < pendingLength) {
+              if (!pendingPhotos[item.unitIdx]) pendingPhotos[item.unitIdx] = [];
+              pendingPhotos[item.unitIdx].push(photo);
+            }
+          } catch (err) {
+            console.warn("Skipping invalid persisted photo from IndexedDB:", err);
           }
         });
         resolve({ pendingPhotos, currentPhotos });
@@ -568,34 +588,7 @@ export default function CreateOrderPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [emailLockedFromDb, setEmailLockedFromDb] = useState(false);
   const [companyLockedFromDb, setCompanyLockedFromDb] = useState(false);
-  const [form, setForm] = useState<FormData>({
-    serviceType: "",
-    customerName: "",
-    customerCompany: "",
-    customerPhone: "",
-    customerEmail: "",
-    rememberCustomer: false,
-    deviceType: "",
-    deviceTypeOther: "",
-    deviceBrand: "",
-    deviceModel: "",
-    devicePassword: "",
-    unitCondition: "",
-    problemExplanation: "",
-    damageDescription: "",
-    unitAccessories: "",
-    unitChecks: {},
-    otherCheck: "",
-    notes: "",
-    serialNumber: "",
-    installServices: [],
-    selectedOs: "",
-    otherOs: "",
-    driverDetails: "",
-    softwareType: "",
-    additionalSoftware: "",
-    hardwareDetails: "",
-  });
+  const [form, setForm] = useState<FormData>(createInitialFormState);
   const [photos, setPhotos] = useState<PhotoFile[]>([]);
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -649,16 +642,27 @@ export default function CreateOrderPage() {
     if (savedForm) {
       try {
         const parsed = JSON.parse(savedForm);
-        const restoredConditions = Array.isArray(parsed.unitConditions)
-          ? parsed.unitConditions
-          : parsed.deviceType === "Lainnya"
-            ? []
-            : parseLegacyUnitConditions(parsed.unitCondition);
-        setForm((prev) => ({
-          ...prev,
-          ...parsed,
-          unitConditions: restoredConditions,
-        }));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const restoredConditions = Array.isArray(parsed.unitConditions)
+            ? parsed.unitConditions.filter((item: unknown): item is string => typeof item === "string")
+            : parsed.deviceType === "Lainnya"
+              ? []
+              : parseLegacyUnitConditions(parsed.unitCondition);
+          const restoredInstallServices = Array.isArray(parsed.installServices)
+            ? parsed.installServices.filter((item: unknown): item is string => typeof item === "string")
+            : [];
+          const restoredUnitChecks =
+            parsed.unitChecks && typeof parsed.unitChecks === "object" && !Array.isArray(parsed.unitChecks)
+              ? parsed.unitChecks
+              : {};
+          setForm({
+            ...createInitialFormState(),
+            ...parsed,
+            unitConditions: restoredConditions,
+            installServices: restoredInstallServices,
+            unitChecks: restoredUnitChecks,
+          });
+        }
       } catch (e) {
         console.error("Failed to parse saved form", e);
       }
@@ -677,47 +681,21 @@ export default function CreateOrderPage() {
         setCustomerLocked(true);
         try {
           const parsedForm = JSON.parse(savedForm);
-          if (parsedForm.customerEmail) setEmailLockedFromDb(true);
-          if (parsedForm.customerCompany) setCompanyLockedFromDb(true);
+          if (parsedForm?.customerEmail) setEmailLockedFromDb(true);
+          if (parsedForm?.customerCompany) setCompanyLockedFromDb(true);
         } catch (e) { }
       }
     } else {
       // Jika tidak ada draft form yang disimpan, bersihkan state form ke default
-      setForm({
-        serviceType: "",
-        customerName: "",
-        customerCompany: "",
-        customerPhone: "",
-        customerEmail: "",
-        rememberCustomer: false,
-        deviceType: "",
-        deviceTypeOther: "",
-        deviceBrand: "",
-        deviceModel: "",
-        devicePassword: "",
-        unitCondition: "",
-        problemExplanation: "",
-        damageDescription: "",
-        unitAccessories: "",
-        unitChecks: {},
-        otherCheck: "",
-        notes: "",
-        serialNumber: "",
-        installServices: [],
-        selectedOs: "",
-        otherOs: "",
-        driverDetails: "",
-        softwareType: "",
-        additionalSoftware: "",
-        hardwareDetails: "",
-      });
+      setForm(createInitialFormState());
       setStep(1);
     }
 
     let loadedPendingUnits: PendingUnit[] = [];
     if (savedPendingUnits) {
       try {
-        loadedPendingUnits = JSON.parse(savedPendingUnits);
+        const parsedUnits = JSON.parse(savedPendingUnits);
+        loadedPendingUnits = Array.isArray(parsedUnits) ? parsedUnits : [];
       } catch (e) {
         console.error("Failed to parse saved pending units", e);
       }
@@ -730,12 +708,13 @@ export default function CreateOrderPage() {
       
       if (loadedPendingUnits.length > 0) {
         const fixedPendingUnits = loadedPendingUnits.map((u, idx) => {
+          const nextUnit = { ...u };
           if (pendingPhotos[idx]) {
-            u.photos = pendingPhotos[idx];
+            nextUnit.photos = pendingPhotos[idx];
           } else {
-            u.photos = u.photos.map(p => ({ ...p }));
+            nextUnit.photos = Array.isArray(u?.photos) ? u.photos.map(p => ({ ...p })) : [];
           }
-          return u;
+          return nextUnit;
         });
         setPendingUnits(fixedPendingUnits);
       }
@@ -799,34 +778,7 @@ export default function CreateOrderPage() {
     await clearPhotosFromDB();
     setPhotos([]);
     setLinkedPreviousTicket(null);
-    setForm({
-      serviceType: "",
-      customerName: "",
-      customerCompany: "",
-      customerPhone: "",
-      customerEmail: "",
-      rememberCustomer: false,
-      deviceType: "",
-      deviceTypeOther: "",
-      deviceBrand: "",
-      deviceModel: "",
-      devicePassword: "",
-      unitCondition: "",
-      problemExplanation: "",
-      damageDescription: "",
-      unitAccessories: "",
-      unitChecks: {},
-      otherCheck: "",
-      notes: "",
-      serialNumber: "",
-      installServices: [],
-      selectedOs: "",
-      otherOs: "",
-      driverDetails: "",
-      softwareType: "",
-      additionalSoftware: "",
-      hardwareDetails: "",
-    });
+    setForm(createInitialFormState());
     setPendingUnits([]);
     setStep(1);
     setCustomerSearch("");
@@ -838,7 +790,9 @@ export default function CreateOrderPage() {
 
   const update = (field: keyof FormData, value: any) => setForm((prev) => ({ ...prev, [field]: value }));
 
-  const hasInstallService = (service: string) => form.installServices.includes(service);
+  const safeUnitConditions = Array.isArray(form.unitConditions) ? form.unitConditions : [];
+  const safeInstallServices = Array.isArray(form.installServices) ? form.installServices : [];
+  const hasInstallService = (service: string) => safeInstallServices.includes(service);
 
   const isPrinterCategory = form.deviceType === "Printer";
   const isOtherCategory = form.deviceType === "Lainnya";
@@ -851,15 +805,16 @@ export default function CreateOrderPage() {
     (isOtherCategory
       ? true
       : isPrinterCategory
-        ? form.unitConditions.includes("Problem Lainnya")
-        : form.unitConditions.some((c) => NEEDS_PROBLEM_EXPLANATION.includes(c)));
+        ? safeUnitConditions.includes("Problem Lainnya")
+        : safeUnitConditions.some((c) => NEEDS_PROBLEM_EXPLANATION.includes(c)));
 
   const toggleConditionOption = (condition: string) => {
     setForm((prev) => {
-      const exists = prev.unitConditions.includes(condition);
+      const prevConditions = Array.isArray(prev.unitConditions) ? prev.unitConditions : [];
+      const exists = prevConditions.includes(condition);
       const nextConditions = exists
-        ? prev.unitConditions.filter((item) => item !== condition)
-        : [...prev.unitConditions, condition];
+        ? prevConditions.filter((item) => item !== condition)
+        : [...prevConditions, condition];
       const stillNeedsExplanation =
         prev.deviceType === "Printer"
           ? nextConditions.includes("Problem Lainnya")
@@ -876,9 +831,10 @@ export default function CreateOrderPage() {
 
   const toggleInstallService = (service: string, checked: boolean) => {
     setForm((prev) => {
+      const prevInstall = Array.isArray(prev.installServices) ? prev.installServices : [];
       const installServices = checked
-        ? [...prev.installServices, service]
-        : prev.installServices.filter((item) => item !== service);
+        ? [...prevInstall, service]
+        : prevInstall.filter((item) => item !== service);
 
       return {
         ...prev,
@@ -917,8 +873,16 @@ export default function CreateOrderPage() {
   // Load saved customers on mount
   useEffect(() => {
     const loadCustomers = async () => {
-      const { data } = await supabase.from("saved_customers").select("*").order("created_at", { ascending: false });
-      setSavedCustomers(data || []);
+      try {
+        const { data } = await supabase
+          .from("saved_customers")
+          .select("id, customer_name, nama_perusahaan, customer_phone, customer_email")
+          .order("created_at", { ascending: false })
+          .limit(500);
+        setSavedCustomers(data || []);
+      } catch (err) {
+        console.warn("Failed to load saved customers:", err);
+      }
     };
     loadCustomers();
   }, []);
@@ -934,12 +898,13 @@ export default function CreateOrderPage() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  const normalizedSearch = customerSearch.toLowerCase();
   const filteredCustomers = savedCustomers.filter(
     (c) =>
-      c.customer_name.toLowerCase().includes(customerSearch.toLowerCase()) ||
-      (c.nama_perusahaan && c.nama_perusahaan.toLowerCase().includes(customerSearch.toLowerCase())) ||
-      c.customer_phone.includes(customerSearch) ||
-      (c.customer_email && c.customer_email.toLowerCase().includes(customerSearch.toLowerCase())),
+      (c.customer_name || "").toLowerCase().includes(normalizedSearch) ||
+      (c.nama_perusahaan && c.nama_perusahaan.toLowerCase().includes(normalizedSearch)) ||
+      (c.customer_phone || "").includes(customerSearch) ||
+      (c.customer_email && c.customer_email.toLowerCase().includes(normalizedSearch)),
   );
 
   const isDuplicateCustomer = () => {
@@ -1886,8 +1851,8 @@ export default function CreateOrderPage() {
                               className="w-full justify-between font-normal h-auto min-h-10 py-2 text-left"
                             >
                               <span className="truncate text-sm">
-                                {form.unitConditions.length > 0
-                                  ? `${form.unitConditions.length} kondisi dipilih: ${form.unitConditions.join(", ")}`
+                                {safeUnitConditions.length > 0
+                                  ? `${safeUnitConditions.length} kondisi dipilih: ${safeUnitConditions.join(", ")}`
                                   : "Pilih kondisi unit (bisa lebih dari 1)..."}
                               </span>
                               <ChevronDown className="h-4 w-4 opacity-50 shrink-0 ml-2" />
@@ -1899,7 +1864,7 @@ export default function CreateOrderPage() {
                           >
                             <div className="space-y-1">
                               {activeConditionOptions.map((condition) => {
-                                const isChecked = form.unitConditions.includes(condition);
+                                const isChecked = safeUnitConditions.includes(condition);
                                 return (
                                   <label
                                     key={condition}
@@ -1917,9 +1882,9 @@ export default function CreateOrderPage() {
                           </PopoverContent>
                         </Popover>
 
-                        {form.unitConditions.length > 0 && (
+                        {safeUnitConditions.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
-                            {form.unitConditions.map((condition) => (
+                            {safeUnitConditions.map((condition) => (
                               <Badge
                                 key={condition}
                                 variant="secondary"

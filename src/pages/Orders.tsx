@@ -94,7 +94,7 @@ const FILTER_LABELS: Record<string, string> = {
 };
 
 const ITEMS_PER_PAGE = 6;
-const FETCH_TIMEOUT_MS = 22000;
+const FETCH_TIMEOUT_MS = 8000;
 
 const isInstallServiceType = (serviceType?: string) => {
   if (!serviceType) return false;
@@ -168,7 +168,11 @@ export default function OrdersPage() {
 
     const fetchRun = ++fetchRunRef.current;
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, FETCH_TIMEOUT_MS);
 
     try {
       const data = await runSupabaseQuery(
@@ -189,17 +193,23 @@ export default function OrdersPage() {
 
           return query.order(activeFilter === "in_progress" ? "updated_at" : "created_at", { ascending: activeFilter === "in_progress" });
         },
-        { retries: 2, delayMs: 500, signal: controller.signal }
+        { retries: 1, delayMs: 400, timeoutMs: FETCH_TIMEOUT_MS, signal: controller.signal }
       );
       if (fetchRun !== fetchRunRef.current) return;
       setOrders(Array.isArray(data) ? (data as unknown as Order[]) : []);
       setFetchError(null);
       hasLoadedRef.current = true;
     } catch (error) {
-      if (fetchRun !== fetchRunRef.current || isAbortLikeError(error)) return;
+      if (fetchRun !== fetchRunRef.current) return;
+      if (isAbortLikeError(error) && !timedOut) return;
       console.error("Failed to fetch orders", error);
       if (!hasLoadedRef.current) {
-        setFetchError(error instanceof Error ? error.message : "Koneksi terputus atau sesi habis");
+        const message = timedOut
+          ? "Waktu tunggu memuat pesanan habis (timeout). Periksa koneksi internet Anda."
+          : error instanceof Error
+            ? error.message
+            : "Koneksi terputus atau sesi habis";
+        setFetchError(message);
         toast.error("Gagal memuat daftar pesanan. Periksa koneksi internet, lalu coba refresh.");
       }
     } finally {

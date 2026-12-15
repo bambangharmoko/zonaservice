@@ -113,6 +113,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const retryRef = useRef<number | null>(null);
   const debounceReconnectRef = useRef<number | null>(null);
   const lastReconnectAtRef = useRef<number>(0);
+  const lastSoftSyncAtRef = useRef<number>(0);
   const recentToastsRef = useRef<Map<string, number>>(new Map());
   const invalidateTimerRef = useRef<number | null>(null);
 
@@ -262,7 +263,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [canSubscribeFinance]
+    [canSubscribeFinance, hasRole]
   );
 
   useEffect(() => {
@@ -396,17 +397,20 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const scheduleReconnect = () => {
+    const scheduleReconnect = (event?: Event) => {
       if (disposed) return;
       const now = Date.now();
       if (now - lastReconnectAtRef.current < 2000) return;
       lastReconnectAtRef.current = now;
 
       const currentState = (channelRef.current as unknown as { state?: string } | null)?.state;
-      // Preserve live WebSocket if still joined; only perform soft cache sync
+      // Preserve live WebSocket if still joined; throttle soft cache sync to avoid refetch storms on every Alt+Tab
       if (currentState === "joined" || currentState === "joining") {
         setConnectionStatus("connected");
-        broadcastSoftSync();
+        if (event?.type === "online" || now - lastSoftSyncAtRef.current >= 15000) {
+          lastSoftSyncAtRef.current = now;
+          broadcastSoftSync();
+        }
         return;
       }
 

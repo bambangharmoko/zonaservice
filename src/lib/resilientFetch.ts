@@ -50,11 +50,13 @@ export async function withRetry<T>(
   options?: {
     retries?: number;
     delayMs?: number;
+    timeoutMs?: number;
     signal?: AbortSignal;
   }
 ): Promise<T> {
   const retries = options?.retries ?? 2;
   const delayMs = options?.delayMs ?? 450;
+  const timeoutMs = options?.timeoutMs ?? 8000;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -62,7 +64,19 @@ export async function withRetry<T>(
       throw new DOMException("Aborted", "AbortError");
     }
 
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (timeoutMs > 0) {
+        return await Promise.race([
+          fn(),
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(
+              () => reject(new Error(`Request timeout after ${timeoutMs}ms`)),
+              timeoutMs
+            );
+          }),
+        ]);
+      }
       return await fn();
     } catch (err) {
       lastError = err;
@@ -75,6 +89,10 @@ export async function withRetry<T>(
       }
       const waitMs = delayMs * (attempt + 1);
       await new Promise((resolve) => window.setTimeout(resolve, waitMs));
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
     }
   }
 
@@ -87,7 +105,7 @@ export async function withRetry<T>(
  */
 export async function runSupabaseQuery<T>(
   fn: () => PromiseLike<{ data: T; error: any }>,
-  options?: { retries?: number; delayMs?: number; signal?: AbortSignal }
+  options?: { retries?: number; delayMs?: number; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<T> {
   return withRetry(async () => {
     const res = await fn();

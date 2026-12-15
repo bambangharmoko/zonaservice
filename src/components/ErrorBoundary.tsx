@@ -92,9 +92,9 @@ export class ErrorBoundary extends Component<Props, State> {
                 : "Muat Ulang Aplikasi"}
             </button>
 
-            {process.env.NODE_ENV === "development" && this.state.error && (
+            {this.state.error && (
               <div className="mt-6 w-full rounded-md bg-muted p-4 text-left text-xs font-mono overflow-auto max-h-32 text-muted-foreground">
-                {this.state.error.toString()}
+                {this.state.error.message || this.state.error.toString()}
               </div>
             )}
           </div>

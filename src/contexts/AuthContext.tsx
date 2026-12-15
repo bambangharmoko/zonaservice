@@ -25,7 +25,8 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-const SESSION_CHECK_TIMEOUT_MS = 10000;
+const SESSION_CHECK_TIMEOUT_MS = 8000;
+const SESSION_REFRESH_TIMEOUT_MS = 4000;
 const STAFF_SESSION_VALID_UNTIL_KEY = "sk-staff-session-valid-until";
 const SESSION_REFRESH_WINDOW_MS = 5 * 60 * 1000;
 
@@ -164,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sessionRef = useRef<Session | null>(null);
   const profileRef = useRef<AuthContextType["profile"]>(null);
   const lastSessionCheckRef = useRef<number>(0);
+  const fetchUserDataInFlightRef = useRef<{ userId: string; promise: Promise<boolean> } | null>(null);
 
   useEffect(() => {
     userRef.current = user;
@@ -171,52 +173,92 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profileRef.current = profile;
   }, [profile, session, user]);
 
-  const fetchUserData = useCallback(async (userId: string) => {
-    try {
-      const [profileRes, rolesRes] = await withTimeout(Promise.all([
-        supabase
-          .from("profiles")
-          .select("full_name, email, is_approved, requested_role, username")
-          .eq("id", userId)
-          .single(),
-        supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", userId),
-      ]), SESSION_CHECK_TIMEOUT_MS);
+  const fetchUserData = useCallback((userId: string): Promise<boolean> => {
+    const existing = fetchUserDataInFlightRef.current;
+    if (existing && existing.userId === userId) {
+      return existing.promise;
+    }
 
-      if (profileRes.error) throw profileRes.error;
-      if (rolesRes.error) throw rolesRes.error;
-      
-      const userProfile = profileRes.data as AuthContextType["profile"];
-      const userRoles = (rolesRes.data || []).map((r) => r.role) as AppRole[];
-      
-      setProfile(userProfile);
-      setRoles(userRoles);
-      cacheProfileAndRoles(userProfile, userRoles);
-      return true;
-    } catch (error) {
-      console.error("Failed to load user profile", error);
-      if (!profileRef.current) {
-        const cachedProfile = getCachedProfile();
-        const cachedRoles = getCachedRoles();
-        if (cachedProfile) {
-          setProfile(cachedProfile);
-          setRoles(cachedRoles);
-        } else {
-          setProfile(null);
-          setRoles([]);
+    const promise = (async () => {
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
+      try {
+        const [profileRes, rolesRes] = await withTimeout(
+          Promise.all([
+            supabase
+              .from("profiles")
+              .select("full_name, email, is_approved, requested_role, username")
+              .eq("id", userId)
+              .abortSignal(controller.signal)
+              .single(),
+            supabase
+              .from("user_roles")
+              .select("role")
+              .eq("user_id", userId)
+              .abortSignal(controller.signal),
+          ]),
+          SESSION_CHECK_TIMEOUT_MS
+        );
+
+        if (profileRes.error) throw profileRes.error;
+        if (rolesRes.error) throw rolesRes.error;
+
+        const userProfile = profileRes.data as AuthContextType["profile"];
+        const userRoles = (rolesRes.data || []).map((r) => r.role) as AppRole[];
+
+        setProfile(userProfile);
+        setRoles(userRoles);
+        cacheProfileAndRoles(userProfile, userRoles);
+        return true;
+      } catch (error) {
+        console.error("Failed to load user profile", error);
+        if (!profileRef.current) {
+          const cachedProfile = getCachedProfile();
+          const cachedRoles = getCachedRoles();
+          if (cachedProfile) {
+            setProfile(cachedProfile);
+            setRoles(cachedRoles);
+          } else {
+            setProfile(null);
+            setRoles([]);
+          }
+        }
+        return false;
+      } finally {
+        window.clearTimeout(abortTimer);
+        if (fetchUserDataInFlightRef.current?.promise === promise) {
+          fetchUserDataInFlightRef.current = null;
         }
       }
-      return false;
-    }
+    })();
+
+    fetchUserDataInFlightRef.current = { userId, promise };
+    return promise;
   }, []);
 
   useEffect(() => {
     let mounted = true;
 
+    const safetyWatchdog = window.setTimeout(() => {
+      if (!mounted) return;
+      const fallbackSession = sessionRef.current || getPersistedSession();
+      if (fallbackSession?.user && !profileRef.current) {
+        const cachedProfile = getCachedProfile();
+        const cachedRoles = getCachedRoles();
+        if (cachedProfile) {
+          setSession(fallbackSession);
+          setUser(fallbackSession.user);
+          setProfile(cachedProfile);
+          setRoles(cachedRoles);
+        }
+      }
+      setLoading(false);
+      setIsAuthInitialized(true);
+      initializedRef.current = true;
+    }, SESSION_CHECK_TIMEOUT_MS + 1000);
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, currentSession) => {
+      (event, currentSession) => {
         if (!mounted) return;
 
         if (event === "SIGNED_OUT") {
@@ -227,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearSessionHint();
           clearCachedProfileAndRoles();
           setLoading(false);
+          setIsAuthInitialized(true);
           redirectToLogin();
           return;
         }
@@ -246,11 +289,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(currentSession);
             setUser(currentSession.user);
           }
+          // Defer DB fetch outside onAuthStateChange so we never contend with gotrue-js auth lock
           if (!profileRef.current || !initializedRef.current) {
-            await fetchUserData(currentSession.user.id);
-          }
-          if (mounted) {
+            const uid = currentSession.user.id;
+            window.setTimeout(() => {
+              if (!mounted) return;
+              void fetchUserData(uid).finally(() => {
+                if (mounted) {
+                  setLoading(false);
+                  setIsAuthInitialized(true);
+                  initializedRef.current = true;
+                }
+              });
+            }, 0);
+          } else {
             setLoading(false);
+            setIsAuthInitialized(true);
             initializedRef.current = true;
           }
         } else {
@@ -263,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             clearSessionHint();
             clearCachedProfileAndRoles();
             setLoading(false);
+            setIsAuthInitialized(true);
             redirectToLogin();
           }
         }
@@ -303,7 +358,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (shouldRefreshSession(sessionRef.current || persistedSession) && navigator.onLine) {
-          const refreshRes = await withTimeout(supabase.auth.refreshSession(), SESSION_CHECK_TIMEOUT_MS).catch(() => null);
+          const refreshRes = await withTimeout(supabase.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS).catch(() => null);
           if (refreshRes?.error && isExplicitRevokedAuthError(refreshRes.error)) {
             await supabase.auth.signOut().catch(() => null);
             return;
@@ -390,9 +445,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== "visible") return;
+      if (isProtectedPath()) {
+        void checkSession(false);
+        return;
+      }
       if (isInstalledPWA()) {
         // Silent refresh ringan di latar belakang khusus mode PWA terinstal tanpa reload halaman
-        withTimeout(supabase.auth.getSession(), SESSION_CHECK_TIMEOUT_MS)
+        withTimeout(supabase.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS)
           .then(({ data }) => {
             if (!mounted) return;
             if (data?.session?.user) {
@@ -406,9 +465,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .catch(() => {
             // Abaikan error jaringan sementara; pertahankan sesi saat ini
           });
-      }
-      if (isProtectedPath()) {
-        void checkSession(false);
       }
     };
 
@@ -424,6 +480,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       mounted = false;
+      window.clearTimeout(safetyWatchdog);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnlineRecover);
       subscription.unsubscribe();

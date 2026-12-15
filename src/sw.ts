@@ -23,7 +23,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 // Hapus cache aset versi lama saja (tidak menyentuh token sesi login di localStorage klien)
 cleanupOutdatedCaches();
 
-// ── Bypass WebSocket / Supabase Realtime completely in PWA Service Worker ──
+// ── Bypass WebSocket / Supabase API & Realtime completely in PWA Service Worker ──
 self.addEventListener("fetch", (event: FetchEvent) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -31,9 +31,12 @@ self.addEventListener("fetch", (event: FetchEvent) => {
     request.headers.get("upgrade")?.toLowerCase() === "websocket" ||
     url.protocol === "ws:" ||
     url.protocol === "wss:" ||
-    url.pathname.includes("/realtime/")
+    url.pathname.includes("/realtime/") ||
+    url.pathname.includes("/rest/") ||
+    url.pathname.includes("/auth/") ||
+    url.pathname.includes("/functions/")
   ) {
-    // Let the browser handle WebSocket handshakes and Realtime traffic directly without SW interception
+    // Let the browser handle API calls, Auth, Edge Functions, and WebSocket handshakes directly without SW interception
     return;
   }
 });
@@ -55,7 +58,7 @@ const rejectHtmlResponsePlugin: WorkboxPlugin = {
 // dan fallback ke precache /index.html HANYA saat offline/jaringan gagal.
 const navigationNetworkFirst = new NetworkFirst({
   cacheName: "html-navigation-cache",
-  networkTimeoutSeconds: 4,
+  networkTimeoutSeconds: 3,
   plugins: [
     new CacheableResponsePlugin({ statuses: [200] }),
     new ExpirationPlugin({ maxAgeSeconds: 60 * 60 * 24, maxEntries: 10 }),
@@ -122,25 +125,7 @@ registerRoute(
   })
 );
 
-// 4. Supabase REST API — NetworkFirst (data real-time), fallback ke cache (selalu bypass auth & realtime/ws)
-registerRoute(
-  ({ url, request }) =>
-    request.method === "GET" &&
-    url.hostname.includes("supabase.co") &&
-    url.pathname.includes("/rest/") &&
-    !url.pathname.includes("/auth/") &&
-    !url.pathname.includes("/realtime/"),
-  new NetworkFirst({
-    cacheName: "supabase-api",
-    networkTimeoutSeconds: 10,
-    plugins: [
-      new CacheableResponsePlugin({ statuses: [200] }),
-      new ExpirationPlugin({ maxAgeSeconds: 60 * 5, maxEntries: 100 }),
-    ],
-  })
-);
-
-// 5. Firebase / GStatic assets (compat scripts)
+// 4. Firebase / GStatic assets (compat scripts)
 registerRoute(
   ({ url }) =>
     url.hostname === "www.gstatic.com" ||
@@ -151,7 +136,7 @@ registerRoute(
   })
 );
 
-// 6. Dynamic Assets (JS/CSS dari Code Splitting) — NetworkFirst agar chunk baru selalu diambil & tidak mismatched
+// 5. Dynamic Assets (JS/CSS dari Code Splitting) — NetworkFirst agar chunk baru selalu diambil & tidak mismatched
 registerRoute(
   ({ request, url }) =>
     request.destination === "script" ||
@@ -160,7 +145,7 @@ registerRoute(
     url.pathname.endsWith(".css"),
   new NetworkFirst({
     cacheName: "dynamic-assets",
-    networkTimeoutSeconds: 5,
+    networkTimeoutSeconds: 3,
     plugins: [
       rejectHtmlResponsePlugin,
       new CacheableResponsePlugin({ statuses: [200] }),
@@ -192,7 +177,7 @@ self.addEventListener("push", (event: PushEvent) => {
   if (!event.data) return;
 
   const payloadStr = event.data.text();
-  
+
   // Deduplikasi sederhana berdasarkan payload exact string (menyelesaikan bug FCM ganda iOS)
   if (processedPushMessages.has(payloadStr)) {
     console.log("[SW] Push event duplicate diabaikan.");
@@ -221,15 +206,15 @@ self.addEventListener("push", (event: PushEvent) => {
   const body = notification.body || data.body || "";
   const icon = notification.icon || "/icon-192.png";
   const badge = notification.badge || "/icon-192.png";
-  
+
   // Tag unik per event agar update berurutan tidak saling menimpa secara diam-diam
   const tag =
     data.tag ||
     (data.order_id
       ? `zs-order-${data.order_id}-${data.event_type || data.status || "upd"}`
       : data.ticket_number
-      ? `zs-ticket-${data.ticket_number}-${data.status || "upd"}`
-      : `zs-push-${Date.now()}`);
+        ? `zs-ticket-${data.ticket_number}-${data.status || "upd"}`
+        : `zs-push-${Date.now()}`);
 
   // Tentukan URL target berdasarkan konteks notifikasi
   const targetUrl =
