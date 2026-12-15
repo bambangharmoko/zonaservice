@@ -1082,6 +1082,10 @@ export default function TrackPage() {
               const validChecks: Record<string, boolean> = {};
               const qcChecks: Record<string, any> = {};
 
+              const isManualInitialCheckOnly = Boolean(
+                (unitChecks as any)._manual_initial_check_only
+              );
+
               for (const [k, v] of Object.entries(unitChecks)) {
                 if (k.startsWith("_")) continue;
                 if (k.startsWith("qc_")) {
@@ -1096,10 +1100,12 @@ export default function TrackPage() {
               const checkedAwal: string[] = [];
               const manualComments: string[] = [];
 
-              for (const item of STANDARD_CHECK_ITEMS) {
-                const label = item === "Wifi" ? "Wi-Fi" : item;
-                if (!validChecks[item]) uncheckedAwal.push(label);
-                else checkedAwal.push(label);
+              if (!isManualInitialCheckOnly) {
+                for (const item of STANDARD_CHECK_ITEMS) {
+                  const label = item === "Wifi" ? "Wi-Fi" : item;
+                  if (!validChecks[item]) uncheckedAwal.push(label);
+                  else checkedAwal.push(label);
+                }
               }
 
               for (const [k, v] of Object.entries(validChecks)) {
@@ -1108,7 +1114,8 @@ export default function TrackPage() {
                 }
               }
 
-              const hasInitialChecks = STANDARD_CHECK_ITEMS.length > 0;
+              const hasInitialChecks =
+                checkedAwal.length > 0 || uncheckedAwal.length > 0 || manualComments.length > 0;
               const hasQcChecks = Object.keys(qcChecks).length > 0;
 
               return (
@@ -1149,13 +1156,23 @@ export default function TrackPage() {
                           )}
 
                           {manualComments.length > 0 && (
-                            <div className="space-y-2 pt-2 border-t border-border mt-2">
-                              <p className="text-sm font-semibold text-muted-foreground">Komentar Tambahan</p>
+                            <div
+                              className={`space-y-2 ${
+                                checkedAwal.length > 0 || uncheckedAwal.length > 0
+                                  ? "pt-2 border-t border-border mt-2"
+                                  : ""
+                              }`}
+                            >
+                              <p className="text-sm font-semibold text-muted-foreground">
+                                {isManualInitialCheckOnly
+                                  ? "Hasil Pengecekan Awal (Manual)"
+                                  : "Komentar Tambahan"}
+                              </p>
                               <div className="flex flex-col gap-1.5">
                                 {manualComments.map((comment, i) => (
                                   <div key={i} className="text-sm flex items-start gap-2">
                                     <StickyNote className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
-                                    <span>{comment}</span>
+                                    <span className="whitespace-pre-line">{comment}</span>
                                   </div>
                                 ))}
                               </div>

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +31,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Upload, X, Search, Camera, Link2, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Upload, X, Search, Camera, Link2, Loader2, ChevronDown } from "lucide-react";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -50,6 +51,15 @@ const STANDARD_UNIT_CONDITIONS = [
   "Engsel Problem",
   "Problem Lainnya",
 ];
+const PRINTER_UNIT_CONDITIONS = [
+  "Tinta Bocor",
+  "Sedot Tinta",
+  "Mati Total",
+  "Tinta Putus-Putus",
+  "Tidak bisa Narik Kertas",
+  "Indikator Kedip-Kedip",
+  "Problem Lainnya",
+];
 const NEEDS_PROBLEM_EXPLANATION = [
   "Keyboard Problem",
   "LCD Problem",
@@ -58,6 +68,40 @@ const NEEDS_PROBLEM_EXPLANATION = [
   "Engsel Problem",
   "Problem Lainnya",
 ];
+
+const formatUnitConditionValue = (
+  deviceType: string,
+  unitCondition: string,
+  unitConditions: string[],
+  problemExplanation: string
+): string => {
+  if (deviceType === "Lainnya") {
+    return (unitCondition || "").trim();
+  }
+  const selected = Array.isArray(unitConditions) ? unitConditions : [];
+  if (deviceType === "Printer") {
+    return selected
+      .map((cond) =>
+        cond === "Problem Lainnya" && problemExplanation.trim()
+          ? `Problem Lainnya: ${problemExplanation.trim()}`
+          : cond
+      )
+      .join(", ");
+  }
+  if (selected.length > 0) {
+    return selected.join(", ");
+  }
+  return (unitCondition || "").trim();
+};
+
+const parseLegacyUnitConditions = (raw?: string | null): string[] => {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((item) => (item.startsWith("Problem Lainnya:") ? "Problem Lainnya" : item));
+};
 const OS_OPTIONS = ["Windows 7", "Windows 8", "Windows 10", "Windows 11", "OS Lainnya"];
 const SOFTWARE_OPTIONS = ["Aplikasi Program Standar", "Aplikasi Tambahan"];
 const CHECK_ITEMS = ["Speaker", "Camera", "Touchpad", "Keyboard", "Wifi", "LCD Panel"];
@@ -78,6 +122,7 @@ interface FormData {
   deviceModel: string;
   devicePassword: string;
   unitCondition: string;
+  unitConditions: string[];
   problemExplanation: string;
   damageDescription: string;
   unitAccessories: string;
@@ -109,6 +154,7 @@ interface PendingUnit {
   deviceModel: string;
   devicePassword: string;
   unitCondition: string;
+  unitConditions?: string[];
   problemExplanation: string;
   damageDescription: string;
   unitAccessories: string;
@@ -134,6 +180,7 @@ const UNIT_FIELD_RESET: Pick<
   | "deviceModel"
   | "devicePassword"
   | "unitCondition"
+  | "unitConditions"
   | "problemExplanation"
   | "damageDescription"
   | "unitAccessories"
@@ -155,6 +202,7 @@ const UNIT_FIELD_RESET: Pick<
   deviceModel: "",
   devicePassword: "",
   unitCondition: "",
+  unitConditions: [],
   problemExplanation: "",
   damageDescription: "",
   unitAccessories: "",
@@ -558,6 +606,7 @@ export default function CreateOrderPage() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [duplicateAlertOpen, setDuplicateAlertOpen] = useState(false);
   const [addUnitAlertOpen, setAddUnitAlertOpen] = useState(false);
+  const [conditionDropdownOpen, setConditionDropdownOpen] = useState(false);
 
   // Warranty ticket linking (Garansi Toko)
   const [warrantySearchOpen, setWarrantySearchOpen] = useState(false);
@@ -599,7 +648,17 @@ export default function CreateOrderPage() {
 
     if (savedForm) {
       try {
-        setForm((prev) => ({ ...prev, ...JSON.parse(savedForm) }));
+        const parsed = JSON.parse(savedForm);
+        const restoredConditions = Array.isArray(parsed.unitConditions)
+          ? parsed.unitConditions
+          : parsed.deviceType === "Lainnya"
+            ? []
+            : parseLegacyUnitConditions(parsed.unitCondition);
+        setForm((prev) => ({
+          ...prev,
+          ...parsed,
+          unitConditions: restoredConditions,
+        }));
       } catch (e) {
         console.error("Failed to parse saved form", e);
       }
@@ -781,7 +840,39 @@ export default function CreateOrderPage() {
 
   const hasInstallService = (service: string) => form.installServices.includes(service);
 
-  const shouldShowProblemExplanation = !isInstallServiceType(form.serviceType) && NEEDS_PROBLEM_EXPLANATION.includes(form.unitCondition);
+  const isPrinterCategory = form.deviceType === "Printer";
+  const isOtherCategory = form.deviceType === "Lainnya";
+  const activeConditionOptions = isPrinterCategory
+    ? PRINTER_UNIT_CONDITIONS
+    : STANDARD_UNIT_CONDITIONS;
+
+  const shouldShowProblemExplanation =
+    !isInstallServiceType(form.serviceType) &&
+    (isOtherCategory
+      ? true
+      : isPrinterCategory
+        ? form.unitConditions.includes("Problem Lainnya")
+        : form.unitConditions.some((c) => NEEDS_PROBLEM_EXPLANATION.includes(c)));
+
+  const toggleConditionOption = (condition: string) => {
+    setForm((prev) => {
+      const exists = prev.unitConditions.includes(condition);
+      const nextConditions = exists
+        ? prev.unitConditions.filter((item) => item !== condition)
+        : [...prev.unitConditions, condition];
+      const stillNeedsExplanation =
+        prev.deviceType === "Printer"
+          ? nextConditions.includes("Problem Lainnya")
+          : nextConditions.some((item) => NEEDS_PROBLEM_EXPLANATION.includes(item));
+
+      return {
+        ...prev,
+        unitConditions: nextConditions,
+        unitCondition: nextConditions.join(", "),
+        problemExplanation: stillNeedsExplanation ? prev.problemExplanation : "",
+      };
+    });
+  };
 
   const toggleInstallService = (service: string, checked: boolean) => {
     setForm((prev) => {
@@ -956,6 +1047,11 @@ export default function CreateOrderPage() {
     update("deviceModel", ticket.device_model || "");
     update("devicePassword", ticket.device_password || "");
     update("serialNumber", ticket.serial_number || "");
+    update("unitCondition", "");
+    update("unitConditions", []);
+    update("problemExplanation", "");
+    update("unitChecks", {});
+    update("otherCheck", "");
     // Close dialog and skip directly to Step 4 (Kondisi Unit)
     setWarrantySearchOpen(false);
     setWarrantySearchQuery("");
@@ -1080,10 +1176,16 @@ export default function CreateOrderPage() {
       }
       case 4: {
         if (!isInstallServiceType(form.serviceType)) {
+          const conditionOk = isOtherCategory
+            ? !!form.unitCondition.trim()
+            : form.unitConditions.length > 0;
+          const problemOk =
+            !shouldShowProblemExplanation || !!form.problemExplanation.trim();
+          const damageOk = isOtherCategory ? true : !!form.damageDescription.trim();
           return (
-            !!form.unitCondition &&
-            (!shouldShowProblemExplanation || !!form.problemExplanation.trim()) &&
-            !!form.damageDescription.trim() &&
+            conditionOk &&
+            problemOk &&
+            damageOk &&
             PHOTO_LABELS.every((l) => photos.some((p) => p.label === l)) &&
             !!form.unitAccessories.trim()
           );
@@ -1118,7 +1220,13 @@ export default function CreateOrderPage() {
     deviceBrand: form.deviceBrand,
     deviceModel: form.deviceModel,
     devicePassword: form.devicePassword,
-    unitCondition: form.unitCondition,
+    unitCondition: formatUnitConditionValue(
+      form.deviceType,
+      form.unitCondition,
+      form.unitConditions,
+      form.problemExplanation
+    ),
+    unitConditions: [...form.unitConditions],
     problemExplanation: form.problemExplanation,
     damageDescription: form.damageDescription,
     unitAccessories: form.unitAccessories,
@@ -1155,8 +1263,12 @@ export default function CreateOrderPage() {
   };
 
   const buildOrderPayload = (unit: PendingUnit, orderId: string) => {
-    const unitChecks: Record<string, boolean> = { ...unit.unitChecks };
-    if (unit.otherCheck) unitChecks[unit.otherCheck] = true;
+    const isManualCheckCategory =
+      unit.deviceType === "Printer" || unit.deviceType === "Lainnya";
+    const unitChecks: Record<string, any> = isManualCheckCategory
+      ? { _manual_initial_check_only: true }
+      : { ...unit.unitChecks };
+    if (unit.otherCheck.trim()) unitChecks[unit.otherCheck.trim()] = true;
 
     const isInstallOrder = isInstallServiceType(form.serviceType);
     const installDetails: string[] = [];
@@ -1170,8 +1282,48 @@ export default function CreateOrderPage() {
     }
     if (unit.installServices.includes("Install Hardware")) installDetails.push(`Hardware: ${unit.hardwareDetails}`);
 
-    const needsProblemExplanation = NEEDS_PROBLEM_EXPLANATION.includes(unit.unitCondition);
+    const resolvedConditions = Array.isArray(unit.unitConditions)
+      ? unit.unitConditions
+      : parseLegacyUnitConditions(unit.unitCondition);
+    const needsProblemExplanation =
+      unit.deviceType === "Lainnya"
+        ? true
+        : unit.deviceType === "Printer"
+          ? false
+          : resolvedConditions.some((c) => NEEDS_PROBLEM_EXPLANATION.includes(c));
+    const formattedUnitCondition = formatUnitConditionValue(
+      unit.deviceType,
+      unit.unitCondition,
+      resolvedConditions,
+      unit.problemExplanation
+    );
     const deviceType = unit.deviceType === "Lainnya" ? unit.deviceTypeOther : unit.deviceType;
+
+    const damageDescriptionPayload = isInstallOrder
+      ? installDetails.length
+        ? installDetails.join("\n")
+        : null
+      : unit.deviceType === "Lainnya"
+        ? [
+            unit.problemExplanation.trim()
+              ? `Penjelasan Masalah Unit: ${unit.problemExplanation.trim()}`
+              : null,
+            unit.damageDescription.trim()
+              ? `Deskripsi Keluhan Customer: ${unit.damageDescription.trim()}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n") || null
+        : [
+            needsProblemExplanation && unit.problemExplanation.trim()
+              ? `Penjelasan Masalah Unit: ${unit.problemExplanation.trim()}`
+              : null,
+            unit.damageDescription.trim()
+              ? `Deskripsi Keluhan Customer: ${unit.damageDescription.trim()}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n") || null;
 
     return {
       order_id: orderId,
@@ -1182,17 +1334,8 @@ export default function CreateOrderPage() {
       device_brand: unit.deviceBrand,
       device_model: unit.deviceModel,
       device_password: unit.devicePassword || null,
-      damage_description: isInstallOrder
-        ? installDetails.length
-          ? installDetails.join("\n")
-          : null
-        : [
-          needsProblemExplanation ? `Penjelasan Masalah Unit: ${unit.problemExplanation}` : null,
-          `Deskripsi Keluhan Customer: ${unit.damageDescription}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      unit_condition: isInstallOrder ? unit.installServices.join(", ") : unit.unitCondition,
+      damage_description: damageDescriptionPayload,
+      unit_condition: isInstallOrder ? unit.installServices.join(", ") : formattedUnitCondition,
       unit_accessories: unit.unitAccessories || null,
       unit_checks: {
         ...unitChecks,
@@ -1617,8 +1760,20 @@ export default function CreateOrderPage() {
                 <Select
                   value={form.deviceType}
                   onValueChange={(v) => {
-                    update("deviceType", v);
-                    if (v !== "Lainnya") update("deviceTypeOther", "");
+                    setConditionDropdownOpen(false);
+                    setForm((prev) => {
+                      if (prev.deviceType === v) return prev;
+                      return {
+                        ...prev,
+                        deviceType: v,
+                        deviceTypeOther: v === "Lainnya" ? prev.deviceTypeOther : "",
+                        unitCondition: "",
+                        unitConditions: [],
+                        problemExplanation: "",
+                        unitChecks: {},
+                        otherCheck: "",
+                      };
+                    });
                   }}
                 >
                   <SelectTrigger>
@@ -1713,43 +1868,111 @@ export default function CreateOrderPage() {
                 <>
                   <div className="space-y-2">
                     <Label>Kondisi Unit *</Label>
-                    <Select
-                      value={form.unitCondition}
-                      onValueChange={(v) => {
-                        update("unitCondition", v);
-                        if (!NEEDS_PROBLEM_EXPLANATION.includes(v)) update("problemExplanation", "");
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Pilih kondisi" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STANDARD_UNIT_CONDITIONS.map((condition) => (
-                          <SelectItem key={condition} value={condition}>
-                            {condition}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {isOtherCategory ? (
+                      <Input
+                        value={form.unitCondition}
+                        onChange={(e) => update("unitCondition", e.target.value)}
+                        placeholder="Tuliskan kondisi unit secara manual..."
+                      />
+                    ) : (
+                      <div className="space-y-2">
+                        <Popover open={conditionDropdownOpen} onOpenChange={setConditionDropdownOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              role="combobox"
+                              aria-expanded={conditionDropdownOpen}
+                              className="w-full justify-between font-normal h-auto min-h-10 py-2 text-left"
+                            >
+                              <span className="truncate text-sm">
+                                {form.unitConditions.length > 0
+                                  ? `${form.unitConditions.length} kondisi dipilih: ${form.unitConditions.join(", ")}`
+                                  : "Pilih kondisi unit (bisa lebih dari 1)..."}
+                              </span>
+                              <ChevronDown className="h-4 w-4 opacity-50 shrink-0 ml-2" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent
+                            className="w-[var(--radix-popover-trigger-width)] p-2 max-h-64 overflow-y-auto"
+                            align="start"
+                          >
+                            <div className="space-y-1">
+                              {activeConditionOptions.map((condition) => {
+                                const isChecked = form.unitConditions.includes(condition);
+                                return (
+                                  <label
+                                    key={condition}
+                                    className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm cursor-pointer hover:bg-muted/70 transition-colors select-none"
+                                  >
+                                    <Checkbox
+                                      checked={isChecked}
+                                      onCheckedChange={() => toggleConditionOption(condition)}
+                                    />
+                                    <span className="flex-1">{condition}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+
+                        {form.unitConditions.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {form.unitConditions.map((condition) => (
+                              <Badge
+                                key={condition}
+                                variant="secondary"
+                                className="gap-1 pr-1.5 py-1 text-xs font-medium"
+                              >
+                                <span>{condition}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleConditionOption(condition)}
+                                  className="ml-0.5 rounded-full p-0.5 hover:bg-muted-foreground/20 transition-colors"
+                                  aria-label={`Hapus ${condition}`}
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {shouldShowProblemExplanation && (
                     <div className="space-y-2">
-                      <Label>Penjelasan Masalah Unit *</Label>
+                      <Label>
+                        {isPrinterCategory
+                          ? "Penjelasan Masalah Printer (Lainnya) *"
+                          : "Penjelasan Masalah Unit *"}
+                      </Label>
                       <Input
                         value={form.problemExplanation}
                         onChange={(e) => update("problemExplanation", e.target.value)}
-                        placeholder="Jelaskan masalah pada unit"
+                        placeholder={
+                          isPrinterCategory
+                            ? "Tuliskan masalah printer secara manual (misal: Roller patah)..."
+                            : "Jelaskan masalah pada unit"
+                        }
                       />
                     </div>
                   )}
 
                   <div className="space-y-2">
-                    <Label>Deskripsi Keluhan Customer *</Label>
+                    <Label>
+                      Deskripsi Keluhan Customer {isOtherCategory ? "(opsional)" : "*"}
+                    </Label>
                     <Textarea
                       value={form.damageDescription}
                       onChange={(e) => update("damageDescription", e.target.value)}
-                      placeholder="Tuliskan detail keluhan konsumen"
+                      placeholder={
+                        isOtherCategory
+                          ? "Tuliskan detail keluhan konsumen (opsional)..."
+                          : "Tuliskan detail keluhan konsumen"
+                      }
                     />
                   </div>
                 </>
@@ -1941,25 +2164,36 @@ export default function CreateOrderPage() {
 
               <div className="space-y-2">
                 <Label>Pengecekan Awal Unit (Jika Memungkinkan) {hasInstallService("Install Hardware") && "*"}</Label>
-                <p className="text-xs text-muted-foreground">
-                  ✅ Centang = Kondisi Baik | ⬜ Tanpa centang = Tidak Dapat dicek/Tidak Berfungsi
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  {CHECK_ITEMS.map((item) => (
-                    <div key={item} className="flex items-center gap-2">
-                      <Checkbox
-                        checked={!!form.unitChecks[item]}
-                        onCheckedChange={(v) => update("unitChecks", { ...form.unitChecks, [item]: !!v })}
-                      />
-                      <Label className="text-sm">{item}</Label>
+                {isPrinterCategory || isOtherCategory ? (
+                  <Textarea
+                    placeholder="Tuliskan hasil pengecekan awal unit secara manual..."
+                    value={form.otherCheck}
+                    onChange={(e) => update("otherCheck", e.target.value)}
+                    className="min-h-[72px]"
+                  />
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      ✅ Centang = Kondisi Baik | ⬜ Tanpa centang = Tidak Dapat dicek/Tidak Berfungsi
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {CHECK_ITEMS.map((item) => (
+                        <div key={item} className="flex items-center gap-2">
+                          <Checkbox
+                            checked={!!form.unitChecks[item]}
+                            onCheckedChange={(v) => update("unitChecks", { ...form.unitChecks, [item]: !!v })}
+                          />
+                          <Label className="text-sm">{item}</Label>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <Input
-                  placeholder="Lainnya (ketik manual)"
-                  value={form.otherCheck}
-                  onChange={(e) => update("otherCheck", e.target.value)}
-                />
+                    <Input
+                      placeholder="Lainnya (ketik manual)"
+                      value={form.otherCheck}
+                      onChange={(e) => update("otherCheck", e.target.value)}
+                    />
+                  </>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1989,11 +2223,31 @@ export default function CreateOrderPage() {
             if (unit.installServices.includes("Install Hardware"))
               installDetails.push(`Hardware: ${unit.hardwareDetails}`);
 
-            const checkedItems = Object.entries(unit.unitChecks)
-              .filter(([, v]) => v)
-              .map(([k]) => k);
-            const uncheckedItems = CHECK_ITEMS.filter((item) => !unit.unitChecks[item]);
-            const needsProblemExplanation = NEEDS_PROBLEM_EXPLANATION.includes(unit.unitCondition);
+            const isPrinterOrOtherUnit =
+              unit.deviceType === "Printer" || unit.deviceType === "Lainnya";
+            const checkedItems = isPrinterOrOtherUnit
+              ? []
+              : Object.entries(unit.unitChecks)
+                  .filter(([, v]) => v)
+                  .map(([k]) => k);
+            const uncheckedItems = isPrinterOrOtherUnit
+              ? []
+              : CHECK_ITEMS.filter((item) => !unit.unitChecks[item]);
+            const resolvedConditions = Array.isArray(unit.unitConditions)
+              ? unit.unitConditions
+              : parseLegacyUnitConditions(unit.unitCondition);
+            const needsProblemExplanation =
+              unit.deviceType === "Lainnya"
+                ? true
+                : unit.deviceType === "Printer"
+                  ? false
+                  : resolvedConditions.some((c) => NEEDS_PROBLEM_EXPLANATION.includes(c));
+            const previewCondition = formatUnitConditionValue(
+              unit.deviceType,
+              unit.unitCondition,
+              resolvedConditions,
+              unit.problemExplanation
+            );
 
             return (
               <div
@@ -2062,7 +2316,7 @@ export default function CreateOrderPage() {
                   <>
                     <div className="text-xs">
                       <span className="text-muted-foreground">Kondisi Unit:</span>
-                      <p className="font-medium">{unit.unitCondition || "-"}</p>
+                      <p className="font-medium">{previewCondition || "-"}</p>
                     </div>
                     {needsProblemExplanation && unit.problemExplanation && (
                       <div className="text-xs">
@@ -2098,8 +2352,10 @@ export default function CreateOrderPage() {
                       </p>
                     )}
                     {unit.otherCheck && (
-                      <div className="pt-1 space-y-0.5">
-                        <span className="text-muted-foreground">Komentar Tambahan:</span>
+                      <div className={checkedItems.length > 0 || uncheckedItems.length > 0 ? "pt-1 space-y-0.5" : "space-y-0.5"}>
+                        <span className="text-muted-foreground">
+                          {isPrinterOrOtherUnit ? "Catatan Manual:" : "Komentar Tambahan:"}
+                        </span>
                         <p className="font-medium whitespace-pre-line">{unit.otherCheck}</p>
                       </div>
                     )}

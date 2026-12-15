@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
       device_password: typeof body.device_password === "string" && body.device_password.trim() ? body.device_password.trim() : null,
       damage_description:
         typeof body.damage_description === "string" && body.damage_description.trim() ? body.damage_description.trim() : null,
-      unit_condition: requireText(body.unit_condition, "Kondisi unit", 160),
+      unit_condition: requireText(body.unit_condition, "Kondisi unit", 500),
       unit_accessories:
         typeof body.unit_accessories === "string" && body.unit_accessories.trim() ? body.unit_accessories.trim() : null,
       unit_checks: unitChecks,

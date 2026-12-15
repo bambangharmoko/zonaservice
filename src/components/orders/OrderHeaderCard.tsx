@@ -724,6 +724,10 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
             const validChecks: Record<string, boolean> = {};
             const qcChecksRead: Record<string, any> = {};
 
+            const isManualInitialCheckOnly = Boolean(
+              (unitChecks as any)._manual_initial_check_only
+            );
+
             for (const [k, v] of Object.entries(unitChecks)) {
               if (k.startsWith("_")) continue;
               if (k.startsWith("qc_")) qcChecksRead[k.replace("qc_", "")] = v;
@@ -734,10 +738,12 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
             const checkedAwal: string[] = [];
             const manualComments: string[] = [];
 
-            for (const item of STANDARD_CHECK_ITEMS) {
-              const label = item === "Wifi" ? "Wi-Fi" : item;
-              if (!validChecks[item]) uncheckedAwal.push(label);
-              else checkedAwal.push(label);
+            if (!isManualInitialCheckOnly) {
+              for (const item of STANDARD_CHECK_ITEMS) {
+                const label = item === "Wifi" ? "Wi-Fi" : item;
+                if (!validChecks[item]) uncheckedAwal.push(label);
+                else checkedAwal.push(label);
+              }
             }
 
             for (const [k, v] of Object.entries(validChecks)) {
@@ -745,6 +751,9 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
                 manualComments.push(k);
               }
             }
+
+            const hasInitialChecks =
+              checkedAwal.length > 0 || uncheckedAwal.length > 0 || manualComments.length > 0;
 
             const hasQcChecks = Object.keys(qcChecksRead).length > 0;
             const uncheckedQc: string[] = [];
@@ -758,12 +767,13 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
 
             return (
               <>
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">Pengecekan Awal Unit</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-4">
+                {hasInitialChecks && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">Pengecekan Awal Unit</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-4">
                       {checkedAwal.length > 0 && (
                         <div className="space-y-2">
                           <p className="text-sm font-semibold text-green-700 dark:text-green-500">
@@ -803,15 +813,23 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
                       )}
 
                       {manualComments.length > 0 && (
-                        <div className="space-y-2 pt-2 border-t border-border mt-2">
+                        <div
+                          className={`space-y-2 ${
+                            checkedAwal.length > 0 || uncheckedAwal.length > 0
+                              ? "pt-2 border-t border-border mt-2"
+                              : ""
+                          }`}
+                        >
                           <p className="text-sm font-semibold text-muted-foreground">
-                            Komentar Tambahan
+                            {isManualInitialCheckOnly
+                              ? "Hasil Pengecekan Awal (Manual)"
+                              : "Komentar Tambahan"}
                           </p>
                           <div className="flex flex-col gap-1.5">
                             {manualComments.map((comment, i) => (
                               <div key={i} className="text-sm flex items-start gap-2">
                                 <StickyNote className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
-                                <span>{comment}</span>
+                                <span className="whitespace-pre-line">{comment}</span>
                               </div>
                             ))}
                           </div>
@@ -820,6 +838,7 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
                     </div>
                   </CardContent>
                 </Card>
+                )}
 
                 {hasQcChecks && (
                   <Card>
