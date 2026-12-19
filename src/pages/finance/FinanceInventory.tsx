@@ -255,7 +255,11 @@ export default function FinanceInventory() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={downloadInventoryExcelTemplate}
+                  onClick={() => {
+                    void downloadInventoryExcelTemplate(products).catch(() =>
+                      toast.error("Gagal membuat file template Excel Stok Barang")
+                    );
+                  }}
                   className="gap-1.5 text-xs"
                 >
                   <Download className="h-4 w-4" />
@@ -725,7 +729,7 @@ export default function FinanceInventory() {
           description="Unggah file Excel (.xlsx / .xls) sesuai template ZONTRA. Sistem mengecek duplikasi SKU/nama barang dan validasi angka sebelum disimpan."
           columns={INVENTORY_PREVIEW_COLUMNS}
           parseFile={(buffer) => parseAndValidateInventoryExcel(buffer, products)}
-          onDownloadTemplate={downloadInventoryExcelTemplate}
+          onDownloadTemplate={() => downloadInventoryExcelTemplate(products)}
           onConfirmImport={handleConfirmInventoryImport}
           formatCellValue={(key, val) => {
             if ((key === "purchase_price" || key === "selling_price") && typeof val === "number") {

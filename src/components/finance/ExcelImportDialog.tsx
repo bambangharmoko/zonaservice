@@ -33,7 +33,7 @@ interface ExcelImportDialogProps<T> {
   description: string;
   columns: ExcelPreviewColumn[];
   parseFile: (buffer: ArrayBuffer) => Promise<ExcelParseResult<T>> | ExcelParseResult<T>;
-  onDownloadTemplate: () => void;
+  onDownloadTemplate: () => void | Promise<void>;
   onConfirmImport: (validItems: T[]) => Promise<void>;
   formatExtraSummary?: (result: ExcelParseResult<T>) => string | null;
   formatCellValue?: (key: string, value: string | number) => string;
@@ -54,6 +54,7 @@ export function ExcelImportDialog<T>({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [parsing, setParsing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [result, setResult] = useState<ExcelParseResult<T> | null>(null);
@@ -90,7 +91,13 @@ export function ExcelImportDialog<T>({
       const buffer = await file.arrayBuffer();
       const parsed = await parseFile(buffer);
       if (parsed.totalRows === 0) {
-        setParseError("File Excel tidak memiliki baris data (hanya header kosong).");
+        if (parsed.skippedExampleCount > 0) {
+          setParseError(
+            `File hanya berisi ${parsed.skippedExampleCount} baris contoh template (otomatis diabaikan agar tidak menjadi transaksi nyata). Silakan isi data asli Anda pada baris di bawahnya lalu unggah ulang.`
+          );
+        } else {
+          setParseError("File Excel tidak memiliki baris data (hanya header kosong).");
+        }
         setResult(null);
       } else {
         setResult(parsed);
@@ -149,10 +156,22 @@ export function ExcelImportDialog<T>({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={onDownloadTemplate}
+                disabled={downloading}
+                onClick={async () => {
+                  setDownloading(true);
+                  try {
+                    await onDownloadTemplate();
+                  } finally {
+                    setDownloading(false);
+                  }
+                }}
                 className="text-xs gap-1.5 h-8"
               >
-                <Download className="h-3.5 w-3.5" />
+                {downloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
                 <span>Unduh Template</span>
               </Button>
               <Button
@@ -216,6 +235,14 @@ export function ExcelImportDialog<T>({
                   <XCircle className="h-3.5 w-3.5" />
                   <span>Error / Ditolak: {result.errorCount}</span>
                 </Badge>
+                {result.skippedExampleCount > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="text-xs py-1 px-2.5 border-amber-500/40 bg-amber-500/10 text-amber-500"
+                  >
+                    Contoh Diabaikan: {result.skippedExampleCount}
+                  </Badge>
+                )}
                 {extraSummary && (
                   <Badge
                     variant="outline"

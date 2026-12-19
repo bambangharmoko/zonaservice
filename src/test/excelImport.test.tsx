@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import {
-  buildExpenseTemplateWorkbook,
-  buildInventoryTemplateWorkbook,
+  buildExpenseTemplateBuffer,
+  buildInventoryTemplateBuffer,
+  normalizeHeaderKey,
   parseAndValidateExpenseExcel,
   parseAndValidateInventoryExcel,
 } from "@/lib/excelImport";
@@ -53,9 +55,11 @@ vi.mock("@/services/financeService", async () => {
   };
 });
 
-function workbookToArrayBuffer(wb: XLSX.WorkBook): ArrayBuffer {
+function sheetJsWorkbookToArrayBuffer(wb: XLSX.WorkBook): ArrayBuffer {
   const arr = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer | Uint8Array;
-  return arr instanceof ArrayBuffer ? arr : arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
+  return arr instanceof ArrayBuffer
+    ? arr
+    : arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
 }
 
 const EXISTING_PRODUCTS: FinanceProduct[] = [
@@ -74,54 +78,121 @@ const EXISTING_PRODUCTS: FinanceProduct[] = [
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   },
+  {
+    id: "prod-existing-custom",
+    sku: "NET-0001",
+    name: "Router WiFi 6",
+    category: "Networking",
+    purchase_price: 300000,
+    selling_price: 450000,
+    stock: 3,
+    min_stock: 1,
+    unit: "Meter",
+    is_service: false,
+    description: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
 ];
 
-describe("Excel Template & Validation — Stok Barang", () => {
-  it("generates official 2-sheet inventory template and round-trips valid example rows cleanly", () => {
-    const wb = buildInventoryTemplateWorkbook();
-    expect(wb.SheetNames).toEqual(["Data_Stok", "Panduan_Pengisian"]);
+describe("Header Normalization & Sheet Filtering", () => {
+  it("normalizes headers containing (Wajib), (Opsional), or asterisks accurately", () => {
+    expect(normalizeHeaderKey("Kode_SKU (Opsional)")).toBe("kode_sku");
+    expect(normalizeHeaderKey("Nama_Barang (Wajib)")).toBe("nama_barang");
+    expect(normalizeHeaderKey("Deskripsi_Pengeluaran (Wajib) *")).toBe("deskripsi_pengeluaran");
+    expect(normalizeHeaderKey("Tanggal (YYYY-MM-DD)")).toBe("tanggal");
+  });
+});
 
-    const result = parseAndValidateInventoryExcel(workbookToArrayBuffer(wb), EXISTING_PRODUCTS);
-    expect(result.sheetName).toBe("Data_Stok");
-    expect(result.totalRows).toBe(2);
-    expect(result.validCount).toBe(2);
-    expect(result.errorCount).toBe(0);
-    expect(result.validItems[0]).toMatchObject({
-      name: "SSD NVMe 512GB Kingston",
-      category: "Sparepart",
-      is_service: false,
-      stock: 10,
-      purchase_price: 450000,
-      selling_price: 650000,
+describe("Excel Template & Validation — Stok Barang (3-Sheet + Active Dropdowns)", () => {
+  it("embeds 3 sheets, Referensi_Opsi dropdown lists for 500+ rows, tooltips, and skips leftover example rows on import", async () => {
+    const buffer = await buildInventoryTemplateBuffer(EXISTING_PRODUCTS);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual([
+      "Data_Stok",
+      "Panduan_Pengisian",
+      "Referensi_Opsi",
+    ]);
+
+    const wsData = wb.getWorksheet("Data_Stok")!;
+    const wsRef = wb.getWorksheet("Referensi_Opsi")!;
+
+    // Verify dynamic DB categories & units are included in Referensi_Opsi
+    const refCategories: string[] = [];
+    for (let r = 2; r <= wsRef.rowCount; r++) {
+      const val = wsRef.getCell(r, 1).value;
+      if (val) refCategories.push(String(val));
+    }
+    expect(refCategories).toContain("Sparepart");
+    expect(refCategories).toContain("Jasa");
+    expect(refCategories).toContain("Networking");
+
+    // Verify Data Validation list dropdowns exist on rows 2 through 505 (>= 500 rows)
+    expect(wsData.getCell(4, 3).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 3).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 3).dataValidation?.formulae?.[0]).toMatch(/^Referensi_Opsi!\$A\$2:\$A\$\d+$/);
+
+    expect(wsData.getCell(505, 4).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 4).dataValidation?.formulae?.[0]).toMatch(/^Referensi_Opsi!\$B\$2:\$B\$\d+$/);
+
+    expect(wsData.getCell(505, 6).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 6).dataValidation?.formulae?.[0]).toMatch(/^Referensi_Opsi!\$C\$2:\$C\$\d+$/);
+
+    // Verify numeric validation & input tooltip prompts exist
+    expect(wsData.getCell(10, 5).dataValidation?.type).toBe("whole");
+    expect(wsData.getCell(10, 8).dataValidation?.type).toBe("decimal");
+    expect(wsData.getCell(10, 8).dataValidation?.showInputMessage).toBe(true);
+
+    // Example rows themselves conform to validation rules when explicitly checked
+    const checkExamples = parseAndValidateInventoryExcel(buffer, EXISTING_PRODUCTS, {
+      includeExampleRows: true,
     });
-    expect(result.validItems[1]).toMatchObject({
-      name: "Jasa Instalasi Windows & Driver",
-      category: "Jasa",
-      is_service: true,
-      stock: 0,
-      unit: "Jasa",
-      selling_price: 150000,
-    });
+    expect(checkExamples.validCount).toBe(2);
+    expect(checkExamples.errorCount).toBe(0);
+
+    // Simulate user typing 2 real rows below the 2 yellow example rows WITHOUT deleting them
+    wsData.getRow(4).values = ["", "SSD NVMe 1TB Samsung", "Sparepart", "Barang", 8, "Pcs", 950000, 1250000, 2, "Original"];
+    wsData.getRow(5).values = ["", "Jasa Cleaning & Repasta", "Jasa", "Jasa", 0, "Jasa", 0, 175000, 0, "Full cleaning"];
+    const userFilledRaw = await wb.xlsx.writeBuffer();
+    const userFilledBytes = new Uint8Array(userFilledRaw as ArrayBuffer);
+
+    const parsed = parseAndValidateInventoryExcel(userFilledBytes, EXISTING_PRODUCTS);
+    expect(parsed.skippedExampleCount).toBe(2);
+    expect(parsed.totalRows).toBe(2);
+    expect(parsed.validCount).toBe(2);
+    expect(parsed.errorCount).toBe(0);
+    expect(parsed.validItems.map((i) => i.name)).toEqual([
+      "SSD NVMe 1TB Samsung",
+      "Jasa Cleaning & Repasta",
+    ]);
   });
 
   it("detects duplicate SKU/name, invalid category, formatted currency strings, and negative stock", () => {
     const wb = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
-      ["Kode_SKU", "Nama_Barang", "Kategori", "Tipe_Item", "Stok_Awal", "Satuan", "Harga_Beli", "Harga_Jual", "Stok_Minimum", "Keterangan"],
-      // Valid row (case-insensitive category)
+      [
+        "Kode_SKU (Opsional)",
+        "Nama_Barang (Wajib)",
+        "Kategori (Wajib)",
+        "Tipe_Item (Wajib)",
+        "Stok_Awal (Wajib)",
+        "Satuan (Wajib)",
+        "Harga_Beli (Opsional)",
+        "Harga_Jual (Wajib)",
+        "Stok_Minimum (Opsional)",
+        "Keterangan (Opsional)",
+      ],
       ["  SRP-0099  ", "  Thermal Paste Arctic MX-4  ", "barang habis pakai", "Produk Penjualan", 15, "pcs", 80000, 125000, 3, "Ready"],
-      // Duplicate SKU against existing DB
       ["srp-0001", "Barang Baru Unik", "Sparepart", "Barang", 2, "Pcs", 100000, 150000, 1, ""],
-      // Duplicate Name against existing DB
       ["SRP-0050", "ram ddr4 8gb crucial", "Sparepart", "Barang", 2, "Pcs", 100000, 150000, 1, ""],
-      // Invalid category + currency text + negative stock
       ["", "Item Salah Format", "Makanan", "Barang", -5, "Pcs", "Rp 50.000", "150.000", 1.5, ""],
-      // Duplicate Name within same Excel file
       ["SRP-0100", "Thermal Paste Arctic MX-4", "Barang Habis Pakai", "Barang", 4, "Pcs", 80000, 125000, 1, ""],
     ]);
     XLSX.utils.book_append_sheet(wb, sheet, "Data_Stok");
 
-    const result = parseAndValidateInventoryExcel(workbookToArrayBuffer(wb), EXISTING_PRODUCTS);
+    const result = parseAndValidateInventoryExcel(sheetJsWorkbookToArrayBuffer(wb), EXISTING_PRODUCTS);
     expect(result.totalRows).toBe(5);
     expect(result.validCount).toBe(1);
     expect(result.errorCount).toBe(4);
@@ -144,40 +215,76 @@ describe("Excel Template & Validation — Stok Barang", () => {
   });
 });
 
-describe("Excel Template & Validation — Pengeluaran", () => {
-  it("generates official 2-sheet expense template and calculates valid totalAmount cleanly", () => {
-    const wb = buildExpenseTemplateWorkbook(new Date(2026, 11, 15));
-    expect(wb.SheetNames).toEqual(["Data_Pengeluaran", "Panduan_Pengisian"]);
+describe("Excel Template & Validation — Pengeluaran (3-Sheet + Active Dropdowns)", () => {
+  it("embeds 3 sheets, Referensi_Opsi dropdown lists for 500+ rows, date/number validation, and skips leftover examples", async () => {
+    const buffer = await buildExpenseTemplateBuffer({ referenceDate: new Date(2026, 11, 19) });
 
-    const result = parseAndValidateExpenseExcel(workbookToArrayBuffer(wb));
-    expect(result.sheetName).toBe("Data_Pengeluaran");
-    expect(result.totalRows).toBe(2);
-    expect(result.validCount).toBe(2);
-    expect(result.errorCount).toBe(0);
-    expect(result.totalAmount).toBe(925000);
-    expect(result.validItems[0]).toMatchObject({
-      date: "2026-12-15",
-      category: "Utilitas & Listrik",
-      amount: 850000,
-    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual([
+      "Data_Pengeluaran",
+      "Panduan_Pengisian",
+      "Referensi_Opsi",
+    ]);
+
+    const wsData = wb.getWorksheet("Data_Pengeluaran")!;
+    expect(wsData.getCell(505, 1).numFmt).toBe("yyyy-mm-dd");
+    expect(wsData.getCell(505, 1).dataValidation?.type).toBe("date");
+
+    expect(wsData.getCell(505, 2).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 2).dataValidation?.formulae?.[0]).toMatch(/^Referensi_Opsi!\$A\$2:\$A\$\d+$/);
+
+    expect(wsData.getCell(505, 4).dataValidation?.type).toBe("decimal");
+    expect(wsData.getCell(505, 4).dataValidation?.operator).toBe("greaterThan");
+
+    expect(wsData.getCell(505, 5).dataValidation?.type).toBe("list");
+    expect(wsData.getCell(505, 5).dataValidation?.formulae?.[0]).toMatch(/^Referensi_Opsi!\$B\$2:\$B\$\d+$/);
+
+    // Verify example rows themselves are valid
+    const checkExamples = parseAndValidateExpenseExcel(buffer, [], { includeExampleRows: true });
+    expect(checkExamples.validCount).toBe(2);
+    expect(checkExamples.errorCount).toBe(0);
+    expect(checkExamples.totalAmount).toBe(925000);
+    expect(checkExamples.validItems[0].date).toBe("2026-12-19");
+
+    // Simulate user typing 2 real expense rows below the 2 yellow example rows while leaving examples intact
+    wsData.getRow(4).values = ["2026-12-19", "Internet & Telp", "Paket Internet Bisnis", 450000, "QRIS", "INV-ISP-12"];
+    wsData.getRow(5).values = ["2026-12-19", "ATK & Perlengkapan Toko", "Kertas Struk Thermal", 85000, "Tunai", ""];
+    const filledRaw = await wb.xlsx.writeBuffer();
+    const filledBytes = new Uint8Array(filledRaw as ArrayBuffer);
+
+    const parsed = parseAndValidateExpenseExcel(filledBytes);
+    expect(parsed.skippedExampleCount).toBe(2);
+    expect(parsed.totalRows).toBe(2);
+    expect(parsed.validCount).toBe(2);
+    expect(parsed.errorCount).toBe(0);
+    expect(parsed.totalAmount).toBe(535000);
+    expect(parsed.validItems[0].notes).toBe("[QRIS] INV-ISP-12");
   });
 
-  it("rejects invalid dates, unknown categories, zero/negative nominal, and keeps valid rows only", () => {
+  it("rejects invalid dates, unknown categories, zero/negative nominal, and ignores Panduan/Referensi sheets even if reordered", () => {
     const wb = XLSX.utils.book_new();
+    const guideSheet = XLSX.utils.aoa_to_sheet([["Panduan"], ["Jangan dibaca"]]);
+    XLSX.utils.book_append_sheet(wb, guideSheet, "Panduan_Pengisian");
+
     const sheet = XLSX.utils.aoa_to_sheet([
-      ["Tanggal", "Kategori_Pengeluaran", "Deskripsi_Pengeluaran", "Nominal", "Metode_Pembayaran", "Catatan"],
-      // Valid case-insensitive category + "transfer" alias
+      [
+        "Tanggal (Wajib)",
+        "Kategori_Pengeluaran (Wajib)",
+        "Deskripsi_Pengeluaran (Wajib)",
+        "Nominal (Wajib)",
+        "Metode_Pembayaran (Wajib)",
+        "Catatan (Opsional)",
+      ],
       ["2026-12-10", "internet & telp", "Tagihan IndiHome", 425000, "transfer", "Ref #991"],
-      // Valid Excel serial date
       [46371, "ATK & Perlengkapan Toko", "Kertas A4 2 Rim", 110000, "qris", ""],
-      // Invalid date format (DD/MM/YYYY) + invalid category + nominal 0
       ["15/12/2026", "Kategori Ngawur", "", 0, "Bitcoin", ""],
-      // Invalid calendar date
       ["2026-02-30", "Lain-lain", "Biaya Parkir", "Rp 20.000", "Tunai", ""],
     ]);
     XLSX.utils.book_append_sheet(wb, sheet, "Data_Pengeluaran");
 
-    const result = parseAndValidateExpenseExcel(workbookToArrayBuffer(wb));
+    const result = parseAndValidateExpenseExcel(sheetJsWorkbookToArrayBuffer(wb));
+    expect(result.sheetName).toBe("Data_Pengeluaran");
     expect(result.totalRows).toBe(4);
     expect(result.validCount).toBe(2);
     expect(result.errorCount).toBe(2);

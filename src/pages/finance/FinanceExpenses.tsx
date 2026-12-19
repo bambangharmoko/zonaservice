@@ -249,7 +249,11 @@ export default function FinanceExpenses() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={downloadExpenseExcelTemplate}
+                  onClick={() => {
+                    void downloadExpenseExcelTemplate(expenses).catch(() =>
+                      toast.error("Gagal membuat file template Excel Pengeluaran")
+                    );
+                  }}
                   className="gap-1.5 text-xs"
                 >
                   <Download className="h-4 w-4" />
@@ -540,8 +544,8 @@ export default function FinanceExpenses() {
           title="Import Data Pengeluaran dari Excel"
           description="Unggah file Excel (.xlsx / .xls) sesuai template ZONTRA. Sistem memeriksa format tanggal (YYYY-MM-DD), kategori pengeluaran, dan nominal (> 0) sebelum disimpan."
           columns={EXPENSE_PREVIEW_COLUMNS}
-          parseFile={(buffer) => parseAndValidateExpenseExcel(buffer)}
-          onDownloadTemplate={downloadExpenseExcelTemplate}
+          parseFile={(buffer) => parseAndValidateExpenseExcel(buffer, expenses)}
+          onDownloadTemplate={() => downloadExpenseExcelTemplate(expenses)}
           onConfirmImport={handleConfirmExpenseImport}
           formatExtraSummary={(result) =>
             result.validCount > 0

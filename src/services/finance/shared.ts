@@ -139,6 +139,13 @@ export const STANDARD_UNIT_OPTIONS = [
   "Pack",
 ] as const;
 
+export const INVENTORY_ITEM_TYPES = [
+  "Barang",
+  "Produk Penjualan",
+  "Sparepart",
+  "Jasa",
+] as const;
+
 export const EXPENSE_CATEGORIES = [
   "Utilitas & Listrik",
   "Internet & Telp",

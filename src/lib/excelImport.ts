@@ -1,9 +1,11 @@
 import * as XLSX from "xlsx";
+import type ExcelJSType from "exceljs";
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_METHODS,
   FinanceExpense,
   FinanceProduct,
+  INVENTORY_ITEM_TYPES,
   STANDARD_INVENTORY_CATEGORIES,
   STANDARD_UNIT_OPTIONS,
 } from "@/services/financeService";
@@ -21,6 +23,7 @@ export interface ExcelParseResult<T> {
   totalRows: number;
   validCount: number;
   errorCount: number;
+  skippedExampleCount: number;
   rows: ExcelValidationRow<T>[];
   validItems: T[];
   totalAmount?: number;
@@ -29,26 +32,29 @@ export interface ExcelParseResult<T> {
 export type InventoryImportPayload = Omit<FinanceProduct, "id" | "created_at" | "updated_at">;
 export type ExpenseImportPayload = Omit<FinanceExpense, "id" | "created_at" | "updated_at">;
 
+const TEMPLATE_VALIDATION_MAX_ROW = 505; // >= 500 baris input aktif di bawah header & contoh
+const IGNORED_SHEET_NAMES = new Set(["panduan_pengisian", "referensi_opsi"]);
+
 const INVENTORY_HEADERS = [
-  "Kode_SKU",
-  "Nama_Barang",
-  "Kategori",
-  "Tipe_Item",
-  "Stok_Awal",
-  "Satuan",
-  "Harga_Beli",
-  "Harga_Jual",
-  "Stok_Minimum",
-  "Keterangan",
+  "Kode_SKU (Opsional)",
+  "Nama_Barang (Wajib)",
+  "Kategori (Wajib)",
+  "Tipe_Item (Wajib)",
+  "Stok_Awal (Wajib)",
+  "Satuan (Wajib)",
+  "Harga_Beli (Opsional)",
+  "Harga_Jual (Wajib)",
+  "Stok_Minimum (Opsional)",
+  "Keterangan (Opsional)",
 ] as const;
 
 const EXPENSE_HEADERS = [
-  "Tanggal",
-  "Kategori_Pengeluaran",
-  "Deskripsi_Pengeluaran",
-  "Nominal",
-  "Metode_Pembayaran",
-  "Catatan",
+  "Tanggal (Wajib)",
+  "Kategori_Pengeluaran (Wajib)",
+  "Deskripsi_Pengeluaran (Wajib)",
+  "Nominal (Wajib)",
+  "Metode_Pembayaran (Wajib)",
+  "Catatan (Opsional)",
 ] as const;
 
 const PHYSICAL_ITEM_TYPES = new Set([
@@ -61,12 +67,25 @@ const PHYSICAL_ITEM_TYPES = new Set([
 
 const SERVICE_ITEM_TYPES = new Set(["jasa", "layanan", "service"]);
 
-function normalizeHeaderKey(header: unknown): string {
+async function loadExcelJS(): Promise<typeof ExcelJSType> {
+  const mod = await import("exceljs");
+  const resolved = (mod as unknown as { default?: typeof ExcelJSType }).default;
+  return resolved && resolved.Workbook ? resolved : (mod as unknown as typeof ExcelJSType);
+}
+
+/**
+ * Menoleransi label tambahan pada header seperti "(Wajib)", "(Opsional)", "(YYYY-MM-DD)", atau tanda "*".
+ */
+export function normalizeHeaderKey(header: unknown): string {
   return String(header ?? "")
     .trim()
     .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/\*/g, "")
+    .trim()
     .replace(/[\s-]+/g, "_")
-    .replace(/[^a-z0-9_]/g, "");
+    .replace(/[^a-z0-9_]/g, "")
+    .replace(/^_+|_+$/g, "");
 }
 
 function cellToTrimmedString(value: unknown): string {
@@ -76,6 +95,33 @@ function cellToTrimmedString(value: unknown): string {
 
 function isRowEmpty(values: unknown[]): boolean {
   return values.every((v) => v === null || v === undefined || String(v).trim() === "");
+}
+
+function isTemplateExampleMarker(...fields: string[]): boolean {
+  return fields.some((val) => {
+    const clean = val.trim();
+    if (!clean) return false;
+    return (
+      /^\[contoh\]/i.test(clean) ||
+      /^contoh[-_\s]?\d+/i.test(clean) ||
+      /contoh baris\s*-\s*hapus/i.test(clean)
+    );
+  });
+}
+
+function mergeUniqueCaseInsensitive(baseList: readonly string[], extras: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of [...baseList, ...extras]) {
+    const trimmed = (item || "").trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
 }
 
 /**
@@ -140,9 +186,9 @@ export function parseStrictIsoDate(raw: unknown): { value: string | null; error:
     if (Number.isNaN(raw.getTime())) {
       return { value: null, error: "Tanggal tidak valid" };
     }
-    const yyyy = raw.getFullYear();
-    const mm = String(raw.getMonth() + 1).padStart(2, "0");
-    const dd = String(raw.getDate()).padStart(2, "0");
+    const yyyy = raw.getUTCFullYear();
+    const mm = String(raw.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(raw.getUTCDate()).padStart(2, "0");
     return { value: `${yyyy}-${mm}-${dd}`, error: null };
   }
 
@@ -179,10 +225,14 @@ export function parseStrictIsoDate(raw: unknown): { value: string | null; error:
 }
 
 function readSheetRows(
-  buffer: ArrayBuffer,
+  buffer: ArrayBuffer | Uint8Array,
   preferredSheetNames: string[]
 ): { sheetName: string; headerMap: Map<string, number>; dataRows: Array<{ rowNumber: number; cells: unknown[] }> } {
-  const workbook = XLSX.read(buffer, { type: "array" });
+  const bytes =
+    buffer instanceof Uint8Array
+      ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+      : new Uint8Array(buffer);
+  const workbook = XLSX.read(bytes, { type: "array" });
   if (!workbook.SheetNames.length) {
     throw new Error("File Excel tidak memiliki sheet yang dapat dibaca.");
   }
@@ -190,7 +240,16 @@ function readSheetRows(
   const targetSheetName =
     workbook.SheetNames.find((name) =>
       preferredSheetNames.some((pref) => name.trim().toLowerCase() === pref.toLowerCase())
-    ) || workbook.SheetNames[0];
+    ) ||
+    workbook.SheetNames.find(
+      (name) => !IGNORED_SHEET_NAMES.has(normalizeHeaderKey(name))
+    );
+
+  if (!targetSheetName) {
+    throw new Error(
+      `Sheet utama tidak ditemukan. Pastikan data berada pada sheet "${preferredSheetNames[0]}".`
+    );
+  }
 
   const sheet = workbook.Sheets[targetSheetName];
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
@@ -235,9 +294,8 @@ function pickCell(cells: unknown[], headerMap: Map<string, number>, aliases: str
   return "";
 }
 
-function triggerWorkbookDownload(workbook: XLSX.WorkBook, filename: string): void {
-  const wbout = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-  const blob = new Blob([wbout], {
+function triggerBufferDownload(buffer: ArrayBuffer, filename: string): void {
+  const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
@@ -250,58 +308,420 @@ function triggerWorkbookDownload(workbook: XLSX.WorkBook, filename: string): voi
   URL.revokeObjectURL(url);
 }
 
+function styleHeaderRow(row: ExcelJSType.Row, notesByCol: Record<number, string>): void {
+  row.height = 26;
+  row.eachCell((cell, colNumber) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF047857" }, // Emerald-700 ZONTRA
+    };
+    cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    cell.border = {
+      top: { style: "thin", color: { argb: "FF065F46" } },
+      left: { style: "thin", color: { argb: "FF065F46" } },
+      bottom: { style: "medium", color: { argb: "FF064E3B" } },
+      right: { style: "thin", color: { argb: "FF065F46" } },
+    };
+    if (notesByCol[colNumber]) {
+      cell.note = notesByCol[colNumber];
+    }
+  });
+}
+
+function styleExampleRow(row: ExcelJSType.Row): void {
+  row.height = 21;
+  row.eachCell({ includeEmpty: true }, (cell) => {
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFFEF9C3" }, // Soft yellow highlight for example rows
+    };
+    cell.font = { italic: true, color: { argb: "FF713F12" }, size: 10 };
+    cell.border = {
+      top: { style: "thin", color: { argb: "FFFDE047" } },
+      left: { style: "thin", color: { argb: "FFFDE047" } },
+      bottom: { style: "thin", color: { argb: "FFFDE047" } },
+      right: { style: "thin", color: { argb: "FFFDE047" } },
+    };
+  });
+}
+
+function styleSimpleTableSheet(ws: ExcelJSType.Worksheet, headerBgArgb = "FF1E293B"): void {
+  const header = ws.getRow(1);
+  header.height = 24;
+  header.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: headerBgArgb },
+    };
+    cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+  });
+
+  for (let r = 2; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    row.alignment = { vertical: "top", wrapText: true };
+    row.eachCell((cell) => {
+      cell.font = { size: 10 };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFE2E8F0" } },
+        left: { style: "thin", color: { argb: "FFE2E8F0" } },
+        bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+        right: { style: "thin", color: { argb: "FFE2E8F0" } },
+      };
+    });
+  }
+}
+
+function toArrayBuffer(raw: ExcelJSType.Buffer): ArrayBuffer {
+  if (raw instanceof ArrayBuffer) return raw;
+  const view = raw as unknown as Uint8Array;
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+  return copy.buffer;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // STOK BARANG (INVENTORY)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function buildInventoryTemplateWorkbook(): XLSX.WorkBook {
-  const wb = XLSX.utils.book_new();
+export async function buildInventoryTemplateBuffer(
+  existingProducts: FinanceProduct[] = []
+): Promise<ArrayBuffer> {
+  const ExcelJS = await loadExcelJS();
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ZONTRA Finance";
+  wb.created = new Date();
 
-  const dataRows = [
-    [...INVENTORY_HEADERS],
-    ["", "SSD NVMe 512GB Kingston", "Sparepart", "Barang", 10, "Pcs", 450000, 650000, 2, "Garansi distributor 1 tahun"],
-    ["", "Jasa Instalasi Windows & Driver", "Jasa", "Jasa", 0, "Jasa", 0, 150000, 0, "Sudah termasuk optimasi dasar"],
+  const baseCategories = STANDARD_INVENTORY_CATEGORIES.filter((c) => c !== "Lainnya");
+  const categoryOptions = mergeUniqueCaseInsensitive(
+    baseCategories,
+    existingProducts.map((p) => p.category)
+  );
+  const itemTypeOptions = [...INVENTORY_ITEM_TYPES];
+  const unitOptions = mergeUniqueCaseInsensitive(
+    [...STANDARD_UNIT_OPTIONS, "Jasa"],
+    existingProducts.map((p) => p.unit)
+  );
+
+  // 1. Sheet Utama: Data_Stok
+  const wsData = wb.addWorksheet("Data_Stok", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  wsData.columns = [
+    { width: 20 }, // A: Kode_SKU
+    { width: 36 }, // B: Nama_Barang
+    { width: 24 }, // C: Kategori
+    { width: 22 }, // D: Tipe_Item
+    { width: 16 }, // E: Stok_Awal
+    { width: 16 }, // F: Satuan
+    { width: 20 }, // G: Harga_Beli
+    { width: 20 }, // H: Harga_Jual
+    { width: 20 }, // I: Stok_Minimum
+    { width: 38 }, // J: Keterangan
   ];
 
-  const wsData = XLSX.utils.aoa_to_sheet(dataRows);
-  wsData["!cols"] = [
-    { wch: 15 },
-    { wch: 32 },
-    { wch: 20 },
-    { wch: 16 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 15 },
-    { wch: 15 },
-    { wch: 14 },
-    { wch: 34 },
+  const headerRow = wsData.addRow([...INVENTORY_HEADERS]);
+  styleHeaderRow(headerRow, {
+    1: "Opsional & unik. Kosongkan agar sistem membuat kode SKU otomatis sesuai kategori. Jangan sama dengan SKU yang sudah ada.",
+    2: "Wajib diisi. Nama barang atau layanan jasa harus unik.",
+    3: "Wajib dipilih dari dropdown Kategori resmi sistem.",
+    4: "Wajib dipilih dari dropdown Tipe_Item (Barang, Produk Penjualan, Sparepart, atau Jasa).",
+    5: "Wajib bilangan bulat >= 0. Isi 0 untuk layanan Jasa.",
+    6: "Wajib dipilih dari dropdown Satuan (Pcs, Unit, Box, Lisensi, Set, Pack, Jasa).",
+    7: "Opsional. Isi angka murni >= 0 tanpa titik ribuan atau huruf Rp.",
+    8: "Wajib diisi. Isi angka murni >= 0 tanpa titik ribuan atau huruf Rp.",
+    9: "Opsional. Batas pengingat stok menipis (bilangan bulat >= 0, default 2).",
+    10: "Opsional. Catatan atau spesifikasi singkat item.",
+  });
+
+  const exRow1 = wsData.addRow([
+    "CONTOH-01",
+    "[CONTOH] SSD NVMe 512GB Kingston",
+    categoryOptions[0] || "Sparepart",
+    "Barang",
+    10,
+    "Pcs",
+    450000,
+    650000,
+    2,
+    "CONTOH BARIS - Hapus baris kuning ini (otomatis diabaikan saat import)",
+  ]);
+  styleExampleRow(exRow1);
+
+  const exRow2 = wsData.addRow([
+    "CONTOH-02",
+    "[CONTOH] Jasa Instalasi Windows & Driver",
+    "Jasa",
+    "Jasa",
+    0,
+    "Jasa",
+    0,
+    150000,
+    0,
+    "CONTOH BARIS - Hapus baris kuning ini (otomatis diabaikan saat import)",
+  ]);
+  styleExampleRow(exRow2);
+
+  // 2. Sheet Kedua: Panduan_Pengisian
+  const wsGuide = wb.addWorksheet("Panduan_Pengisian");
+  wsGuide.columns = [
+    { width: 26 },
+    { width: 18 },
+    { width: 78 },
+    { width: 28 },
   ];
-  XLSX.utils.book_append_sheet(wb, wsData, "Data_Stok");
+  wsGuide.addRow(["Kolom", "Status", "Panduan & Aturan Validasi Sistem ZONTRA", "Contoh Pengisian"]);
+  wsGuide.addRows([
+    [
+      "Baris Contoh (Kuning)",
+      "Info Penting",
+      "Baris 2 dan 3 berwarna kuning adalah contoh pengisian. Sebaiknya dihapus sebelum simpan, namun sistem juga otomatis mengabaikan baris berlabel [CONTOH] agar tidak masuk ke stok nyata.",
+      "Hapus baris 2–3",
+    ],
+    [
+      "Kode_SKU (Opsional)",
+      "Opsional",
+      "Kosongkan agar ZONTRA men-generate kode SKU otomatis sesuai prefix kategori (SRP-xxxx, JSA-xxxx, LCS-xxxx, AKS-xxxx, BHP-xxxx). Jika diisi manual, wajib unik dan belum terdaftar di Master Stok.",
+      "SRP-0099 (atau kosongkan)",
+    ],
+    [
+      "Nama_Barang (Wajib)",
+      "Wajib",
+      "Nama barang/sparepart/jasa. Tidak boleh kosong dan tidak boleh duplikat dengan barang yang sudah terdaftar di Master Stok.",
+      "SSD NVMe 512GB Kingston",
+    ],
+    [
+      "Kategori (Wajib)",
+      "Wajib (Dropdown)",
+      `Klik panah dropdown di sel Excel untuk memilih kategori resmi: ${categoryOptions.join(", ")}.`,
+      "Sparepart",
+    ],
+    [
+      "Tipe_Item (Wajib)",
+      "Wajib (Dropdown)",
+      `Klik panah dropdown di sel Excel: ${itemTypeOptions.join(", ")}. Jika Kategori = Jasa maka Tipe_Item wajib Jasa.`,
+      "Barang",
+    ],
+    [
+      "Stok_Awal (Wajib)",
+      "Wajib",
+      "Bilangan bulat >= 0 tanpa huruf. Untuk item Jasa wajib diisi 0.",
+      "10",
+    ],
+    [
+      "Satuan (Wajib)",
+      "Wajib (Dropdown)",
+      `Klik panah dropdown di sel Excel: ${unitOptions.join(", ")}.`,
+      "Pcs",
+    ],
+    [
+      "Harga_Beli (Opsional)",
+      "Opsional",
+      "Harga modal/HPP berupa angka murni >= 0 TANPA menulis 'Rp' atau tanda titik manual (contoh ketik: 450000). Untuk Jasa isi 0.",
+      "450000",
+    ],
+    [
+      "Harga_Jual (Wajib)",
+      "Wajib",
+      "Harga jual / tarif jasa berupa angka murni >= 0 TANPA menulis 'Rp' atau tanda titik manual (contoh ketik: 650000).",
+      "650000",
+    ],
+    [
+      "Stok_Minimum (Opsional)",
+      "Opsional",
+      "Batas minimum peringatan stok menipis (bilangan bulat >= 0). Jika dikosongkan otomatis diset 2 (atau 0 untuk Jasa).",
+      "2",
+    ],
+    [
+      "Keterangan (Opsional)",
+      "Opsional",
+      "Deskripsi atau catatan tambahan item.",
+      "Garansi resmi 1 tahun",
+    ],
+  ]);
+  styleSimpleTableSheet(wsGuide);
 
-  const guideRows = [
-    ["Kolom", "Wajib / Opsional", "Aturan Pengisian & Nilai Sah di Database", "Contoh Valid"],
-    ["Kode_SKU", "Opsional", "Kosongkan agar sistem generate otomatis sesuai prefix kategori (SRP-xxxx, JSA-xxxx, LCS-xxxx, AKS-xxxx, BHP-xxxx). Jika diisi manual, harus unik.", "SRP-0099"],
-    ["Nama_Barang", "Wajib", "Nama barang atau layanan jasa yang unik (tidak boleh sama dengan barang yang sudah ada).", "SSD NVMe 512GB Kingston"],
-    ["Kategori", "Wajib", "Nilai standar: Sparepart | Jasa | Licensi | Aksesoris | Barang Habis Pakai (case-insensitive). Kategori kustom yang sudah terdaftar di Master Stok juga diterima.", "Sparepart"],
-    ["Tipe_Item", "Opsional / Direkomendasikan", "Nilai sah: Barang | Produk | Produk Penjualan | Jasa. Jika kosong, otomatis dianggap Jasa bila Kategori = Jasa, selainnya Barang.", "Barang"],
-    ["Stok_Awal", "Wajib (Barang)", "Bilangan bulat >= 0. Untuk Tipe_Item = Jasa wajib 0 / kosong.", "10"],
-    ["Satuan", "Opsional", "Nilai standar: Pcs | Unit | Box | Lisensi | Set | Pack | Jasa. Default: Pcs (atau Lisensi/Jasa).", "Pcs"],
-    ["Harga_Beli", "Opsional (Barang)", "Angka murni >= 0 TANPA titik ribuan, koma, atau huruf 'Rp'. Untuk Jasa diisi 0.", "450000"],
-    ["Harga_Jual", "Wajib", "Angka murni >= 0 TANPA titik ribuan, koma, atau huruf 'Rp'. (Menjadi Tarif Jasa untuk item Jasa).", "650000"],
-    ["Stok_Minimum", "Opsional (Barang)", "Bilangan bulat >= 0 sebagai batas peringatan stok menipis. Default: 2 (untuk Jasa diisi 0).", "2"],
-    ["Keterangan", "Opsional", "Catatan tambahan produk atau layanan.", "Garansi 1 tahun"],
-  ];
+  // 3. Sheet Ketiga: Referensi_Opsi (Sumber Dropdown Terkunci)
+  const wsRef = wb.addWorksheet("Referensi_Opsi");
+  wsRef.columns = [{ width: 28 }, { width: 24 }, { width: 20 }];
+  wsRef.addRow(["Daftar_Kategori", "Daftar_Tipe_Item", "Daftar_Satuan"]);
+  const maxRefRows = Math.max(categoryOptions.length, itemTypeOptions.length, unitOptions.length);
+  for (let i = 0; i < maxRefRows; i++) {
+    wsRef.addRow([
+      categoryOptions[i] ?? null,
+      itemTypeOptions[i] ?? null,
+      unitOptions[i] ?? null,
+    ]);
+  }
+  styleSimpleTableSheet(wsRef, "FF334155");
+  await wsRef.protect("zontra-ref-lock", {
+    selectLockedCells: true,
+    selectUnlockedCells: true,
+  });
 
-  const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
-  wsGuide["!cols"] = [{ wch: 18 }, { wch: 22 }, { wch: 76 }, { wch: 28 }];
-  XLSX.utils.book_append_sheet(wb, wsGuide, "Panduan_Pengisian");
+  // Pasang Data Validation Dropdown, Format Angka, & Input Tooltip untuk baris 2..505
+  const catFormula = `Referensi_Opsi!$A$2:$A$${Math.max(2, categoryOptions.length + 1)}`;
+  const typeFormula = `Referensi_Opsi!$B$2:$B$${Math.max(2, itemTypeOptions.length + 1)}`;
+  const unitFormula = `Referensi_Opsi!$C$2:$C$${Math.max(2, unitOptions.length + 1)}`;
 
-  return wb;
+  for (let r = 2; r <= TEMPLATE_VALIDATION_MAX_ROW; r++) {
+    // A: Kode_SKU
+    wsData.getCell(r, 1).dataValidation = {
+      type: "textLength",
+      operator: "lessThanOrEqual",
+      allowBlank: true,
+      formulae: [64],
+      showInputMessage: true,
+      promptTitle: "Kode SKU (Opsional)",
+      prompt: "Kosongkan untuk SKU otomatis, atau isi kode unik yang belum ada di Master Stok.",
+    };
+
+    // B: Nama_Barang
+    wsData.getCell(r, 2).dataValidation = {
+      type: "textLength",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [1],
+      showInputMessage: true,
+      promptTitle: "Nama Barang (Wajib)",
+      prompt: "Isi nama barang atau jasa secara spesifik dan unik.",
+    };
+
+    // C: Kategori (Dropdown)
+    wsData.getCell(r, 3).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [catFormula],
+      showInputMessage: true,
+      promptTitle: "Pilih Kategori (Wajib)",
+      prompt: "Klik panah dropdown untuk memilih kategori resmi sistem.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Kategori Tidak Valid",
+      error: "Pilih kategori langsung dari daftar dropdown yang tersedia.",
+    };
+
+    // D: Tipe_Item (Dropdown)
+    wsData.getCell(r, 4).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [typeFormula],
+      showInputMessage: true,
+      promptTitle: "Pilih Tipe Item (Wajib)",
+      prompt: "Pilih Barang / Produk Penjualan / Sparepart untuk item fisik, atau Jasa untuk layanan.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Tipe Item Tidak Valid",
+      error: "Pilih Tipe_Item dari daftar dropdown yang tersedia.",
+    };
+
+    // E: Stok_Awal (Whole >= 0)
+    const stockCell = wsData.getCell(r, 5);
+    stockCell.numFmt = "#,##0";
+    stockCell.dataValidation = {
+      type: "whole",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [0],
+      showInputMessage: true,
+      promptTitle: "Stok Awal (Angka Bulat >= 0)",
+      prompt: "Ketik angka bulat saja (>= 0). Isi 0 jika item bertipe Jasa.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Stok Awal Tidak Valid",
+      error: "Stok Awal harus berupa bilangan bulat lebih besar atau sama dengan 0.",
+    };
+
+    // F: Satuan (Dropdown)
+    wsData.getCell(r, 6).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [unitFormula],
+      showInputMessage: true,
+      promptTitle: "Pilih Satuan (Wajib)",
+      prompt: "Klik panah dropdown untuk memilih satuan (Pcs, Unit, Box, Lisensi, Set, Pack, Jasa).",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Satuan Tidak Valid",
+      error: "Pilih Satuan dari daftar dropdown yang tersedia.",
+    };
+
+    // G: Harga_Beli (Decimal >= 0)
+    const buyCell = wsData.getCell(r, 7);
+    buyCell.numFmt = "#,##0";
+    buyCell.dataValidation = {
+      type: "decimal",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [0],
+      showInputMessage: true,
+      promptTitle: "Harga Beli / HPP",
+      prompt: "Isi angka saja (>= 0) TANPA menulis huruf Rp atau titik manual.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Harga Beli Tidak Valid",
+      error: "Masukkan angka murni >= 0 tanpa simbol Rp.",
+    };
+
+    // H: Harga_Jual (Decimal >= 0)
+    const sellCell = wsData.getCell(r, 8);
+    sellCell.numFmt = "#,##0";
+    sellCell.dataValidation = {
+      type: "decimal",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [0],
+      showInputMessage: true,
+      promptTitle: "Harga Jual / Tarif Jasa (Wajib)",
+      prompt: "Isi angka saja (>= 0) TANPA menulis huruf Rp atau titik manual.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Harga Jual Tidak Valid",
+      error: "Masukkan angka murni >= 0 tanpa simbol Rp.",
+    };
+
+    // I: Stok_Minimum (Whole >= 0)
+    const minStockCell = wsData.getCell(r, 9);
+    minStockCell.numFmt = "#,##0";
+    minStockCell.dataValidation = {
+      type: "whole",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [0],
+      showInputMessage: true,
+      promptTitle: "Stok Minimum (Opsional)",
+      prompt: "Batas pengingat stok menipis (bilangan bulat >= 0, default 2).",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Stok Minimum Tidak Valid",
+      error: "Stok Minimum harus berupa bilangan bulat >= 0.",
+    };
+
+    // J: Keterangan
+    wsData.getCell(r, 10).dataValidation = {
+      type: "textLength",
+      operator: "lessThanOrEqual",
+      allowBlank: true,
+      formulae: [500],
+      showInputMessage: true,
+      promptTitle: "Keterangan (Opsional)",
+      prompt: "Tambahkan deskripsi atau catatan item bila diperlukan.",
+    };
+  }
+
+  const rawBuffer = await wb.xlsx.writeBuffer();
+  return toArrayBuffer(rawBuffer);
 }
 
-export function downloadInventoryExcelTemplate(): void {
-  const wb = buildInventoryTemplateWorkbook();
-  triggerWorkbookDownload(wb, "Template_Import_Stok_Barang_ZONTRA.xlsx");
+export async function downloadInventoryExcelTemplate(
+  existingProducts: FinanceProduct[] = []
+): Promise<void> {
+  const buffer = await buildInventoryTemplateBuffer(existingProducts);
+  triggerBufferDownload(buffer, "Template_Import_Stok_Barang_ZONTRA.xlsx");
 }
 
 function resolveCanonicalInventoryCategory(
@@ -326,8 +746,9 @@ function resolveCanonicalInventoryCategory(
 }
 
 export function parseAndValidateInventoryExcel(
-  buffer: ArrayBuffer,
-  existingProducts: FinanceProduct[]
+  buffer: ArrayBuffer | Uint8Array,
+  existingProducts: FinanceProduct[],
+  options: { includeExampleRows?: boolean } = {}
 ): ExcelParseResult<InventoryImportPayload> {
   const { sheetName, headerMap, dataRows } = readSheetRows(buffer, ["Data_Stok"]);
 
@@ -352,6 +773,7 @@ export function parseAndValidateInventoryExcel(
 
   const rows: ExcelValidationRow<InventoryImportPayload>[] = [];
   const validItems: InventoryImportPayload[] = [];
+  let skippedExampleCount = 0;
 
   for (const { rowNumber, cells } of dataRows) {
     const rawSku = cellToTrimmedString(pickCell(cells, headerMap, ["kode_sku", "sku", "kode"]));
@@ -364,6 +786,11 @@ export function parseAndValidateInventoryExcel(
     const rawSellingPrice = pickCell(cells, headerMap, ["harga_jual", "tarif"]);
     const rawMinStock = pickCell(cells, headerMap, ["stok_minimum", "min_stock", "stok_min"]);
     const rawNotes = cellToTrimmedString(pickCell(cells, headerMap, ["keterangan", "deskripsi"]));
+
+    if (!options.includeExampleRows && isTemplateExampleMarker(rawSku, rawName, rawNotes)) {
+      skippedExampleCount += 1;
+      continue;
+    }
 
     const errors: string[] = [];
 
@@ -410,7 +837,7 @@ export function parseAndValidateInventoryExcel(
           errors.push(`Kategori "Jasa" tidak boleh bertipe "${rawType}"`);
         }
       } else {
-        errors.push(`Tipe_Item "${rawType}" tidak valid (gunakan: Barang, Produk Penjualan, atau Jasa)`);
+        errors.push(`Tipe_Item "${rawType}" tidak valid (gunakan: Barang, Produk Penjualan, Sparepart, atau Jasa)`);
       }
     }
 
@@ -495,6 +922,7 @@ export function parseAndValidateInventoryExcel(
     totalRows: rows.length,
     validCount: validItems.length,
     errorCount: rows.length - validItems.length,
+    skippedExampleCount,
     rows,
     validItems,
   };
@@ -504,67 +932,254 @@ export function parseAndValidateInventoryExcel(
 // PENGELUARAN (EXPENSES)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function buildExpenseTemplateWorkbook(referenceDate = new Date()): XLSX.WorkBook {
-  const wb = XLSX.utils.book_new();
-  const yyyy = referenceDate.getFullYear();
-  const mm = String(referenceDate.getMonth() + 1).padStart(2, "0");
-  const dd = String(referenceDate.getDate()).padStart(2, "0");
+export async function buildExpenseTemplateBuffer(
+  options: { referenceDate?: Date; existingExpenses?: FinanceExpense[] } = {}
+): Promise<ArrayBuffer> {
+  const ExcelJS = await loadExcelJS();
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ZONTRA Finance";
+  wb.created = new Date();
+
+  const refDate = options.referenceDate ?? new Date();
+  const yyyy = refDate.getFullYear();
+  const mm = String(refDate.getMonth() + 1).padStart(2, "0");
+  const dd = String(refDate.getDate()).padStart(2, "0");
   const todayIso = `${yyyy}-${mm}-${dd}`;
+  const excelUtcDate = new Date(Date.UTC(yyyy, refDate.getMonth(), refDate.getDate()));
 
-  const dataRows = [
-    [...EXPENSE_HEADERS],
-    [todayIso, "Utilitas & Listrik", "Tagihan Listrik PLN Toko Bulan Ini", 850000, "Transfer Bank", "No. Ref TRF-202612"],
-    [todayIso, "Kebersihan & Konsumsi", "Air Galon & Perlengkapan Kebersihan", 75000, "Tunai", "Kasir depan"],
+  const categoryOptions = mergeUniqueCaseInsensitive(
+    EXPENSE_CATEGORIES,
+    (options.existingExpenses || []).map((e) => e.category)
+  );
+  const paymentMethodOptions = [...EXPENSE_PAYMENT_METHODS];
+
+  // 1. Sheet Utama: Data_Pengeluaran
+  const wsData = wb.addWorksheet("Data_Pengeluaran", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  wsData.columns = [
+    { width: 20 }, // A: Tanggal
+    { width: 28 }, // B: Kategori_Pengeluaran
+    { width: 40 }, // C: Deskripsi_Pengeluaran
+    { width: 20 }, // D: Nominal
+    { width: 26 }, // E: Metode_Pembayaran
+    { width: 38 }, // F: Catatan
   ];
 
-  const wsData = XLSX.utils.aoa_to_sheet(dataRows);
-  wsData["!cols"] = [
-    { wch: 14 },
-    { wch: 26 },
-    { wch: 38 },
-    { wch: 16 },
-    { wch: 20 },
-    { wch: 32 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsData, "Data_Pengeluaran");
+  const headerRow = wsData.addRow([...EXPENSE_HEADERS]);
+  styleHeaderRow(headerRow, {
+    1: `Wajib diisi dengan format tanggal YYYY-MM-DD (contoh: ${todayIso}).`,
+    2: "Wajib dipilih dari dropdown Kategori_Pengeluaran resmi sistem.",
+    3: "Wajib diisi. Tuliskan nama atau deskripsi biaya pengeluaran.",
+    4: "Wajib diisi angka > 0 TANPA menulis simbol Rp atau titik pemisah ribuan manual.",
+    5: "Pilih metode pembayaran langsung dari dropdown (Tunai, Transfer Bank, QRIS).",
+    6: "Opsional. Nomor resi, referensi bukti transfer, atau nama penerima.",
+  });
 
-  const guideRows = [
-    ["Kolom", "Wajib / Opsional", "Aturan Pengisian & Nilai Sah di Database", "Contoh Valid"],
-    ["Tanggal", "Wajib", "Format wajib YYYY-MM-DD (atau tipe Date di Excel).", todayIso],
+  const exRow1 = wsData.addRow([
+    excelUtcDate,
+    "Utilitas & Listrik",
+    "[CONTOH] Tagihan Listrik PLN Toko Bulan Ini",
+    850000,
+    "Transfer Bank",
+    "CONTOH BARIS - Hapus baris kuning ini (otomatis diabaikan saat import)",
+  ]);
+  styleExampleRow(exRow1);
+
+  const exRow2 = wsData.addRow([
+    excelUtcDate,
+    "Kebersihan & Konsumsi",
+    "[CONTOH] Air Galon & Perlengkapan Kebersihan",
+    75000,
+    "Tunai",
+    "CONTOH BARIS - Hapus baris kuning ini (otomatis diabaikan saat import)",
+  ]);
+  styleExampleRow(exRow2);
+
+  // 2. Sheet Kedua: Panduan_Pengisian
+  const wsGuide = wb.addWorksheet("Panduan_Pengisian");
+  wsGuide.columns = [
+    { width: 30 },
+    { width: 18 },
+    { width: 78 },
+    { width: 24 },
+  ];
+  wsGuide.addRow(["Kolom", "Status", "Panduan & Aturan Validasi Sistem ZONTRA", "Contoh Pengisian"]);
+  wsGuide.addRows([
     [
-      "Kategori_Pengeluaran",
+      "Baris Contoh (Kuning)",
+      "Info Penting",
+      "Baris 2 dan 3 berwarna kuning adalah contoh pengisian. Sebaiknya dihapus sebelum simpan, namun sistem otomatis mengabaikan baris berlabel [CONTOH] agar tidak masuk menjadi transaksi nyata.",
+      "Hapus baris 2–3",
+    ],
+    [
+      "Tanggal (Wajib)",
       "Wajib",
-      `Cocokkan dengan daftar kategori sistem (case-insensitive): ${EXPENSE_CATEGORIES.join(" | ")}`,
+      "Gunakan format tanggal YYYY-MM-DD (Tahun-Bulan-Hari) atau sel bertipe Date Excel agar urutan hari & bulan tidak tertukar.",
+      todayIso,
+    ],
+    [
+      "Kategori_Pengeluaran (Wajib)",
+      "Wajib (Dropdown)",
+      `Klik panah dropdown di sel Excel untuk memilih kategori pengeluaran resmi: ${categoryOptions.join(", ")}.`,
       "Utilitas & Listrik",
     ],
-    ["Deskripsi_Pengeluaran", "Wajib", "Nama / deskripsi singkat biaya pengeluaran.", "Tagihan Listrik PLN"],
-    ["Nominal", "Wajib", "Angka murni > 0 TANPA titik ribuan, koma, atau huruf 'Rp'.", "850000"],
     [
-      "Metode_Pembayaran",
-      "Opsional",
-      `Nilai sah (case-insensitive): ${EXPENSE_PAYMENT_METHODS.join(" | ")} | Transfer. Jika diisi, dicatat di ringkasan Catatan sistem.`,
+      "Deskripsi_Pengeluaran (Wajib)",
+      "Wajib",
+      "Nama atau uraian singkat pengeluaran operasional.",
+      "Tagihan Listrik PLN",
+    ],
+    [
+      "Nominal (Wajib)",
+      "Wajib",
+      "Nominal pengeluaran berupa angka murni lebih dari 0 (> 0) TANPA huruf 'Rp', titik ribuan, atau koma (contoh ketik: 850000).",
+      "850000",
+    ],
+    [
+      "Metode_Pembayaran (Wajib)",
+      "Dropdown",
+      `Klik panah dropdown di sel Excel untuk memilih metode pembayaran: ${paymentMethodOptions.join(", ")}. Dicatat otomatis pada ringkasan catatan pengeluaran.`,
       "Transfer Bank",
     ],
-    ["Catatan", "Opsional", "Nomor resi, referensi transfer, atau nama penerima.", "No. Ref TRF-202612"],
-  ];
+    [
+      "Catatan (Opsional)",
+      "Opsional",
+      "Informasi tambahan seperti nomor referensi transfer, resi, atau keterangan vendor.",
+      "No. Ref TRF-202612",
+    ],
+  ]);
+  styleSimpleTableSheet(wsGuide);
 
-  const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
-  wsGuide["!cols"] = [{ wch: 22 }, { wch: 18 }, { wch: 80 }, { wch: 24 }];
-  XLSX.utils.book_append_sheet(wb, wsGuide, "Panduan_Pengisian");
+  // 3. Sheet Ketiga: Referensi_Opsi (Sumber Dropdown Terkunci)
+  const wsRef = wb.addWorksheet("Referensi_Opsi");
+  wsRef.columns = [{ width: 32 }, { width: 24 }];
+  wsRef.addRow(["Daftar_Kategori_Pengeluaran", "Daftar_Metode_Pembayaran"]);
+  const maxRefRows = Math.max(categoryOptions.length, paymentMethodOptions.length);
+  for (let i = 0; i < maxRefRows; i++) {
+    wsRef.addRow([categoryOptions[i] ?? null, paymentMethodOptions[i] ?? null]);
+  }
+  styleSimpleTableSheet(wsRef, "FF334155");
+  await wsRef.protect("zontra-ref-lock", {
+    selectLockedCells: true,
+    selectUnlockedCells: true,
+  });
 
-  return wb;
+  const catFormula = `Referensi_Opsi!$A$2:$A$${Math.max(2, categoryOptions.length + 1)}`;
+  const methodFormula = `Referensi_Opsi!$B$2:$B$${Math.max(2, paymentMethodOptions.length + 1)}`;
+
+  for (let r = 2; r <= TEMPLATE_VALIDATION_MAX_ROW; r++) {
+    // A: Tanggal (YYYY-MM-DD)
+    const dateCell = wsData.getCell(r, 1);
+    dateCell.numFmt = "yyyy-mm-dd";
+    dateCell.dataValidation = {
+      type: "date",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [new Date(Date.UTC(2000, 0, 1))],
+      showInputMessage: true,
+      promptTitle: "Format Tanggal: YYYY-MM-DD",
+      prompt: `Ketik tanggal dengan urutan Tahun-Bulan-Hari, contoh: ${todayIso}.`,
+      showErrorMessage: true,
+      errorStyle: "warning",
+      errorTitle: "Periksa Format Tanggal",
+      error: `Gunakan tanggal yang valid dengan format YYYY-MM-DD (contoh: ${todayIso}).`,
+    };
+
+    // B: Kategori_Pengeluaran (Dropdown)
+    wsData.getCell(r, 2).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [catFormula],
+      showInputMessage: true,
+      promptTitle: "Pilih Kategori Pengeluaran (Wajib)",
+      prompt: "Klik panah dropdown untuk memilih kategori pengeluaran resmi.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Kategori Tidak Valid",
+      error: "Pilih kategori pengeluaran langsung dari daftar dropdown.",
+    };
+
+    // C: Deskripsi_Pengeluaran
+    wsData.getCell(r, 3).dataValidation = {
+      type: "textLength",
+      operator: "greaterThanOrEqual",
+      allowBlank: true,
+      formulae: [1],
+      showInputMessage: true,
+      promptTitle: "Deskripsi Pengeluaran (Wajib)",
+      prompt: "Tuliskan nama atau deskripsi biaya pengeluaran operasional.",
+    };
+
+    // D: Nominal (> 0)
+    const amountCell = wsData.getCell(r, 4);
+    amountCell.numFmt = "#,##0";
+    amountCell.dataValidation = {
+      type: "decimal",
+      operator: "greaterThan",
+      allowBlank: true,
+      formulae: [0],
+      showInputMessage: true,
+      promptTitle: "Nominal Pengeluaran (> 0)",
+      prompt: "Ketik angka murni lebih dari 0 TANPA simbol Rp atau titik manual.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Nominal Tidak Valid",
+      error: "Nominal harus berupa angka lebih besar dari 0 tanpa huruf Rp.",
+    };
+
+    // E: Metode_Pembayaran (Dropdown)
+    wsData.getCell(r, 5).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [methodFormula],
+      showInputMessage: true,
+      promptTitle: "Pilih Metode Pembayaran",
+      prompt: "Klik panah dropdown untuk memilih metode pembayaran (Tunai, Transfer Bank, QRIS).",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Metode Pembayaran Tidak Valid",
+      error: "Pilih Metode_Pembayaran dari daftar dropdown yang tersedia.",
+    };
+
+    // F: Catatan (Opsional)
+    wsData.getCell(r, 6).dataValidation = {
+      type: "textLength",
+      operator: "lessThanOrEqual",
+      allowBlank: true,
+      formulae: [500],
+      showInputMessage: true,
+      promptTitle: "Catatan (Opsional)",
+      prompt: "Tambahkan nomor referensi transfer, resi, atau keterangan penerima.",
+    };
+  }
+
+  const rawBuffer = await wb.xlsx.writeBuffer();
+  return toArrayBuffer(rawBuffer);
 }
 
-export function downloadExpenseExcelTemplate(): void {
-  const wb = buildExpenseTemplateWorkbook();
-  triggerWorkbookDownload(wb, "Template_Import_Pengeluaran_ZONTRA.xlsx");
+export async function downloadExpenseExcelTemplate(
+  existingExpenses: FinanceExpense[] = []
+): Promise<void> {
+  const buffer = await buildExpenseTemplateBuffer({ existingExpenses });
+  triggerBufferDownload(buffer, "Template_Import_Pengeluaran_ZONTRA.xlsx");
 }
 
-function resolveCanonicalExpenseCategory(raw: string): string | null {
+function resolveCanonicalExpenseCategory(
+  raw: string,
+  existingExpenses: FinanceExpense[] = []
+): string | null {
   const lower = raw.trim().toLowerCase();
   if (!lower) return null;
   const match = EXPENSE_CATEGORIES.find((cat) => cat.toLowerCase() === lower);
-  return match || null;
+  if (match) return match;
+
+  const existingCustom = existingExpenses.find(
+    (e) => (e.category || "").trim().toLowerCase() === lower
+  );
+  if (existingCustom) return existingCustom.category.trim();
+
+  return null;
 }
 
 function resolveCanonicalPaymentMethod(raw: string): string | null {
@@ -577,7 +1192,11 @@ function resolveCanonicalPaymentMethod(raw: string): string | null {
   return match || null;
 }
 
-export function parseAndValidateExpenseExcel(buffer: ArrayBuffer): ExcelParseResult<ExpenseImportPayload> {
+export function parseAndValidateExpenseExcel(
+  buffer: ArrayBuffer | Uint8Array,
+  existingExpenses: FinanceExpense[] = [],
+  options: { includeExampleRows?: boolean } = {}
+): ExcelParseResult<ExpenseImportPayload> {
   const { sheetName, headerMap, dataRows } = readSheetRows(buffer, ["Data_Pengeluaran"]);
 
   const hasDateCol = headerMap.has("tanggal");
@@ -597,6 +1216,7 @@ export function parseAndValidateExpenseExcel(buffer: ArrayBuffer): ExcelParseRes
   const rows: ExcelValidationRow<ExpenseImportPayload>[] = [];
   const validItems: ExpenseImportPayload[] = [];
   let totalAmount = 0;
+  let skippedExampleCount = 0;
 
   for (const { rowNumber, cells } of dataRows) {
     const rawDate = pickCell(cells, headerMap, ["tanggal"]);
@@ -608,12 +1228,17 @@ export function parseAndValidateExpenseExcel(buffer: ArrayBuffer): ExcelParseRes
     const rawMethod = cellToTrimmedString(pickCell(cells, headerMap, ["metode_pembayaran", "metode"]));
     const rawNotes = cellToTrimmedString(pickCell(cells, headerMap, ["catatan", "keterangan"]));
 
+    if (!options.includeExampleRows && isTemplateExampleMarker(rawDesc, rawNotes)) {
+      skippedExampleCount += 1;
+      continue;
+    }
+
     const errors: string[] = [];
 
     const dateRes = parseStrictIsoDate(rawDate);
     if (dateRes.error) errors.push(dateRes.error);
 
-    const canonicalCat = resolveCanonicalExpenseCategory(rawCategory);
+    const canonicalCat = resolveCanonicalExpenseCategory(rawCategory, existingExpenses);
     if (!rawCategory) {
       errors.push("Kategori_Pengeluaran wajib diisi");
     } else if (!canonicalCat) {
@@ -690,6 +1315,7 @@ export function parseAndValidateExpenseExcel(buffer: ArrayBuffer): ExcelParseRes
     totalRows: rows.length,
     validCount: validItems.length,
     errorCount: rows.length - validItems.length,
+    skippedExampleCount,
     rows,
     validItems,
     totalAmount,
