@@ -14,6 +14,21 @@ import {
   parseAndValidateInventoryExcel,
   type InventoryImportPayload,
 } from "@/lib/excelImport";
+import {
+  countActiveInventoryFilters,
+  DEFAULT_INVENTORY_FILTERS,
+  exportInventoryToExcel,
+  filterAndSortInventory,
+  isServiceProduct,
+  resolveDateRangeForPreset,
+  type InventoryDatePreset,
+  type InventoryFilterState,
+  type InventoryItemTypeFilter,
+  type InventoryPriceBasis,
+  type InventorySortOption,
+  type InventoryStockStatusFilter,
+} from "@/lib/financeFiltersAndExport";
+import { STANDARD_INVENTORY_CATEGORIES } from "@/services/financeService";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,6 +65,10 @@ import {
   TrendingUp,
   Download,
   FileSpreadsheet,
+  FileDown,
+  Loader2,
+  SlidersHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO } from "date-fns";
@@ -72,8 +91,9 @@ export default function FinanceInventory() {
 
   const [products, setProducts] = useState<FinanceProduct[]>([]);
   const [stockLogs, setStockLogs] = useState<FinanceStockLog[]>([]);
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("Semua");
+  const [filters, setFilters] = useState<InventoryFilterState>(DEFAULT_INVENTORY_FILTERS);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -117,19 +137,55 @@ export default function FinanceInventory() {
   );
 
   const categories = useMemo(() => {
-    const set = new Set(products.map((p) => p.category));
+    const base = STANDARD_INVENTORY_CATEGORIES.filter((c) => c !== "Lainnya");
+    const set = new Set<string>([...base, ...products.map((p) => p.category).filter(Boolean)]);
     return ["Semua", ...Array.from(set)];
   }, [products]);
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      const matchCat = categoryFilter === "Semua" || p.category === categoryFilter;
-      const matchSearch =
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        (p.sku && p.sku.toLowerCase().includes(search.toLowerCase()));
-      return matchCat && matchSearch;
-    });
-  }, [products, categoryFilter, search]);
+  const filteredProducts = useMemo(
+    () => filterAndSortInventory(products, filters),
+    [products, filters]
+  );
+
+  const activeFilterCount = useMemo(() => countActiveInventoryFilters(filters), [filters]);
+  const hasAnyFilterOrCustomSort = activeFilterCount > 0 || filters.sortBy !== "newest";
+
+  const filteredAssetValue = useMemo(() => {
+    return filteredProducts
+      .filter((p) => !isServiceProduct(p))
+      .reduce((sum, p) => sum + (p.purchase_price || 0) * (p.stock || 0), 0);
+  }, [filteredProducts]);
+
+  const handleDatePresetChange = (preset: InventoryDatePreset) => {
+    if (preset === "custom") {
+      setFilters((prev) => ({ ...prev, datePreset: "custom" }));
+      return;
+    }
+    const range = resolveDateRangeForPreset(preset);
+    setFilters((prev) => ({
+      ...prev,
+      datePreset: preset,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+    }));
+  };
+
+  const resetFilters = () => {
+    setFilters(DEFAULT_INVENTORY_FILTERS);
+  };
+
+  const handleExportInventory = async () => {
+    if (!canManageFinance || filteredProducts.length === 0) return;
+    setExporting(true);
+    try {
+      const fileName = await exportInventoryToExcel(filteredProducts);
+      toast.success(`Berhasil mengekspor ${filteredProducts.length} data stok ke ${fileName}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengekspor data stok barang ke Excel");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const totalAssetValue = useMemo(() => {
     return products
@@ -255,6 +311,20 @@ export default function FinanceInventory() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={exporting || loading || filteredProducts.length === 0}
+                  onClick={() => void handleExportInventory()}
+                  className="gap-1.5 text-xs"
+                >
+                  {exporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileDown className="h-4 w-4" />
+                  )}
+                  <span>{exporting ? "Mengekspor..." : "Export Excel"}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => {
                     void downloadInventoryExcelTemplate(products).catch(() =>
                       toast.error("Gagal membuat file template Excel Stok Barang")
@@ -333,24 +403,262 @@ export default function FinanceInventory() {
           </Card>
         </div>
 
-        {/* Search & Filter */}
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Cari nama barang atau kode SKU..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9"
-            />
+        {/* Search, Sort & Collapsible Advanced Filter */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col lg:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Cari nama barang, kode SKU, kategori, atau keterangan..."
+                value={filters.search}
+                onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter Status Stok"
+                value={filters.stockStatus}
+                onChange={(e) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    stockStatus: e.target.value as InventoryStockStatusFilter,
+                  }))
+                }
+                className="h-9 px-2.5 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="all">Semua Status Stok</option>
+                <option value="available">Tersedia (&gt; Min)</option>
+                <option value="low">Menipis (&le; Min)</option>
+                <option value="out">Habis (0)</option>
+              </select>
+
+              <select
+                aria-label="Urutkan Stok"
+                value={filters.sortBy}
+                onChange={(e) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    sortBy: e.target.value as InventorySortOption,
+                  }))
+                }
+                className="h-9 px-2.5 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="newest">Urutkan: Terbaru</option>
+                <option value="oldest">Urutkan: Terlama</option>
+                <option value="stock_asc">Urutkan: Stok Terendah</option>
+                <option value="stock_desc">Urutkan: Stok Tertinggi</option>
+                <option value="price_desc">Urutkan: Harga Tertinggi</option>
+                <option value="price_asc">Urutkan: Harga Terendah</option>
+                <option value="name_asc">Urutkan: Nama A–Z</option>
+                <option value="name_desc">Urutkan: Nama Z–A</option>
+              </select>
+
+              <Button
+                type="button"
+                size="sm"
+                variant={showAdvancedFilters || activeFilterCount > 0 ? "secondary" : "outline"}
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className="h-9 gap-1.5 text-xs"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filter Lanjutan</span>
+                {activeFilterCount > 0 && (
+                  <Badge className="ml-0.5 h-4 px-1.5 text-[10px] bg-emerald-600 text-white">
+                    {activeFilterCount}
+                  </Badge>
+                )}
+              </Button>
+
+              {hasAnyFilterOrCustomSort && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={resetFilters}
+                  className="h-9 gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset Filter</span>
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+
+          {showAdvancedFilters && (
+            <Card className="border-border/60 bg-muted/20">
+              <CardContent className="p-3.5 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Kategori
+                    </label>
+                    <select
+                      aria-label="Pilih Kategori Stok"
+                      value={filters.category}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, category: e.target.value }))
+                      }
+                      className="w-full h-8 px-2.5 rounded-md border border-input bg-background text-xs"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Tipe Item
+                    </label>
+                    <select
+                      aria-label="Pilih Tipe Item"
+                      value={filters.itemType}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          itemType: e.target.value as InventoryItemTypeFilter,
+                        }))
+                      }
+                      className="w-full h-8 px-2.5 rounded-md border border-input bg-background text-xs"
+                    >
+                      <option value="all">Semua Tipe Item</option>
+                      <option value="physical">Semua Barang Fisik (Non-Jasa)</option>
+                      <option value="sparepart">Sparepart</option>
+                      <option value="retail">Produk Penjualan</option>
+                      <option value="service">Jasa / Layanan</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Dari Tanggal Update/Input
+                    </label>
+                    <Input
+                      type="date"
+                      value={filters.dateFrom}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          datePreset: "custom",
+                          dateFrom: e.target.value,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Sampai Tanggal Update/Input
+                    </label>
+                    <Input
+                      type="date"
+                      value={filters.dateTo}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          datePreset: "custom",
+                          dateTo: e.target.value,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground mr-1">Pintasan Waktu:</span>
+                  {(
+                    [
+                      { id: "all", label: "Semua Waktu" },
+                      { id: "today", label: "Hari Ini" },
+                      { id: "last7days", label: "7 Hari Terakhir" },
+                      { id: "thisMonth", label: "Bulan Ini" },
+                    ] as Array<{ id: InventoryDatePreset; label: string }>
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleDatePresetChange(preset.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors ${
+                        filters.datePreset === preset.id
+                          ? "bg-emerald-600/15 border-emerald-500/50 text-emerald-400 font-semibold"
+                          : "bg-background border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-border/50">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Acuan Filter Harga
+                    </label>
+                    <select
+                      aria-label="Acuan Filter Harga"
+                      value={filters.priceBasis}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          priceBasis: e.target.value as InventoryPriceBasis,
+                        }))
+                      }
+                      className="w-full h-8 px-2.5 rounded-md border border-input bg-background text-xs"
+                    >
+                      <option value="selling_price">Harga Jual</option>
+                      <option value="purchase_price">Harga Beli (HPP)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Harga Minimum (Rp)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="Contoh: 50000"
+                      value={filters.minPrice}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, minPrice: e.target.value }))
+                      }
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Harga Maksimum (Rp)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="Contoh: 2000000"
+                      value={filters.maxPrice}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, maxPrice: e.target.value }))
+                      }
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Quick Category Pills */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
             {categories.map((cat) => (
               <button
                 key={cat}
-                onClick={() => setCategoryFilter(cat)}
+                type="button"
+                onClick={() => setFilters((prev) => ({ ...prev, category: cat }))}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
-                  categoryFilter === cat
+                  filters.category === cat
                     ? "bg-emerald-600/15 border-emerald-500/50 text-emerald-400 font-semibold"
                     : "bg-card border-border text-muted-foreground hover:text-foreground"
                 }`}
@@ -359,6 +667,29 @@ export default function FinanceInventory() {
               </button>
             ))}
           </div>
+
+          {hasAnyFilterOrCustomSort && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="border-emerald-500/40 text-emerald-400 text-[11px]">
+                  Hasil Filter: {filteredProducts.length} / {products.length} Item
+                </Badge>
+                <span className="text-muted-foreground">
+                  Nilai Aset Terfilter:{" "}
+                  <strong className="text-emerald-400 font-mono">
+                    {formatRupiah(filteredAssetValue)}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[11px] font-medium text-emerald-400 hover:underline"
+              >
+                Reset Semua Filter
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Product Table */}

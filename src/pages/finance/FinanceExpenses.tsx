@@ -2,13 +2,30 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
-import { EXPENSE_CATEGORIES, financeService, FinanceExpense } from "@/services/financeService";
+import {
+  EXPENSE_CATEGORIES,
+  EXPENSE_PAYMENT_METHODS,
+  financeService,
+  FinanceExpense,
+} from "@/services/financeService";
 import { ExcelImportDialog, type ExcelPreviewColumn } from "@/components/finance/ExcelImportDialog";
 import {
   downloadExpenseExcelTemplate,
   parseAndValidateExpenseExcel,
   type ExpenseImportPayload,
 } from "@/lib/excelImport";
+import {
+  countActiveExpenseFilters,
+  DEFAULT_EXPENSE_FILTERS,
+  exportExpensesToExcel,
+  extractExpensePaymentMethod,
+  filterAndSortExpenses,
+  resolveDateRangeForPreset,
+  stripExpensePaymentMethodTag,
+  type ExpenseDatePreset,
+  type ExpenseFilterState,
+  type ExpenseSortOption,
+} from "@/lib/financeFiltersAndExport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +59,10 @@ import {
   ReceiptText,
   Download,
   FileSpreadsheet,
+  FileDown,
+  Loader2,
+  SlidersHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
@@ -61,8 +82,9 @@ export default function FinanceExpenses() {
   const canManageFinance = hasRole("owner") || hasRole("finance");
 
   const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
-  const [search, setSearch] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [filters, setFilters] = useState<ExpenseFilterState>(DEFAULT_EXPENSE_FILTERS);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modal states
@@ -99,16 +121,58 @@ export default function FinanceExpenses() {
     loadData(true);
   });
 
-  // Filter expenses
-  const filteredExpenses = useMemo(() => {
-    return expenses.filter((exp) => {
-      const matchCat = selectedCategory === "Semua" || exp.category === selectedCategory;
-      const matchSearch =
-        exp.title.toLowerCase().includes(search.toLowerCase()) ||
-        (exp.notes && exp.notes.toLowerCase().includes(search.toLowerCase()));
-      return matchCat && matchSearch;
-    });
-  }, [expenses, selectedCategory, search]);
+  const categoryList = useMemo(() => {
+    const set = new Set<string>([
+      ...EXPENSE_CATEGORIES,
+      ...expenses.map((e) => e.category).filter(Boolean),
+    ]);
+    return ["Semua", ...Array.from(set)];
+  }, [expenses]);
+
+  // Filter & sort expenses
+  const filteredExpenses = useMemo(
+    () => filterAndSortExpenses(expenses, filters),
+    [expenses, filters]
+  );
+
+  const activeFilterCount = useMemo(() => countActiveExpenseFilters(filters), [filters]);
+  const hasAnyFilterOrCustomSort = activeFilterCount > 0 || filters.sortBy !== "newest";
+
+  const filteredTotalAmount = useMemo(
+    () => filteredExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    [filteredExpenses]
+  );
+
+  const handleDatePresetChange = (preset: ExpenseDatePreset) => {
+    if (preset === "custom") {
+      setFilters((prev) => ({ ...prev, datePreset: "custom" }));
+      return;
+    }
+    const range = resolveDateRangeForPreset(preset);
+    setFilters((prev) => ({
+      ...prev,
+      datePreset: preset,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+    }));
+  };
+
+  const resetFilters = () => {
+    setFilters(DEFAULT_EXPENSE_FILTERS);
+  };
+
+  const handleExportExpenses = async () => {
+    if (!canManageFinance || filteredExpenses.length === 0) return;
+    setExporting(true);
+    try {
+      const fileName = await exportExpensesToExcel(filteredExpenses, filters);
+      toast.success(`Berhasil mengekspor ${filteredExpenses.length} catatan pengeluaran ke ${fileName}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengekspor data pengeluaran ke Excel");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Summaries
   const thisMonthExpenses = useMemo(() => {
@@ -249,6 +313,20 @@ export default function FinanceExpenses() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={exporting || loading || filteredExpenses.length === 0}
+                  onClick={() => void handleExportExpenses()}
+                  className="gap-1.5 text-xs"
+                >
+                  {exporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileDown className="h-4 w-4" />
+                  )}
+                  <span>{exporting ? "Mengekspor..." : "Export Excel"}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => {
                     void downloadExpenseExcelTemplate(expenses).catch(() =>
                       toast.error("Gagal membuat file template Excel Pengeluaran")
@@ -330,24 +408,246 @@ export default function FinanceExpenses() {
           </Card>
         </div>
 
-        {/* Search & Category Filter */}
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Cari nama pengeluaran atau catatan..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9"
-            />
+        {/* Search, Period Shortcuts, Sort & Advanced Filter */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col lg:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Cari deskripsi pengeluaran, catatan, kategori, atau metode pembayaran..."
+                value={filters.search}
+                onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter Metode Pembayaran"
+                value={filters.paymentMethod}
+                onChange={(e) =>
+                  setFilters((prev) => ({ ...prev, paymentMethod: e.target.value }))
+                }
+                className="h-9 px-2.5 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="Semua">Semua Metode</option>
+                {EXPENSE_PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+                <option value="Belum Ditentukan">Tanpa Label Metode</option>
+              </select>
+
+              <select
+                aria-label="Urutkan Pengeluaran"
+                value={filters.sortBy}
+                onChange={(e) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    sortBy: e.target.value as ExpenseSortOption,
+                  }))
+                }
+                className="h-9 px-2.5 rounded-md border border-input bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="newest">Urutkan: Terbaru</option>
+                <option value="oldest">Urutkan: Terlama</option>
+                <option value="amount_desc">Urutkan: Nominal Tertinggi</option>
+                <option value="amount_asc">Urutkan: Nominal Terendah</option>
+              </select>
+
+              <Button
+                type="button"
+                size="sm"
+                variant={showAdvancedFilters || activeFilterCount > 0 ? "secondary" : "outline"}
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className="h-9 gap-1.5 text-xs"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filter Lanjutan</span>
+                {activeFilterCount > 0 && (
+                  <Badge className="ml-0.5 h-4 px-1.5 text-[10px] bg-emerald-600 text-white">
+                    {activeFilterCount}
+                  </Badge>
+                )}
+              </Button>
+
+              {hasAnyFilterOrCustomSort && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={resetFilters}
+                  className="h-9 gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset Filter</span>
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            {["Semua", ...EXPENSE_CATEGORIES].map((cat) => (
+
+          {/* Quick Period Shortcuts */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground mr-1">Periode:</span>
+            {(
+              [
+                { id: "all", label: "Semua Waktu" },
+                { id: "today", label: "Hari Ini" },
+                { id: "last7days", label: "7 Hari Terakhir" },
+                { id: "thisMonth", label: "Bulan Ini" },
+                { id: "lastMonth", label: "Bulan Lalu" },
+                { id: "thisYear", label: "Tahun Ini" },
+                { id: "custom", label: "Kustom" },
+              ] as Array<{ id: ExpenseDatePreset; label: string }>
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  handleDatePresetChange(preset.id);
+                  if (preset.id === "custom") setShowAdvancedFilters(true);
+                }}
+                className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors ${
+                  filters.datePreset === preset.id
+                    ? "bg-emerald-600/15 border-emerald-500/50 text-emerald-400 font-semibold"
+                    : "bg-card border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {showAdvancedFilters && (
+            <Card className="border-border/60 bg-muted/20">
+              <CardContent className="p-3.5 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Dari Tanggal
+                    </label>
+                    <Input
+                      type="date"
+                      value={filters.dateFrom}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          datePreset: "custom",
+                          dateFrom: e.target.value,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Sampai Tanggal
+                    </label>
+                    <Input
+                      type="date"
+                      value={filters.dateTo}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          datePreset: "custom",
+                          dateTo: e.target.value,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Nominal Minimum (Rp)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="Contoh: 50000"
+                      value={filters.minAmount}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, minAmount: e.target.value }))
+                      }
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Nominal Maksimum (Rp)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="Contoh: 5000000"
+                      value={filters.maxAmount}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, maxAmount: e.target.value }))
+                      }
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-border/50">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Kategori Pengeluaran
+                    </label>
+                    <select
+                      aria-label="Pilih Kategori Pengeluaran"
+                      value={filters.category}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, category: e.target.value }))
+                      }
+                      className="w-full h-8 px-2.5 rounded-md border border-input bg-background text-xs"
+                    >
+                      {categoryList.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Metode Pembayaran
+                    </label>
+                    <select
+                      aria-label="Pilih Metode Pembayaran"
+                      value={filters.paymentMethod}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, paymentMethod: e.target.value }))
+                      }
+                      className="w-full h-8 px-2.5 rounded-md border border-input bg-background text-xs"
+                    >
+                      <option value="Semua">Semua Metode Pembayaran</option>
+                      {EXPENSE_PAYMENT_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                      <option value="Belum Ditentukan">Tanpa Label Metode</option>
+                    </select>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Quick Category Pills */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {categoryList.map((cat) => (
               <button
                 key={cat}
-                onClick={() => setSelectedCategory(cat)}
+                type="button"
+                onClick={() => setFilters((prev) => ({ ...prev, category: cat }))}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
-                  selectedCategory === cat
+                  filters.category === cat
                     ? "bg-emerald-600/15 border-emerald-500/50 text-emerald-400 font-semibold"
                     : "bg-card border-border text-muted-foreground hover:text-foreground"
                 }`}
@@ -355,6 +655,31 @@ export default function FinanceExpenses() {
                 {cat}
               </button>
             ))}
+          </div>
+
+          {/* Kartu Ringkasan Hasil Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge variant="outline" className="border-rose-500/40 text-rose-400 text-[11px]">
+                Menampilkan: {filteredExpenses.length} / {expenses.length} Transaksi
+              </Badge>
+              <span className="text-muted-foreground">
+                Total Nominal Terfilter:{" "}
+                <strong className="text-rose-400 font-mono text-sm">
+                  {formatRupiah(filteredTotalAmount)}
+                </strong>
+              </span>
+            </div>
+            {hasAnyFilterOrCustomSort && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[11px] font-medium text-emerald-400 hover:underline flex items-center gap-1"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset Filter</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -377,51 +702,67 @@ export default function FinanceExpenses() {
                   {filteredExpenses.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-muted-foreground">
-                        Belum ada catatan pengeluaran
+                        {expenses.length > 0
+                          ? "Tidak ada pengeluaran yang cocok dengan pencarian atau filter"
+                          : "Belum ada catatan pengeluaran"}
                       </td>
                     </tr>
                   ) : (
-                    filteredExpenses.map((exp) => (
-                      <tr key={exp.id} className="hover:bg-muted/20 transition-colors">
-                        <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">
-                          {format(parseISO(exp.date || exp.created_at), "dd MMMM yyyy", {
-                            locale: idLocale,
-                          })}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-foreground">{exp.title}</td>
-                        <td className="py-3 px-4">
-                          <Badge variant="outline" className="text-[10px] px-2 py-0.5">
-                            {exp.category}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
-                          {exp.notes || "-"}
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-rose-400 font-mono text-sm">
-                          -{formatRupiah(exp.amount)}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openEditModal(exp)}
-                              className="h-7 w-7 p-0"
-                            >
-                              <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setDeleteTarget(exp)}
-                              className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                    filteredExpenses.map((exp) => {
+                      const method = extractExpensePaymentMethod(exp);
+                      const cleanNote = stripExpensePaymentMethodTag(exp.notes);
+                      return (
+                        <tr key={exp.id} className="hover:bg-muted/20 transition-colors">
+                          <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">
+                            {format(parseISO(exp.date || exp.created_at), "dd MMMM yyyy", {
+                              locale: idLocale,
+                            })}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-foreground">{exp.title}</td>
+                          <td className="py-3 px-4">
+                            <Badge variant="outline" className="text-[10px] px-2 py-0.5">
+                              {exp.category}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
+                            <div className="flex items-center gap-1.5 truncate">
+                              {method !== "-" && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] px-1.5 py-0 shrink-0 font-normal"
+                                >
+                                  {method}
+                                </Badge>
+                              )}
+                              <span className="truncate">{cleanNote || (method === "-" ? "-" : "")}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-bold text-rose-400 font-mono text-sm">
+                            -{formatRupiah(exp.amount)}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => openEditModal(exp)}
+                                className="h-7 w-7 p-0"
+                              >
+                                <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setDeleteTarget(exp)}
+                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
