@@ -210,7 +210,7 @@ export default function FinancePOS() {
         financeService
           .getUnbilledServiceOrders()
           .then((orders) => setUnbilledTickets(orders))
-          .catch(() => {});
+          .catch(() => { });
       }
     }
   );
@@ -242,8 +242,7 @@ export default function FinancePOS() {
         quote.invoice_id
       ) {
         toast.info(
-          `Penawaran ${quote.quotation_number} sudah diterbitkan nota (${
-            quote.invoice_number || "ZS"
+          `Penawaran ${quote.quotation_number} sudah diterbitkan nota (${quote.invoice_number || "ZS"
           }). Mengarahkan ke Kelola Dokumen.`
         );
         const destTab = /^ZS\/INV/i.test(quote.invoice_number || "")
@@ -316,8 +315,8 @@ export default function FinancePOS() {
       );
       const resolvedTaxOp: "add" | "deduct" =
         quote.tax_operation === "deduct" ||
-        ((quote.tax_amount || 0) > 0 && quote.grand_total < netAfterDisc) ||
-        (/pph/i.test(quote.tax_type || "") && quote.grand_total <= netAfterDisc)
+          ((quote.tax_amount || 0) > 0 && quote.grand_total < netAfterDisc) ||
+          (/pph/i.test(quote.tax_type || "") && quote.grand_total <= netAfterDisc)
           ? "deduct"
           : "add";
       setTaxOperation(resolvedTaxOp);
@@ -374,36 +373,36 @@ export default function FinancePOS() {
       const convertedItems: CartItem[] = (quote.items || [])
         .filter((it) => it.status !== "cancelled")
         .map((it, idx) => {
-        const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
-        const qty = Math.max(1, Number(it.quantity) || 1);
-        const effectiveUnitPrice =
-          it.item_discount && it.item_discount > 0
-            ? Math.max(0, Math.round((it.subtotal || 0) / qty))
-            : Number(it.unit_price || 0);
-        const alreadyDeductedOnTicket = Boolean(
-          quote.ticket_id &&
+          const matchedProd = it.product_id ? prodMap.get(it.product_id) : undefined;
+          const qty = Math.max(1, Number(it.quantity) || 1);
+          const effectiveUnitPrice =
+            it.item_discount && it.item_discount > 0
+              ? Math.max(0, Math.round((it.subtotal || 0) / qty))
+              : Number(it.unit_price || 0);
+          const alreadyDeductedOnTicket = Boolean(
+            quote.ticket_id &&
             it.is_sparepart &&
             (!it.product_id || ticketUsedProductIds.has(it.product_id))
-        );
-        const isServiceLabor = Boolean(
-          quote.ticket_id && !it.is_sparepart && !it.product_id
-        );
+          );
+          const isServiceLabor = Boolean(
+            quote.ticket_id && !it.is_sparepart && !it.product_id
+          );
 
-        return {
-          id: `quote-${quote.id}-${idx}-${Date.now()}`,
-          product_id: it.product_id || undefined,
-          product_name: it.description,
-          sku: matchedProd?.sku || null,
-          purchase_price: matchedProd?.purchase_price ?? 0,
-          selling_price: effectiveUnitPrice,
-          quantity: qty,
-          max_stock: matchedProd?.stock,
-          unit: it.unit || matchedProd?.unit || "Pcs",
-          is_from_ticket: alreadyDeductedOnTicket,
-          is_service_labor: isServiceLabor,
-          product: matchedProd,
-        };
-      });
+          return {
+            id: `quote-${quote.id}-${idx}-${Date.now()}`,
+            product_id: it.product_id || undefined,
+            product_name: it.description,
+            sku: matchedProd?.sku || null,
+            purchase_price: matchedProd?.purchase_price ?? 0,
+            selling_price: effectiveUnitPrice,
+            quantity: qty,
+            max_stock: matchedProd?.stock,
+            unit: it.unit || matchedProd?.unit || "Pcs",
+            is_from_ticket: alreadyDeductedOnTicket,
+            is_service_labor: isServiceLabor,
+            product: matchedProd,
+          };
+        });
 
       setCart(convertedItems);
       setAmountPaid(Number(quote.grand_total || 0));
@@ -775,8 +774,8 @@ export default function FinancePOS() {
 
   const isCategoryAutoLocked = Boolean(
     selectedQuotation ||
-      selectedTicket ||
-      cart.some((it) => it.is_service_labor || it.is_from_ticket)
+    selectedTicket ||
+    cart.some((it) => it.is_service_labor || it.is_from_ticket)
   );
 
   const effectiveTxCategory: InvoiceTransactionType = useMemo(() => {
@@ -826,8 +825,8 @@ export default function FinancePOS() {
     try {
       const deviceName = selectedTicket
         ? [selectedTicket.device_type, selectedTicket.device_brand, selectedTicket.device_model]
-            .filter(Boolean)
-            .join(" ")
+          .filter(Boolean)
+          .join(" ")
         : selectedQuotation?.device_info || null;
 
       const activeUsername =
@@ -923,8 +922,7 @@ export default function FinancePOS() {
             author_name: activeUsername,
           });
           toast.success(
-            `${
-              targetDocFormat === "invoice_a4" ? "Invoice" : "Struk"
+            `${targetDocFormat === "invoice_a4" ? "Invoice" : "Struk"
             } ${newInvoice.invoice_number} & Surat Jalan otomatis berhasil dibuat!`
           );
         } catch (sjErr) {
@@ -978,35 +976,9 @@ export default function FinancePOS() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Buat Dokumen &amp; Transaksi</h1>
-            <p className="text-sm text-muted-foreground">
-              4 Modul Resmi: Pembuatan Struk (A6), Invoice Resmi (A4), Surat Jalan (A4), &amp; Surat Penawaran (A4)
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(entryTab === "struk" || entryTab === "invoice") ? (
-              <>
-                <Button
-                  onClick={handleOpenTicketModal}
-                  className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
-                >
-                  <Wrench className="h-4 w-4" />
-                  <span>Tarik dari Tiket Servis</span>
-                </Button>
-                <Button
-                  onClick={() => setQuotationModalOpen(true)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5 shadow-sm font-semibold"
-                >
-                  <FileText className="h-4 w-4" />
-                  <span>Tarik dari Penawaran Disetujui</span>
-                  {approvedAvailableQuotations.length > 0 && (
-                    <Badge className="ml-0.5 bg-white/20 text-white border-0 text-[10px] px-1.5 py-0">
-                      {approvedAvailableQuotations.length}
-                    </Badge>
-                  )}
-                </Button>
-              </>
-            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -1046,11 +1018,10 @@ export default function FinancePOS() {
           <button
             type="button"
             onClick={() => setEntryTab("struk")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              entryTab === "struk"
-                ? "bg-emerald-600 text-white shadow-sm font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${entryTab === "struk"
+              ? "bg-emerald-600 text-white shadow-sm font-semibold"
+              : "text-muted-foreground hover:text-foreground"
+              }`}
           >
             <Receipt className="h-4 w-4" />
             <span>Pembuatan Struk (A6)</span>
@@ -1059,11 +1030,10 @@ export default function FinancePOS() {
           <button
             type="button"
             onClick={() => setEntryTab("invoice")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              entryTab === "invoice"
-                ? "bg-indigo-600 text-white shadow-sm font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${entryTab === "invoice"
+              ? "bg-indigo-600 text-white shadow-sm font-semibold"
+              : "text-muted-foreground hover:text-foreground"
+              }`}
           >
             <FileText className="h-4 w-4" />
             <span>Pembuatan Invoice (A4)</span>
@@ -1072,11 +1042,10 @@ export default function FinancePOS() {
           <button
             type="button"
             onClick={() => setEntryTab("surat_jalan")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              entryTab === "surat_jalan"
-                ? "bg-blue-600 text-white shadow-sm font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${entryTab === "surat_jalan"
+              ? "bg-blue-600 text-white shadow-sm font-semibold"
+              : "text-muted-foreground hover:text-foreground"
+              }`}
           >
             <Truck className="h-4 w-4" />
             <span>Pembuatan Surat Jalan (A4)</span>
@@ -1085,11 +1054,10 @@ export default function FinancePOS() {
           <button
             type="button"
             onClick={() => setEntryTab("quotation")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              entryTab === "quotation"
-                ? "bg-primary text-primary-foreground shadow-sm font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${entryTab === "quotation"
+              ? "bg-primary text-primary-foreground shadow-sm font-semibold"
+              : "text-muted-foreground hover:text-foreground"
+              }`}
           >
             <FileText className="h-4 w-4" />
             <span>Pembuatan Penawaran (A4)</span>
@@ -1098,768 +1066,714 @@ export default function FinancePOS() {
 
         {/* TAB 1 & TAB 2: PEMBUATAN STRUK (A6) / PEMBUATAN INVOICE RESMI (A4) */}
         {entryTab === "struk" || entryTab === "invoice" ? (
-        <div className="space-y-4">
-          {/* Quick Source Selection Panel + Exclusive Format Banner */}
-          <Card className="border-border/70 bg-muted/20">
-            <CardContent className="p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Sumber Data / Tarik Data Otomatis:
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className={`text-[10px] font-semibold ${
-                      entryTab === "invoice"
-                        ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-500"
-                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
-                    }`}
-                  >
-                    {entryTab === "invoice"
-                      ? "Eksklusif Invoice Resmi (A4)"
-                      : "Eksklusif Struk Nota (A6)"}
-                  </Badge>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {entryTab === "invoice"
-                    ? "Menerbitkan Invoice A4 hanya disimpan ke daftar Invoice & tidak otomatis membuat Struk A6."
-                    : "Menerbitkan Struk A6 hanya disimpan ke daftar Struk & tidak otomatis membuat Invoice A4."}
-                </p>
-              </div>
+          <div className="space-y-4">
+            {/* Quick Source Selection Panel */}
+            <Card className="border-border/70 bg-muted/20">
+              <CardContent className="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  SUMBER DATA / TARIK DATA OTOMATIS:
+                </span>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={selectedTicket && !selectedQuotation ? "default" : "outline"}
-                  onClick={handleOpenTicketModal}
-                  className={`h-8 text-xs gap-1.5 font-semibold ${
-                    selectedTicket && !selectedQuotation
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={selectedTicket && !selectedQuotation ? "default" : "outline"}
+                    onClick={handleOpenTicketModal}
+                    className={`h-8 text-xs gap-1.5 font-semibold ${selectedTicket && !selectedQuotation
                       ? "bg-purple-600 hover:bg-purple-700 text-white"
                       : "border-purple-500/40 text-purple-500 hover:bg-purple-500/10"
-                  }`}
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  <span>Tarik dari Tiket Servis</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={selectedQuotation ? "default" : "outline"}
-                  onClick={() => setQuotationModalOpen(true)}
-                  className={`h-8 text-xs gap-1.5 font-semibold ${
-                    selectedQuotation
+                      }`}
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    <span>Tarik dari Tiket Servis</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={selectedQuotation ? "default" : "outline"}
+                    onClick={() => setQuotationModalOpen(true)}
+                    className={`h-8 text-xs gap-1.5 font-semibold ${selectedQuotation
                       ? "bg-blue-600 hover:bg-blue-700 text-white"
                       : "border-blue-500/40 text-blue-500 hover:bg-blue-500/10"
-                  }`}
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  <span>Tarik dari Penawaran Disetujui</span>
-                  <Badge
-                    variant="secondary"
-                    className={`text-[10px] px-1.5 py-0 ${
-                      selectedQuotation ? "bg-white/20 text-white border-0" : ""
-                    }`}
+                      }`}
                   >
-                    {approvedAvailableQuotations.length}
-                  </Badge>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
-            <div className="lg:col-span-7 space-y-3.5">
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Cari barang atau kode SKU..."
-                    value={searchProduct}
-                    onChange={(e) => setSearchProduct(e.target.value)}
-                    className="pl-9 h-10"
-                  />
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>Tarik dari Penawaran Disetujui</span>
+                    <Badge
+                      variant="secondary"
+                      className={`text-[10px] px-1.5 py-0 ${selectedQuotation ? "bg-white/20 text-white border-0" : ""
+                        }`}
+                    >
+                      {approvedAvailableQuotations.length}
+                    </Badge>
+                  </Button>
                 </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                  {categories.map((cat) => (
-                    <button
-                      key={cat}
-                      onClick={() => setSelectedCategory(cat)}
-                      className={`px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
-                        selectedCategory === cat
+              </CardContent>
+            </Card>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* LEFT SIDE: Product Catalog & Search (7 Cols) */}
+              <div className="lg:col-span-7 space-y-3.5">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Cari barang atau kode SKU..."
+                      value={searchProduct}
+                      onChange={(e) => setSearchProduct(e.target.value)}
+                      className="pl-9 h-10"
+                    />
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${selectedCategory === cat
                           ? "bg-emerald-600/15 border-emerald-500/50 text-emerald-400 font-semibold"
                           : "bg-card border-border text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                          }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Product Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[calc(100vh-250px)] overflow-y-auto pr-1">
+                  {filteredProducts.map((prod) => {
+                    const isOutOfStock = prod.stock <= 0;
+                    const inCartItem = cart.find((item) => item.product_id === prod.id && !item.is_from_ticket);
+                    return (
+                      <div
+                        key={prod.id}
+                        onClick={() => !isOutOfStock && addToCart(prod)}
+                        className={`relative p-3 rounded-xl border transition-all text-left flex flex-col justify-between ${isOutOfStock
+                          ? "opacity-50 cursor-not-allowed bg-muted/30 border-border"
+                          : "cursor-pointer bg-card hover:border-emerald-500/60 hover:shadow-md hover:bg-emerald-500/5 border-border/80"
+                          }`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-1 mb-1.5">
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-border/60">
+                              {prod.category}
+                            </Badge>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${prod.stock <= prod.min_stock
+                                ? "bg-amber-500/15 text-amber-400"
+                                : "bg-emerald-500/15 text-emerald-400"
+                                }`}
+                            >
+                              Stok: {prod.stock}
+                            </span>
+                          </div>
+                          <h4 className="font-semibold text-xs sm:text-sm line-clamp-2 leading-tight">
+                            {prod.name}
+                          </h4>
+                          {prod.sku && (
+                            <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                              {prod.sku}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-3 pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-1 min-w-0">
+                          <span className="font-bold text-xs sm:text-sm text-emerald-400 truncate min-w-0" title={formatRupiah(prod.selling_price)}>
+                            {formatRupiah(prod.selling_price)}
+                          </span>
+                          {inCartItem && (
+                            <Badge className="bg-emerald-600 text-white text-[10px] h-5 px-1.5 shrink-0">
+                              {inCartItem.quantity} di keranjang
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Product Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[calc(100vh-250px)] overflow-y-auto pr-1">
-                {filteredProducts.map((prod) => {
-                  const isOutOfStock = prod.stock <= 0;
-                  const inCartItem = cart.find((item) => item.product_id === prod.id && !item.is_from_ticket);
-                  return (
-                    <div
-                      key={prod.id}
-                      onClick={() => !isOutOfStock && addToCart(prod)}
-                      className={`relative p-3 rounded-xl border transition-all text-left flex flex-col justify-between ${
-                        isOutOfStock
-                          ? "opacity-50 cursor-not-allowed bg-muted/30 border-border"
-                          : "cursor-pointer bg-card hover:border-emerald-500/60 hover:shadow-md hover:bg-emerald-500/5 border-border/80"
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-1 mb-1.5">
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-border/60">
-                            {prod.category}
-                          </Badge>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                              prod.stock <= prod.min_stock
-                                ? "bg-amber-500/15 text-amber-400"
-                                : "bg-emerald-500/15 text-emerald-400"
-                            }`}
+              {/* RIGHT SIDE: Cart & Payment Checkout (5 Cols) */}
+              <div className="lg:col-span-5 space-y-4">
+                <Card className="border-border/80 shadow-md">
+                  <CardHeader className="p-4 pb-2.5 border-b border-border/60 space-y-2">
+                    <div className="flex flex-row items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {entryTab === "invoice" ? (
+                          <FileText className="h-4 w-4 text-indigo-400" />
+                        ) : (
+                          <Receipt className="h-4 w-4 text-emerald-400" />
+                        )}
+                        <CardTitle className="text-base font-bold">
+                          {entryTab === "invoice"
+                            ? "Pembuatan Invoice Resmi (A4)"
+                            : "Pembuatan Struk Nota"}
+                        </CardTitle>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {cart.length > 0 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={clearCart}
+                            className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
                           >
-                            Stok: {prod.stock}
-                          </span>
-                        </div>
-                        <h4 className="font-semibold text-xs sm:text-sm line-clamp-2 leading-tight">
-                          {prod.name}
-                        </h4>
-                        {prod.sku && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">
-                            {prod.sku}
-                          </p>
+                            Kosongkan
+                          </Button>
                         )}
                       </div>
+                    </div>
 
-                      <div className="mt-3 pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-1 min-w-0">
-                        <span className="font-bold text-xs sm:text-sm text-emerald-400 truncate min-w-0" title={formatRupiah(prod.selling_price)}>
-                          {formatRupiah(prod.selling_price)}
+                    {/* Live Document Number Preview & Category Selector (-SVC vs -BRG) */}
+                    <div className="p-2 rounded-lg bg-muted/50 border border-border/70 space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-muted-foreground font-medium">
+                          Preview No. Dokumen:
                         </span>
-                        {inCartItem && (
-                          <Badge className="bg-emerald-600 text-white text-[10px] h-5 px-1.5 shrink-0">
-                            {inCartItem.quantity} di keranjang
-                          </Badge>
-                        )}
+                        <span
+                          className={`font-mono font-bold px-2 py-0.5 rounded border ${entryTab === "invoice"
+                            ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30"
+                            : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                            }`}
+                        >
+                          {liveDocNumberPreview}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-border/40">
+                        <span className="text-muted-foreground font-medium">
+                          Kategori {isCategoryAutoLocked ? "(Otomatis):" : "(Manual):"}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isCategoryAutoLocked}
+                            onClick={() => setManualTxCategory("jasa")}
+                            className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${effectiveTxCategory === "jasa"
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-background text-muted-foreground border-border hover:text-foreground"
+                              } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
+                          >
+                            Jasa Servis (-SVC)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isCategoryAutoLocked}
+                            onClick={() => setManualTxCategory("penjualan")}
+                            className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${effectiveTxCategory === "penjualan"
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-background text-muted-foreground border-border hover:text-foreground"
+                              } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
+                          >
+                            Penjualan Barang (-BRG)
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                  </CardHeader>
 
-            {/* RIGHT SIDE: Cart & Payment Checkout (5 Cols) */}
-            <div className="lg:col-span-5 space-y-4">
-              <Card className="border-border/80 shadow-md">
-                <CardHeader className="p-4 pb-2.5 border-b border-border/60 space-y-2">
-                  <div className="flex flex-row items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {entryTab === "invoice" ? (
-                        <FileText className="h-4 w-4 text-indigo-400" />
-                      ) : (
-                        <Receipt className="h-4 w-4 text-emerald-400" />
-                      )}
-                      <CardTitle className="text-base font-bold">
-                        {entryTab === "invoice"
-                          ? "Pembuatan Invoice Resmi (A4)"
-                          : "Pembuatan Struk Nota (A6)"}
-                      </CardTitle>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {cart.length > 0 && (
+                  <CardContent className="p-4 space-y-3.5">
+                    {/* Attached Quotation Banner (Conversion Flow) */}
+                    {selectedQuotation && (
+                      <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <FileText className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+                          <div className="min-w-0 text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-blue-400 font-mono">
+                                {selectedQuotation.quotation_number}
+                              </span>
+                              <Badge className="text-[9px] bg-blue-500/20 text-blue-300 border-blue-500/30 px-1.5 py-0">
+                                Dari Penawaran Disetujui
+                              </Badge>
+                              {effectiveTxCategory === "jasa" ? (
+                                <Badge className="text-[9px] bg-blue-600/20 text-blue-400 border-blue-500/40 px-1.5 py-0">
+                                  Jasa / Servis (-SVC)
+                                </Badge>
+                              ) : (
+                                <Badge className="text-[9px] bg-emerald-600/20 text-emerald-400 border-emerald-500/40 px-1.5 py-0">
+                                  Penjualan Barang (-BRG)
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                              Ref. Penawaran: {selectedQuotation.quotation_number} •{" "}
+                              {selectedQuotation.customer_company
+                                ? `${selectedQuotation.customer_company} (${selectedQuotation.customer_name})`
+                                : selectedQuotation.customer_name}
+                            </p>
+                          </div>
+                        </div>
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={clearCart}
-                          className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
+                          onClick={handleDetachQuotation}
+                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-rose-400 shrink-0"
+                          title="Lepas Tautan Penawaran"
                         >
-                          Kosongkan
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Live Document Number Preview & Category Selector (-SVC vs -BRG) */}
-                  <div className="p-2 rounded-lg bg-muted/50 border border-border/70 space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-muted-foreground font-medium">
-                        Preview No. Dokumen:
-                      </span>
-                      <span
-                        className={`font-mono font-bold px-2 py-0.5 rounded border ${
-                          entryTab === "invoice"
-                            ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30"
-                            : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                        }`}
-                      >
-                        {liveDocNumberPreview}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-border/40">
-                      <span className="text-muted-foreground font-medium">
-                        Kategori {isCategoryAutoLocked ? "(Otomatis):" : "(Manual):"}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={isCategoryAutoLocked}
-                          onClick={() => setManualTxCategory("jasa")}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
-                            effectiveTxCategory === "jasa"
-                              ? "bg-blue-600 text-white border-blue-600"
-                              : "bg-background text-muted-foreground border-border hover:text-foreground"
-                          } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
-                        >
-                          Jasa Servis (-SVC)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isCategoryAutoLocked}
-                          onClick={() => setManualTxCategory("penjualan")}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
-                            effectiveTxCategory === "penjualan"
-                              ? "bg-emerald-600 text-white border-emerald-600"
-                              : "bg-background text-muted-foreground border-border hover:text-foreground"
-                          } ${isCategoryAutoLocked ? "opacity-80 cursor-default" : ""}`}
-                        >
-                          Penjualan Barang (-BRG)
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </CardHeader>
-
-                <CardContent className="p-4 space-y-3.5">
-                  {/* Attached Quotation Banner (Conversion Flow) */}
-                  {selectedQuotation && (
-                    <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <FileText className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-xs">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-blue-400 font-mono">
-                              {selectedQuotation.quotation_number}
-                            </span>
-                            <Badge className="text-[9px] bg-blue-500/20 text-blue-300 border-blue-500/30 px-1.5 py-0">
-                              Dari Penawaran Disetujui
-                            </Badge>
-                            {effectiveTxCategory === "jasa" ? (
-                              <Badge className="text-[9px] bg-blue-600/20 text-blue-400 border-blue-500/40 px-1.5 py-0">
-                                Jasa / Servis (-SVC)
-                              </Badge>
-                            ) : (
-                              <Badge className="text-[9px] bg-emerald-600/20 text-emerald-400 border-emerald-500/40 px-1.5 py-0">
-                                Penjualan Barang (-BRG)
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                            Ref. Penawaran: {selectedQuotation.quotation_number} •{" "}
-                            {selectedQuotation.customer_company
-                              ? `${selectedQuotation.customer_company} (${selectedQuotation.customer_name})`
-                              : selectedQuotation.customer_name}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleDetachQuotation}
-                        className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-rose-400 shrink-0"
-                        title="Lepas Tautan Penawaran"
-                      >
-                        <X className="h-3.5 w-3.5 mr-0.5" /> Lepas
-                      </Button>
-                    </div>
-                  )}
-
-                  {/* Attached Ticket Banner */}
-                  {selectedTicket && (
-                    <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <Wrench className="h-4 w-4 text-purple-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-xs">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-purple-400 font-mono">
-                              #{selectedTicket.ticket_number}
-                            </span>
-                            <Badge variant="outline" className="text-[9px] bg-purple-500/20 text-purple-300 border-none px-1.5 py-0">
-                              {selectedTicket.status}
-                            </Badge>
-                            {selectedTicketWarranty.duration > 0 ? (
-                              <Badge variant="outline" className="text-[9px] bg-emerald-500/20 text-emerald-300 border-emerald-500/30 px-1.5 py-0">
-                                Garansi: {selectedTicketWarranty.duration} Hari
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[9px] text-muted-foreground border-border px-1.5 py-0">
-                                Tanpa Garansi
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="text-foreground font-medium truncate mt-0.5">
-                            {[selectedTicket.device_type, selectedTicket.device_brand, selectedTicket.device_model]
-                              .filter(Boolean)
-                              .join(" ") || "Perangkat Servis"}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            Pelanggan: {selectedTicket.customer_name}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleDetachTicket}
-                        className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-rose-400 shrink-0"
-                        title="Lepas Tiket dari Nota"
-                      >
-                        <X className="h-3.5 w-3.5 mr-0.5" /> Lepas
-                      </Button>
-                    </div>
-                  )}
-
-                  {/* Cart Items List */}
-                  {cart.length === 0 ? (
-                    <div className="py-8 text-center text-muted-foreground border border-dashed rounded-lg space-y-2">
-                      <Package className="h-8 w-8 mx-auto opacity-40" />
-                      <p className="text-xs">
-                        Klik barang di sebelah kiri untuk penjualan retail, atau tarik data otomatis dari Tiket Servis / Penawaran Disetujui:
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleOpenTicketModal}
-                          className="text-xs gap-1.5 text-purple-400 border-purple-500/30 hover:bg-purple-500/10"
-                        >
-                          <Wrench className="h-3.5 w-3.5" />
-                          <span>Tarik dari Tiket Servis</span>
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setQuotationModalOpen(true)}
-                          className="text-xs gap-1.5 text-blue-400 border-blue-500/30 hover:bg-blue-500/10"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          <span>Tarik dari Penawaran Disetujui</span>
+                          <X className="h-3.5 w-3.5 mr-0.5" /> Lepas
                         </Button>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                      {cart.map((item) => (
-                        <div
-                          key={item.id}
-                          className={`p-2.5 rounded-lg border text-xs space-y-1.5 transition-all ${
-                            item.is_service_labor
-                              ? "bg-purple-500/5 border-purple-500/30"
-                              : item.is_from_ticket
-                              ? "bg-cyan-500/5 border-cyan-500/30"
-                              : "bg-muted/40 border-border/40"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-medium text-foreground truncate">
-                                  {item.product_name}
-                                </span>
-                                {item.is_service_labor && (
-                                  <Badge className="bg-purple-600/20 text-purple-300 border-purple-500/30 text-[9px] px-1.5 py-0">
-                                    Jasa Servis
-                                  </Badge>
-                                )}
-                                {item.is_from_ticket && (
-                                  <Badge className="bg-cyan-600/20 text-cyan-300 border-cyan-500/30 text-[9px] px-1.5 py-0" title="Stok sudah terpotong oleh teknisi pada pengerjaan tiket">
-                                    Bawaan Tiket
-                                  </Badge>
-                                )}
-                              </div>
-                              {item.sku && (
-                                <span className="text-[10px] text-muted-foreground font-mono">
-                                  SKU: {item.sku}
-                                </span>
+                    )}
+
+                    {/* Attached Ticket Banner */}
+                    {selectedTicket && (
+                      <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <Wrench className="h-4 w-4 text-purple-400 shrink-0 mt-0.5" />
+                          <div className="min-w-0 text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-purple-400 font-mono">
+                                #{selectedTicket.ticket_number}
+                              </span>
+                              <Badge variant="outline" className="text-[9px] bg-purple-500/20 text-purple-300 border-none px-1.5 py-0">
+                                {selectedTicket.status}
+                              </Badge>
+                              {selectedTicketWarranty.duration > 0 ? (
+                                <Badge variant="outline" className="text-[9px] bg-emerald-500/20 text-emerald-300 border-emerald-500/30 px-1.5 py-0">
+                                  Garansi: {selectedTicketWarranty.duration} Hari
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[9px] text-muted-foreground border-border px-1.5 py-0">
+                                  Tanpa Garansi
+                                </Badge>
                               )}
                             </div>
-
-                            <button
-                              onClick={() => removeFromCart(item.id)}
-                              className="h-6 w-6 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center justify-center shrink-0"
-                              title="Hapus dari nota"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                            <p className="text-foreground font-medium truncate mt-0.5">
+                              {[selectedTicket.device_type, selectedTicket.device_brand, selectedTicket.device_model]
+                                .filter(Boolean)
+                                .join(" ") || "Perangkat Servis"}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              Pelanggan: {selectedTicket.customer_name}
+                            </p>
                           </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleDetachTicket}
+                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-rose-400 shrink-0"
+                          title="Lepas Tiket dari Nota"
+                        >
+                          <X className="h-3.5 w-3.5 mr-0.5" /> Lepas
+                        </Button>
+                      </div>
+                    )}
 
-                          <div className="flex items-center justify-between pt-1 border-t border-border/30 text-[11px]">
-                            {/* Price display / edit for labor */}
-                            {item.is_service_labor ? (
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-muted-foreground">Biaya Jasa:</span>
-                                <div className="flex items-center">
-                                  <span className="text-muted-foreground mr-1 text-[10px]">Rp</span>
-                                  <Input
-                                    type="number"
-                                    min={0}
-                                    value={item.selling_price || ""}
-                                    onChange={(e) => updateLaborPrice(item.id, Number(e.target.value) || 0)}
-                                    placeholder="0"
-                                    className="h-6 text-xs w-28 px-1.5 font-bold text-foreground"
-                                  />
+                    {/* Cart Items List */}
+                    {cart.length === 0 ? (
+                      <div className="py-8 px-4 text-center text-muted-foreground border border-dashed rounded-lg space-y-2">
+                        <Package className="h-8 w-8 mx-auto opacity-40" />
+                        <p className="text-xs leading-relaxed">
+                          Pilih barang di sebelah kiri untuk menambahkan item, atau gunakan panel{" "}
+                          <span className="font-semibold text-foreground/80">
+                            Sumber Data / Tarik Data Otomatis
+                          </span>{" "}
+                          di atas.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        {cart.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`p-2.5 rounded-lg border text-xs space-y-1.5 transition-all ${item.is_service_labor
+                              ? "bg-purple-500/5 border-purple-500/30"
+                              : item.is_from_ticket
+                                ? "bg-cyan-500/5 border-cyan-500/30"
+                                : "bg-muted/40 border-border/40"
+                              }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-medium text-foreground truncate">
+                                    {item.product_name}
+                                  </span>
+                                  {item.is_service_labor && (
+                                    <Badge className="bg-purple-600/20 text-purple-300 border-purple-500/30 text-[9px] px-1.5 py-0">
+                                      Jasa Servis
+                                    </Badge>
+                                  )}
+                                  {item.is_from_ticket && (
+                                    <Badge className="bg-cyan-600/20 text-cyan-300 border-cyan-500/30 text-[9px] px-1.5 py-0" title="Stok sudah terpotong oleh teknisi pada pengerjaan tiket">
+                                      Bawaan Tiket
+                                    </Badge>
+                                  )}
                                 </div>
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">
-                                {formatRupiah(item.selling_price)} x {item.quantity} ={" "}
-                                <strong className="text-foreground">
-                                  {formatRupiah(item.selling_price * item.quantity)}
-                                </strong>
-                              </span>
-                            )}
-
-                            {/* Quantity controls */}
-                            {!item.is_service_labor && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                {!item.is_from_ticket ? (
-                                  <>
-                                    <button
-                                      onClick={() => updateQuantity(item.id, -1)}
-                                      className="h-5 w-5 rounded bg-card hover:bg-muted border flex items-center justify-center text-muted-foreground"
-                                    >
-                                      <Minus className="h-2.5 w-2.5" />
-                                    </button>
-                                    <span className="w-5 text-center font-bold text-xs">{item.quantity}</span>
-                                    <button
-                                      onClick={() => updateQuantity(item.id, 1)}
-                                      className="h-5 w-5 rounded bg-card hover:bg-muted border flex items-center justify-center text-muted-foreground"
-                                    >
-                                      <Plus className="h-2.5 w-2.5" />
-                                    </button>
-                                  </>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-cyan-300">
-                                    Qty: {item.quantity}
+                                {item.sku && (
+                                  <span className="text-[10px] text-muted-foreground font-mono">
+                                    SKU: {item.sku}
                                   </span>
                                 )}
                               </div>
-                            )}
+
+                              <button
+                                onClick={() => removeFromCart(item.id)}
+                                className="h-6 w-6 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center justify-center shrink-0"
+                                title="Hapus dari nota"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1 border-t border-border/30 text-[11px]">
+                              {/* Price display / edit for labor */}
+                              {item.is_service_labor ? (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-muted-foreground">Biaya Jasa:</span>
+                                  <div className="flex items-center">
+                                    <span className="text-muted-foreground mr-1 text-[10px]">Rp</span>
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      value={item.selling_price || ""}
+                                      onChange={(e) => updateLaborPrice(item.id, Number(e.target.value) || 0)}
+                                      placeholder="0"
+                                      className="h-6 text-xs w-28 px-1.5 font-bold text-foreground"
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground">
+                                  {formatRupiah(item.selling_price)} x {item.quantity} ={" "}
+                                  <strong className="text-foreground">
+                                    {formatRupiah(item.selling_price * item.quantity)}
+                                  </strong>
+                                </span>
+                              )}
+
+                              {/* Quantity controls */}
+                              {!item.is_service_labor && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {!item.is_from_ticket ? (
+                                    <>
+                                      <button
+                                        onClick={() => updateQuantity(item.id, -1)}
+                                        className="h-5 w-5 rounded bg-card hover:bg-muted border flex items-center justify-center text-muted-foreground"
+                                      >
+                                        <Minus className="h-2.5 w-2.5" />
+                                      </button>
+                                      <span className="w-5 text-center font-bold text-xs">{item.quantity}</span>
+                                      <button
+                                        onClick={() => updateQuantity(item.id, 1)}
+                                        className="h-5 w-5 rounded bg-card hover:bg-muted border flex items-center justify-center text-muted-foreground"
+                                      >
+                                        <Plus className="h-2.5 w-2.5" />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="text-[11px] font-semibold text-cyan-300">
+                                      Qty: {item.quantity}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Customer Information Form (Autocomplete + Smart Upsert) */}
-                  <div className="space-y-2 pt-2 border-t border-border/60">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
-                          <User className="h-3 w-3" /> Pelanggan / Cari Nama &amp; HP
-                        </label>
-                        <CustomerAutocompleteInput
-                          value={customerName}
-                          onChange={(val) => setCustomerName(val)}
-                          selectedCustomerId={selectedCustomerId}
-                          onSelectCustomer={(cust: FinanceSavedCustomer) => {
-                            setSelectedCustomerId(cust.id);
-                            setCustomerName(cust.customer_name || "");
-                            setCustomerCompany(cust.nama_perusahaan || "");
-                            setCustomerPhone(cust.customer_phone || "");
-                            setCustomerAddress(cust.customer_address || "");
-                          }}
-                          onClearSelection={() => setSelectedCustomerId(null)}
-                          initialCustomers={savedCustomers}
-                          placeholder="Ketik min. 2 huruf/No. WA..."
-                          showSearchIcon
-                          className="h-8 text-xs"
-                        />
+                        ))}
                       </div>
-                      <div>
-                        <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
-                          <Phone className="h-3 w-3" /> No. HP / WhatsApp
-                        </label>
-                        <Input
-                          placeholder="081234..."
-                          value={customerPhone}
-                          onChange={(e) => {
-                            setCustomerPhone(e.target.value);
-                            if (selectedCustomerId) {
-                              const linked = savedCustomers.find(
-                                (c) => c.id === selectedCustomerId
-                              );
-                              if (
-                                linked &&
-                                normalizePhoneForMatch(e.target.value) !==
+                    )}
+
+                    {/* Customer Information Form (Autocomplete + Smart Upsert) */}
+                    <div className="space-y-2 pt-2 border-t border-border/60">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                            <User className="h-3 w-3" /> Pelanggan / Cari Nama &amp; HP
+                          </label>
+                          <CustomerAutocompleteInput
+                            value={customerName}
+                            onChange={(val) => setCustomerName(val)}
+                            selectedCustomerId={selectedCustomerId}
+                            onSelectCustomer={(cust: FinanceSavedCustomer) => {
+                              setSelectedCustomerId(cust.id);
+                              setCustomerName(cust.customer_name || "");
+                              setCustomerCompany(cust.nama_perusahaan || "");
+                              setCustomerPhone(cust.customer_phone || "");
+                              setCustomerAddress(cust.customer_address || "");
+                            }}
+                            onClearSelection={() => setSelectedCustomerId(null)}
+                            initialCustomers={savedCustomers}
+                            placeholder="Ketik min. 2 huruf/No. WA..."
+                            showSearchIcon
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                            <Phone className="h-3 w-3" /> No. HP / WhatsApp
+                          </label>
+                          <Input
+                            placeholder="081234..."
+                            value={customerPhone}
+                            onChange={(e) => {
+                              setCustomerPhone(e.target.value);
+                              if (selectedCustomerId) {
+                                const linked = savedCustomers.find(
+                                  (c) => c.id === selectedCustomerId
+                                );
+                                if (
+                                  linked &&
+                                  normalizePhoneForMatch(e.target.value) !==
                                   normalizePhoneForMatch(linked.customer_phone)
-                              ) {
-                                setSelectedCustomerId(null);
+                                ) {
+                                  setSelectedCustomerId(null);
+                                }
                               }
-                            }
-                          }}
+                            }}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                          <Building2 className="h-3 w-3" /> Perusahaan / Instansi (Opsional)
+                        </label>
+                        <Input
+                          placeholder="Nama Perusahaan / Instansi (jika ada)"
+                          value={customerCompany}
+                          onChange={(e) => setCustomerCompany(e.target.value)}
                           className="h-8 text-xs"
                         />
                       </div>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
-                        <Building2 className="h-3 w-3" /> Perusahaan / Instansi (Opsional)
-                      </label>
-                      <Input
-                        placeholder="Nama Perusahaan / Instansi (jika ada)"
-                        value={customerCompany}
-                        onChange={(e) => setCustomerCompany(e.target.value)}
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
-                        <MapPin className="h-3 w-3" /> Alamat Pelanggan / Instansi (Untuk Invoice &amp; Surat Jalan A4)
-                      </label>
-                      <Input
-                        placeholder="Alamat lengkap pengiriman / penagihan..."
-                        value={customerAddress}
-                        onChange={(e) => setCustomerAddress(e.target.value)}
-                        className="h-8 text-xs"
-                      />
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-muted/40 border border-border/60 space-y-1">
-                      <label className="flex items-center gap-2 cursor-pointer select-none text-[11px]">
-                        <Checkbox
-                          checked={saveCustomerToDb}
-                          onCheckedChange={(v) => setSaveCustomerToDb(Boolean(v))}
-                        />
-                        <span className="font-medium text-foreground">
-                          Simpan data pelanggan ini ke Database Pelanggan
-                        </span>
-                      </label>
-                      <p className="text-[10px] text-muted-foreground pl-6">
-                        {isWalkInCustomer(customerName, customerPhone, customerCompany)
-                          ? 'Pelanggan walk-in ("Umum") tanpa No. HP tidak disimpan ke Master Pelanggan.'
-                          : selectedCustomerId
-                            ? "Terhubung ke Master Pelanggan — alamat/perusahaan baru otomatis diperbarui tanpa duplikat."
-                            : "Jika No. HP belum terdaftar, pelanggan otomatis ditambahkan ke Master Pelanggan."}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Discount & Payment Method */}
-                  <div className="space-y-2.5 pt-2 border-t border-border/60">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium text-muted-foreground">Diskon</label>
-                      <div className="flex items-center gap-1.5 w-44">
-                        <div className="flex p-0.5 bg-muted rounded border text-[10px]">
-                          <button
-                            type="button"
-                            onClick={() => setDiscountType("fixed")}
-                            className={`px-2 py-0.5 rounded ${
-                              discountType === "fixed" ? "bg-background font-bold shadow-sm" : "text-muted-foreground"
-                            }`}
-                          >
-                            Rp
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDiscountType("percent")}
-                            className={`px-2 py-0.5 rounded ${
-                              discountType === "percent" ? "bg-background font-bold shadow-sm" : "text-muted-foreground"
-                            }`}
-                          >
-                            %
-                          </button>
-                        </div>
+                      <div>
+                        <label className="text-[11px] font-medium text-muted-foreground flex items-center gap-1 mb-1">
+                          <MapPin className="h-3 w-3" /> Alamat Pelanggan / Instansi (Untuk Invoice &amp; Surat Jalan A4)
+                        </label>
                         <Input
-                          type="number"
-                          min={0}
-                          value={discountValue || ""}
-                          onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
-                          placeholder="0"
-                          className="h-8 text-xs text-right"
+                          placeholder="Alamat lengkap pengiriman / penagihan..."
+                          value={customerAddress}
+                          onChange={(e) => setCustomerAddress(e.target.value)}
+                          className="h-8 text-xs"
                         />
                       </div>
-                    </div>
 
-                    {/* Metode Pembayaran */}
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
-                        Metode Pembayaran
-                      </label>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaymentMethod("Tunai");
-                            if (amountPaid === 0) setAmountPaid(grandTotal);
-                          }}
-                          className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${
-                            paymentMethod === "Tunai"
-                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
-                              : "border-border text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          <Banknote className="h-3.5 w-3.5" /> Tunai
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentMethod("Transfer")}
-                          className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${
-                            paymentMethod === "Transfer"
-                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
-                              : "border-border text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          <CreditCard className="h-3.5 w-3.5" /> Transfer
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentMethod("QRIS")}
-                          className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${
-                            paymentMethod === "QRIS"
-                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
-                              : "border-border text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          <QrCode className="h-3.5 w-3.5" /> QRIS
-                        </button>
+                      <div className="p-2 rounded-lg bg-muted/40 border border-border/60 space-y-1">
+                        <label className="flex items-center gap-2 cursor-pointer select-none text-[11px]">
+                          <Checkbox
+                            checked={saveCustomerToDb}
+                            onCheckedChange={(v) => setSaveCustomerToDb(Boolean(v))}
+                          />
+                          <span className="font-medium text-foreground">
+                            Simpan data pelanggan ini ke Database Pelanggan
+                          </span>
+                        </label>
+                        <p className="text-[10px] text-muted-foreground pl-6">
+                          {isWalkInCustomer(customerName, customerPhone, customerCompany)
+                            ? 'Pelanggan walk-in ("Umum") tanpa No. HP tidak disimpan ke Master Pelanggan.'
+                            : selectedCustomerId
+                              ? "Terhubung ke Master Pelanggan — alamat/perusahaan baru otomatis diperbarui tanpa duplikat."
+                              : "Jika No. HP belum terdaftar, pelanggan otomatis ditambahkan ke Master Pelanggan."}
+                        </p>
                       </div>
                     </div>
 
-                    {/* Cash Payment Inputs */}
-                    {paymentMethod === "Tunai" && (
-                      <div className="space-y-2 p-2.5 rounded-lg bg-muted/40 border border-border/60">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-xs font-medium text-muted-foreground">Uang Diterima</label>
+                    {/* Discount & Payment Method */}
+                    <div className="space-y-2.5 pt-2 border-t border-border/60">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-medium text-muted-foreground">Diskon</label>
+                        <div className="flex items-center gap-1.5 w-44">
+                          <div className="flex p-0.5 bg-muted rounded border text-[10px]">
+                            <button
+                              type="button"
+                              onClick={() => setDiscountType("fixed")}
+                              className={`px-2 py-0.5 rounded ${discountType === "fixed" ? "bg-background font-bold shadow-sm" : "text-muted-foreground"
+                                }`}
+                            >
+                              Rp
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDiscountType("percent")}
+                              className={`px-2 py-0.5 rounded ${discountType === "percent" ? "bg-background font-bold shadow-sm" : "text-muted-foreground"
+                                }`}
+                            >
+                              %
+                            </button>
+                          </div>
                           <Input
                             type="number"
                             min={0}
-                            value={amountPaid || ""}
-                            onChange={(e) => setAmountPaid(Number(e.target.value) || 0)}
+                            value={discountValue || ""}
+                            onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
                             placeholder="0"
-                            className="h-8 text-xs text-right w-40 font-bold"
+                            className="h-8 text-xs text-right"
                           />
                         </div>
+                      </div>
 
-                        {/* Quick Cash Buttons */}
-                        <div className="flex flex-wrap gap-1 justify-end">
+                      {/* Metode Pembayaran */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
+                          Metode Pembayaran
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setQuickCash(grandTotal)}
-                            className="px-2 py-1 rounded bg-card hover:bg-muted border text-[10px] text-muted-foreground font-medium"
+                            onClick={() => {
+                              setPaymentMethod("Tunai");
+                              if (amountPaid === 0) setAmountPaid(grandTotal);
+                            }}
+                            className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${paymentMethod === "Tunai"
+                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
+                              : "border-border text-muted-foreground hover:bg-muted"
+                              }`}
                           >
-                            Uang Pas
+                            <Banknote className="h-3.5 w-3.5" /> Tunai
                           </button>
-                          {[50000, 100000, 200000, 500000].map((amt) => (
-                            <button
-                              key={amt}
-                              type="button"
-                              onClick={() => setQuickCash(amt)}
-                              className="px-2 py-1 rounded bg-card hover:bg-muted border text-[10px] text-muted-foreground"
-                            >
-                              {(amt / 1000).toFixed(0)}k
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="flex items-center justify-between pt-1.5 border-t border-border/40 text-xs">
-                          <span className="text-muted-foreground font-medium">Kembalian:</span>
-                          <span
-                            className={`font-bold ${
-                              amountPaid >= grandTotal ? "text-emerald-400" : "text-rose-400"
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() => setPaymentMethod("Transfer")}
+                            className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${paymentMethod === "Transfer"
+                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
+                              : "border-border text-muted-foreground hover:bg-muted"
+                              }`}
                           >
-                            {amountPaid >= grandTotal
-                              ? formatRupiah(changeAmount)
-                              : `Kurang ${formatRupiah(grandTotal - amountPaid)}`}
+                            <CreditCard className="h-3.5 w-3.5" /> Transfer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentMethod("QRIS")}
+                            className={`py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${paymentMethod === "QRIS"
+                              ? "bg-emerald-600/15 border-emerald-500 text-emerald-400 font-bold"
+                              : "border-border text-muted-foreground hover:bg-muted"
+                              }`}
+                          >
+                            <QrCode className="h-3.5 w-3.5" /> QRIS
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Cash Payment Inputs */}
+                      {paymentMethod === "Tunai" && (
+                        <div className="space-y-2 p-2.5 rounded-lg bg-muted/40 border border-border/60">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-xs font-medium text-muted-foreground">Uang Diterima</label>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={amountPaid || ""}
+                              onChange={(e) => setAmountPaid(Number(e.target.value) || 0)}
+                              placeholder="0"
+                              className="h-8 text-xs text-right w-40 font-bold"
+                            />
+                          </div>
+
+                          {/* Quick Cash Buttons */}
+                          <div className="flex flex-wrap gap-1 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setQuickCash(grandTotal)}
+                              className="px-2 py-1 rounded bg-card hover:bg-muted border text-[10px] text-muted-foreground font-medium"
+                            >
+                              Uang Pas
+                            </button>
+                            {[50000, 100000, 200000, 500000].map((amt) => (
+                              <button
+                                key={amt}
+                                type="button"
+                                onClick={() => setQuickCash(amt)}
+                                className="px-2 py-1 rounded bg-card hover:bg-muted border text-[10px] text-muted-foreground"
+                              >
+                                {(amt / 1000).toFixed(0)}k
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center justify-between pt-1.5 border-t border-border/40 text-xs">
+                            <span className="text-muted-foreground font-medium">Kembalian:</span>
+                            <span
+                              className={`font-bold ${amountPaid >= grandTotal ? "text-emerald-400" : "text-rose-400"
+                                }`}
+                            >
+                              {amountPaid >= grandTotal
+                                ? formatRupiah(changeAmount)
+                                : `Kurang ${formatRupiah(grandTotal - amountPaid)}`}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Summary Totals */}
+                    <div className="space-y-1.5 pt-3 border-t border-border/80 text-xs">
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Subtotal</span>
+                        <span>{formatRupiah(subtotal)}</span>
+                      </div>
+                      {discountAmount > 0 && (
+                        <div className="flex justify-between text-amber-400">
+                          <span>Diskon</span>
+                          <span>-{formatRupiah(discountAmount)}</span>
+                        </div>
+                      )}
+                      {isTaxActive && taxAmount > 0 && (
+                        <div className="flex justify-between text-blue-400">
+                          <span>
+                            {taxType} ({taxRate}%)
+                          </span>
+                          <span>
+                            {taxOperation === "deduct" ? "-" : "+"}
+                            {formatRupiah(taxAmount)}
                           </span>
                         </div>
+                      )}
+                      <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-extrabold pt-2 border-t text-foreground min-w-0">
+                        <span>Grand Total</span>
+                        <span className="text-emerald-400 font-mono truncate" title={formatRupiah(grandTotal)}>{formatRupiah(grandTotal)}</span>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Summary Totals */}
-                  <div className="space-y-1.5 pt-3 border-t border-border/80 text-xs">
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Subtotal</span>
-                      <span>{formatRupiah(subtotal)}</span>
-                    </div>
-                    {discountAmount > 0 && (
-                      <div className="flex justify-between text-amber-400">
-                        <span>Diskon</span>
-                        <span>-{formatRupiah(discountAmount)}</span>
-                      </div>
-                    )}
-                    {isTaxActive && taxAmount > 0 && (
-                      <div className="flex justify-between text-blue-400">
-                        <span>
-                          {taxType} ({taxRate}%)
-                        </span>
-                        <span>
-                          {taxOperation === "deduct" ? "-" : "+"}
-                          {formatRupiah(taxAmount)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-extrabold pt-2 border-t text-foreground min-w-0">
-                      <span>Grand Total</span>
-                      <span className="text-emerald-400 font-mono truncate" title={formatRupiah(grandTotal)}>{formatRupiah(grandTotal)}</span>
+                      {grandTotal > 1_000_000 && (
+                        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] space-y-1 mt-1">
+                          <div className="flex justify-between items-center text-amber-500 font-semibold">
+                            <span>Ketentuan DP 20% (&gt; Rp 1 Juta):</span>
+                            <span className="font-mono">{formatRupiah(dpRequirementAmount)}</span>
+                          </div>
+                          <div className="flex justify-between items-center text-foreground">
+                            <span className="text-muted-foreground">Sisa Pelunasan (80%):</span>
+                            <span className="font-mono font-bold">{formatRupiah(remainingAfterDp)}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    {grandTotal > 1_000_000 && (
-                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] space-y-1 mt-1">
-                        <div className="flex justify-between items-center text-amber-500 font-semibold">
-                          <span>Ketentuan DP 20% (&gt; Rp 1 Juta):</span>
-                          <span className="font-mono">{formatRupiah(dpRequirementAmount)}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-foreground">
-                          <span className="text-muted-foreground">Sisa Pelunasan (80%):</span>
-                          <span className="font-mono font-bold">{formatRupiah(remainingAfterDp)}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    <label className="flex items-center gap-2 p-2.5 rounded-lg border border-blue-500/30 bg-blue-500/5 cursor-pointer select-none text-xs">
+                      <Checkbox
+                        checked={includeDeliveryOrder}
+                        onCheckedChange={(v) => setIncludeDeliveryOrder(Boolean(v))}
+                      />
+                      <Truck className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                      <span className="font-medium text-foreground">
+                        Sertakan / Buat Surat Jalan Otomatis (A4)
+                      </span>
+                    </label>
 
-                  <label className="flex items-center gap-2 p-2.5 rounded-lg border border-blue-500/30 bg-blue-500/5 cursor-pointer select-none text-xs">
-                    <Checkbox
-                      checked={includeDeliveryOrder}
-                      onCheckedChange={(v) => setIncludeDeliveryOrder(Boolean(v))}
-                    />
-                    <Truck className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                    <span className="font-medium text-foreground">
-                      Sertakan / Buat Surat Jalan Otomatis (A4)
-                    </span>
-                  </label>
-
-                  <Button
-                    onClick={handleCheckout}
-                    disabled={cart.length === 0 || submitting || (paymentMethod === "Tunai" && amountPaid < grandTotal)}
-                    className={`w-full text-white font-bold h-11 text-sm shadow-md transition-all gap-2 ${
-                      entryTab === "invoice"
+                    <Button
+                      onClick={handleCheckout}
+                      disabled={cart.length === 0 || submitting || (paymentMethod === "Tunai" && amountPaid < grandTotal)}
+                      className={`w-full text-white font-bold h-11 text-sm shadow-md transition-all gap-2 ${entryTab === "invoice"
                         ? "bg-indigo-600 hover:bg-indigo-700"
                         : "bg-emerald-600 hover:bg-emerald-700"
-                    }`}
-                  >
-                    <CheckCircle className="h-4 w-4" />
-                    <span>
-                      {submitting
-                        ? "Memproses Dokumen..."
-                        : entryTab === "invoice"
-                          ? "Terbitkan & Cetak Invoice (A4)"
-                          : "Terbitkan & Cetak Struk (A6)"}
-                    </span>
-                  </Button>
-                </CardContent>
-              </Card>
+                        }`}
+                    >
+                      <CheckCircle className="h-4 w-4" />
+                      <span>
+                        {submitting
+                          ? "Memproses Dokumen..."
+                          : entryTab === "invoice"
+                            ? "Terbitkan & Cetak Invoice (A4)"
+                            : "Terbitkan & Cetak Struk (A6)"}
+                      </span>
+                    </Button>
+                  </CardContent>
+                </Card>
+              </div>
             </div>
           </div>
-        </div>
         ) : entryTab === "surat_jalan" ? (
           <SuratJalanFormWorkspace
             products={products}
@@ -2170,10 +2084,10 @@ export default function FinancePOS() {
               setPreviewQuotation((prev) =>
                 prev
                   ? {
-                      ...prev,
-                      digital_signature_url: updated.digital_signature_url,
-                      signer_name: updated.signer_name,
-                    }
+                    ...prev,
+                    digital_signature_url: updated.digital_signature_url,
+                    signer_name: updated.signer_name,
+                  }
                   : null
               );
             }
