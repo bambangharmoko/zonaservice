@@ -96,7 +96,7 @@ export default function FinanceExpenses() {
   // Form states
   const [formDate, setFormDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [formTitle, setFormTitle] = useState("");
-  const [formCategory, setFormCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [formCategory, setFormCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [formAmount, setFormAmount] = useState<number>(0);
   const [formNotes, setFormNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);

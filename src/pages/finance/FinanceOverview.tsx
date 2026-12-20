@@ -1190,10 +1190,12 @@ export default function FinanceOverview() {
                                 )}
                                 <span className="font-mono font-semibold">{t.invoiceNumber}</span>
                                 {t.hasAnomaly && (
-                                  <AlertTriangle
-                                    className="h-3.5 w-3.5 text-rose-400"
+                                  <span
                                     title="Terdapat item fisik dengan modal Rp 0 atau margin <= 0"
-                                  />
+                                    className="inline-flex items-center"
+                                  >
+                                    <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                                  </span>
                                 )}
                               </div>
                             </td>

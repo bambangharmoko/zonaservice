@@ -15,6 +15,8 @@ const makeQuotation = (overrides: Partial<FinanceQuotation> = {}): FinanceQuotat
   date: "2026-12-14",
   valid_until: "2099-12-31",
   customer_name: "Budi",
+  customer_phone: "081234567890",
+  items: [],
   device_info: "Asus ROG",
   subtotal: 500000,
   discount_type: "fixed",
