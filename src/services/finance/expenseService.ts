@@ -1,44 +1,25 @@
 import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
-import {
-  assertCurrentUserIsTechnician,
-  buildDocumentPrefix,
-  DEFAULT_FINANCE_SETTINGS,
-  DEFAULT_PRODUCTS,
-  formatDateDDMMYYYY,
-  generateNextSkuForCategory,
-  getDocumentCategoryCode,
-  getLocal,
-  getNextSequenceForPrefix,
-  normalizeLegacyBankSettings,
-  normalizePhoneForMatch,
-  resolveActorIdentities,
-  resolveInvoiceDocumentCategory,
-  resolveInvoiceDocumentFormat,
-  setLocal,
-  STORAGE_KEYS,
-  type DeliveryOrderSourceType,
-  type DocumentCategoryCode,
-  type FinanceDeliveryOrder,
-  type FinanceDeliveryOrderItem,
-  type FinanceExpense,
-  type FinanceInvoice,
-  type FinanceInvoiceItem,
-  type FinanceProduct,
-  type FinanceQuotation,
-  type FinanceQuotationItem,
-  type FinanceSavedCustomer,
-  type FinanceSettings,
-  type FinanceStockLog,
-  type InvoiceDocumentCategory,
-  type InvoiceDocumentFormat,
-  type InvoiceQueryFilters,
-  type InvoiceTransactionType,
-  type TicketSparepart,
-  filterInvoicesByParams,
-} from "./shared";
+import { runSupabaseQuery } from "@/lib/resilientFetch";
+import { type FinanceExpense } from "./shared";
+
+function formatExpenseCloudError(err: any, defaultMsg: string): Error {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "");
+  if (code === "42501" || /permission|policy|row-level security/i.test(msg)) {
+    return new Error(
+      "Akses ditolak: Hanya role Owner atau Finance terverifikasi yang diizinkan mengelola pengeluaran di Supabase."
+    );
+  }
+  if (code === "42P01" || /does not exist|PGRST205/i.test(msg)) {
+    return new Error(
+      "Tabel finance_expenses belum tersedia di Supabase Cloud. Jalankan migrasi SQL terbaru."
+    );
+  }
+  return new Error(msg ? `${defaultMsg}: ${msg}` : defaultMsg);
+}
+
 export const expenseService = {
-  // ─── Expenses ───
+  // ─── Expenses (100% Supabase Cloud-Authoritative) ───
   async getExpenses(): Promise<FinanceExpense[]> {
     try {
       const data = await runSupabaseQuery(async () =>
@@ -47,20 +28,15 @@ export const expenseService = {
           .select("*")
           .order("date", { ascending: false })
       );
-
-      if (data && data.length > 0) {
-        const list = data as unknown as FinanceExpense[];
-        setLocal(STORAGE_KEYS.EXPENSES, list);
-        return list;
-      }
-
-      return getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-    } catch {
-      return getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
+      return (data || []) as unknown as FinanceExpense[];
+    } catch (err: any) {
+      throw formatExpenseCloudError(err, "Gagal memuat data pengeluaran dari Supabase");
     }
   },
 
-  async createExpense(payload: Omit<FinanceExpense, "id" | "created_at" | "updated_at">): Promise<FinanceExpense> {
+  async createExpense(
+    payload: Omit<FinanceExpense, "id" | "created_at" | "updated_at">
+  ): Promise<FinanceExpense> {
     const now = new Date().toISOString();
     const cleanPayload: Record<string, any> = {
       date: payload.date,
@@ -73,52 +49,35 @@ export const expenseService = {
       updated_at: now,
     };
 
-    try {
-      let { data, error } = await supabase
+    let { data, error } = await supabase
+      .from("finance_expenses" as any)
+      .insert([cleanPayload])
+      .select()
+      .single();
+
+    if (error && /source_type|source_ref_key/i.test(error.message || "")) {
+      const { source_type: _st, source_ref_key: _srk, ...legacyPayload } = cleanPayload;
+      const retryRes = await supabase
         .from("finance_expenses" as any)
-        .insert([cleanPayload])
+        .insert([legacyPayload])
         .select()
         .single();
-
-      if (error && /source_type|source_ref_key/i.test(error.message || "")) {
-        const { source_type: _st, source_ref_key: _srk, ...legacyPayload } = cleanPayload;
-        const retryRes = await supabase
-          .from("finance_expenses" as any)
-          .insert([legacyPayload])
-          .select()
-          .single();
-        data = retryRes.data;
-        error = retryRes.error;
-      }
-
-      if (error) throw error;
-      const created: FinanceExpense = {
-        ...(data as unknown as FinanceExpense),
-        source_type: payload.source_type ?? (data as any)?.source_type ?? "manual",
-        source_ref_key: payload.source_ref_key ?? (data as any)?.source_ref_key ?? null,
-      };
-
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      setLocal(STORAGE_KEYS.EXPENSES, [created, ...local.filter((e) => e.id !== created.id)]);
-      return created;
-    } catch {
-      const id = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const newExpense: FinanceExpense = {
-        id,
-        date: payload.date,
-        title: payload.title,
-        category: payload.category,
-        amount: Number(payload.amount),
-        notes: payload.notes ?? null,
-        source_type: payload.source_type ?? "manual",
-        source_ref_key: payload.source_ref_key ?? null,
-        created_at: now,
-        updated_at: now,
-      };
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      setLocal(STORAGE_KEYS.EXPENSES, [newExpense, ...local]);
-      return newExpense;
+      data = retryRes.data;
+      error = retryRes.error;
     }
+
+    if (error) {
+      throw formatExpenseCloudError(error, "Gagal menyimpan pengeluaran ke Supabase");
+    }
+    if (!data) {
+      throw new Error("Server Supabase tidak mengembalikan data pengeluaran yang tersimpan.");
+    }
+
+    return {
+      ...(data as unknown as FinanceExpense),
+      source_type: payload.source_type ?? (data as any)?.source_type ?? "manual",
+      source_ref_key: payload.source_ref_key ?? (data as any)?.source_ref_key ?? null,
+    };
   },
 
   async bulkImportExpenses(
@@ -130,7 +89,11 @@ export const expenseService = {
     const existing = await this.getExpenses();
     const syncedMonths = new Set(
       existing
-        .filter((e) => e.source_type === "payroll_sync" || String(e.source_ref_key || "").startsWith("payroll-"))
+        .filter(
+          (e) =>
+            e.source_type === "payroll_sync" ||
+            String(e.source_ref_key || "").startsWith("payroll-")
+        )
         .map((e) => String(e.date || "").slice(0, 7))
         .filter(Boolean)
     );
@@ -180,54 +143,55 @@ export const expenseService = {
       }
 
       if (error) {
-        if (error.code === "42501" || /permission|policy/i.test(error.message || "")) {
-          throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengimpor pengeluaran.");
-        }
-        throw new Error(error.message || "Gagal menyimpan data import pengeluaran ke database.");
+        throw formatExpenseCloudError(error, "Gagal menyimpan import pengeluaran ke Supabase");
       }
 
       insertedExpenses.push(...((data || []) as unknown as FinanceExpense[]));
     }
-
-    const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-    setLocal(STORAGE_KEYS.EXPENSES, [...insertedExpenses, ...local]);
 
     return insertedExpenses;
   },
 
   async updateExpense(id: string, updates: Partial<FinanceExpense>): Promise<FinanceExpense> {
     const now = new Date().toISOString();
-    try {
-      const { data, error } = await supabase
+    const cleanUpdates: Record<string, any> = {
+      ...updates,
+      updated_at: now,
+    };
+
+    let { data, error } = await supabase
+      .from("finance_expenses" as any)
+      .update(cleanUpdates)
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error && /source_type|source_ref_key/i.test(error.message || "")) {
+      const { source_type: _st, source_ref_key: _srk, ...legacyUpdates } = cleanUpdates;
+      const retry = await supabase
         .from("finance_expenses" as any)
-        .update({ ...updates, updated_at: now })
+        .update(legacyUpdates)
         .eq("id", id)
         .select()
         .single();
-
-      if (error) throw error;
-      const updated = data as unknown as FinanceExpense;
-
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      setLocal(STORAGE_KEYS.EXPENSES, local.map((e) => (e.id === id ? updated : e)));
-      return updated;
-    } catch {
-      const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      const existing = local.find((e) => e.id === id);
-      if (!existing) throw new Error("Pengeluaran tidak ditemukan");
-      const updated: FinanceExpense = { ...existing, ...updates, updated_at: now };
-      setLocal(STORAGE_KEYS.EXPENSES, local.map((e) => (e.id === id ? updated : e)));
-      return updated;
+      data = retry.data;
+      error = retry.error;
     }
+
+    if (error) {
+      throw formatExpenseCloudError(error, "Gagal memperbarui pengeluaran di Supabase");
+    }
+    if (!data) {
+      throw new Error("Pengeluaran tidak ditemukan di database Supabase.");
+    }
+
+    return data as unknown as FinanceExpense;
   },
 
   async deleteExpense(id: string): Promise<void> {
-    try {
-      await supabase.from("finance_expenses" as any).delete().eq("id", id);
-    } catch {
-      // ignore
+    const { error } = await supabase.from("finance_expenses" as any).delete().eq("id", id);
+    if (error) {
+      throw formatExpenseCloudError(error, "Gagal menghapus pengeluaran di Supabase");
     }
-    const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-    setLocal(STORAGE_KEYS.EXPENSES, local.filter((e) => e.id !== id));
   },
 };

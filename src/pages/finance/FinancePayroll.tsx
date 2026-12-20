@@ -126,9 +126,10 @@ export default function FinancePayroll() {
   const [conflictMode, setConflictMode] = useState<"skip" | "overwrite">("overwrite");
   const [importTargetStatus, setImportTargetStatus] = useState<PayrollStatus>("Final");
   const [importingExcel, setImportingExcel] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [empData, payData, expData, setData] = await Promise.all([
         financeService.getEmployees(),
@@ -140,18 +141,44 @@ export default function FinancePayroll() {
       setEntries(payData);
       setExpenses(expData);
       setSettings(setData || DEFAULT_FINANCE_SETTINGS);
+      setCloudError(null);
+    } catch (err: any) {
+      const msg = err?.message || "Gagal memuat data gaji dari database cloud Supabase.";
+      setCloudError(msg);
+      if (!silent) {
+        toast.error(msg);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      void loadData(true);
+    };
+    const handleVisibilityRefresh = () => {
+      if (!document.hidden) {
+        void loadData(true);
+      }
+    };
+    window.addEventListener("focus", handleFocusRefresh);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
+    return () => {
+      window.removeEventListener("focus", handleFocusRefresh);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
+    };
   }, [loadData]);
 
   useRealtimeSync(
     ["finance_employees", "finance_payroll_entries", "finance_expenses", "profiles", "user_roles"],
-    loadData
+    () => {
+      void loadData(true);
+    }
   );
 
   // ─── Employee Filtered List & Actions ───
@@ -557,11 +584,21 @@ export default function FinancePayroll() {
               Master Data Karyawan, Impor Penggajian Dual-Skenario, Cetak Slip Multi-Bulan, dan Sinkronisasi Otomatis ke Biaya Operasional.
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={loadData} disabled={loading} className="gap-1.5 w-fit">
+          <Button variant="outline" size="sm" onClick={() => void loadData(false)} disabled={loading} className="gap-1.5 w-fit">
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Muat Ulang
           </Button>
         </div>
+
+        {cloudError && (
+          <div className="p-3.5 rounded-lg border border-destructive/50 bg-destructive/10 text-destructive text-xs flex items-start gap-2.5 print:hidden">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold">Sinkronisasi Database Cloud Bermasalah</div>
+              <div>{cloudError}</div>
+            </div>
+          </div>
+        )}
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">

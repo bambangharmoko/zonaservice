@@ -1,11 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery } from "@/lib/resilientFetch";
 import {
-  getLocal,
   isEmployeeSalaryConfigured,
   mapStaffRoleToPosition,
-  setLocal,
-  STORAGE_KEYS,
   type FinanceEmployee,
   type FinanceExpense,
   type FinancePayrollEntry,
@@ -30,6 +27,38 @@ export interface PayrollSyncResult {
   updatedCount: number;
   skippedCount: number;
   savedEntries: FinancePayrollEntry[];
+}
+
+export function formatPayrollCloudError(err: any, fallbackMsg: string): Error {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "");
+  if (code === "42501" || /permission|policy|row-level security/i.test(msg)) {
+    return new Error(
+      "Akses ditolak (RLS): Pastikan Anda login dengan akun Owner atau Finance yang terverifikasi."
+    );
+  }
+  if (code === "42P01" || /relation .* does not exist|PGRST205/i.test(msg)) {
+    return new Error(
+      "Tabel penggajian belum tersedia di Supabase Cloud. Jalankan migrasi SQL penggajian terbaru di Supabase SQL Editor."
+    );
+  }
+  if (code === "42703" || /column .* does not exist/i.test(msg)) {
+    return new Error(
+      "Skema kolom penggajian di Supabase belum lengkap. Jalankan file migrasi SQL 20261220120000_payroll_cloud_sync_and_rpc.sql."
+    );
+  }
+  if (code === "23505") {
+    return new Error("Data duplikat terdeteksi di database cloud Supabase.");
+  }
+  if (code === "22P02") {
+    return new Error(
+      "Referensi ID tidak valid untuk database Supabase. Muat ulang halaman agar data tersinkron dengan cloud."
+    );
+  }
+  if (err instanceof Error && msg) {
+    return new Error(`${fallbackMsg}: ${msg}`);
+  }
+  return new Error(fallbackMsg);
 }
 
 export function generateNextEmployeeCode(existing: FinanceEmployee[]): string {
@@ -130,6 +159,44 @@ function normalizeEmployeeRow(raw: any): FinanceEmployee {
   return row;
 }
 
+function normalizePayrollRow(raw: any): FinancePayrollEntry {
+  return {
+    id: String(raw.id),
+    employee_id: String(raw.employee_id),
+    kode_karyawan: String(raw.kode_karyawan || ""),
+    nama_karyawan: String(raw.nama_karyawan || ""),
+    posisi: String(raw.posisi || "Staf"),
+    periode_bulan: String(raw.periode_bulan || ""),
+    gaji_pokok: Number(raw.gaji_pokok) || 0,
+    jam_lembur: Number(raw.jam_lembur) || 0,
+    tarif_lembur_per_jam: Number(raw.tarif_lembur_per_jam) || 0,
+    total_lembur: Number(raw.total_lembur) || 0,
+    tunjangan_bonus: Number(raw.tunjangan_bonus) || 0,
+    hari_izin: Number(raw.hari_izin) || 0,
+    tarif_potongan_izin: Number(raw.tarif_potongan_izin) || 0,
+    total_potongan_izin: Number(raw.total_potongan_izin) || 0,
+    hari_mangkir: Number(raw.hari_mangkir) || 0,
+    tarif_potongan_mangkir: Number(raw.tarif_potongan_mangkir) || 0,
+    total_potongan_mangkir: Number(raw.total_potongan_mangkir) || 0,
+    potongan_lainnya: Number(raw.potongan_lainnya) || 0,
+    total_penerimaan: Number(raw.total_penerimaan) || 0,
+    total_potongan: Number(raw.total_potongan) || 0,
+    total_gaji_bersih: Number(raw.total_gaji_bersih) || 0,
+    metode_pembayaran: String(raw.metode_pembayaran || "Transfer Bank"),
+    info_rekening: raw.info_rekening || null,
+    status: (raw.status || "Draft") as PayrollStatus,
+    tanggal_bayar: raw.tanggal_bayar || null,
+    import_scenario: (raw.import_scenario || "manual") as PayrollImportScenario,
+    expense_id: raw.expense_id || null,
+    catatan: raw.catatan || null,
+    has_discrepancy: Boolean(raw.has_discrepancy),
+    discrepancy_note: raw.discrepancy_note || null,
+    created_by: raw.created_by || null,
+    created_at: raw.created_at || new Date().toISOString(),
+    updated_at: raw.updated_at || new Date().toISOString(),
+  };
+}
+
 export interface StaffAccountSnapshot {
   id: string;
   full_name: string;
@@ -141,8 +208,9 @@ export interface StaffAccountSnapshot {
 const ELIGIBLE_STAFF_ROLES = new Set(["owner", "admin", "finance", "technician"]);
 
 /**
- * Pure helper to merge staff accounts (`profiles` + `user_roles`) into `finance_employees`
- * without ever overwriting Finance's custom payroll configuration or losing non-account staff.
+ * Pure merge helper used when client-side sync runs (plus unit tested).
+ * Never invents persistent fake IDs for cloud storage — inserts carry no `id`
+ * and updates target existing `id` rows.
  */
 export function mergeStaffAccountsWithEmployees(
   staffAccounts: StaffAccountSnapshot[],
@@ -210,19 +278,18 @@ export function mergeStaffAccountsWithEmployees(
         salary_configured: false,
         is_active: true,
       };
-      const localObj = normalizeEmployeeRow({
-        ...newRec,
-        id: `emp-acc-${acc.id.slice(0, 8)}-${Date.now()}`,
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
-      result.push(localObj);
-      byUserId.set(acc.id, localObj);
       toInsert.push(newRec);
+      result.push(
+        normalizeEmployeeRow({
+          ...newRec,
+          id: `pending-${acc.id}`,
+          created_at: nowIso,
+          updated_at: nowIso,
+        })
+      );
     }
   }
 
-  // Account-linked employees whose user account was deleted: mark inactive without deleting historical records
   for (const emp of result) {
     if (emp.user_id && staffAccounts.length > 0 && !activeAccountIds.has(emp.user_id) && emp.is_active) {
       const match = staffAccounts.find((a) => a.id === emp.user_id);
@@ -238,63 +305,52 @@ export function mergeStaffAccountsWithEmployees(
   return { merged: result, toInsert, toUpdate };
 }
 
-function normalizePayrollRow(raw: any): FinancePayrollEntry {
-  return {
-    id: String(raw.id),
-    employee_id: String(raw.employee_id),
-    kode_karyawan: String(raw.kode_karyawan || ""),
-    nama_karyawan: String(raw.nama_karyawan || ""),
-    posisi: String(raw.posisi || "Staf"),
-    periode_bulan: String(raw.periode_bulan || ""),
-    gaji_pokok: Number(raw.gaji_pokok) || 0,
-    jam_lembur: Number(raw.jam_lembur) || 0,
-    tarif_lembur_per_jam: Number(raw.tarif_lembur_per_jam) || 0,
-    total_lembur: Number(raw.total_lembur) || 0,
-    tunjangan_bonus: Number(raw.tunjangan_bonus) || 0,
-    hari_izin: Number(raw.hari_izin) || 0,
-    tarif_potongan_izin: Number(raw.tarif_potongan_izin) || 0,
-    total_potongan_izin: Number(raw.total_potongan_izin) || 0,
-    hari_mangkir: Number(raw.hari_mangkir) || 0,
-    tarif_potongan_mangkir: Number(raw.tarif_potongan_mangkir) || 0,
-    total_potongan_mangkir: Number(raw.total_potongan_mangkir) || 0,
-    potongan_lainnya: Number(raw.potongan_lainnya) || 0,
-    total_penerimaan: Number(raw.total_penerimaan) || 0,
-    total_potongan: Number(raw.total_potongan) || 0,
-    total_gaji_bersih: Number(raw.total_gaji_bersih) || 0,
-    metode_pembayaran: String(raw.metode_pembayaran || "Transfer Bank"),
-    info_rekening: raw.info_rekening || null,
-    status: (raw.status || "Draft") as PayrollStatus,
-    tanggal_bayar: raw.tanggal_bayar || null,
-    import_scenario: (raw.import_scenario || "manual") as PayrollImportScenario,
-    expense_id: raw.expense_id || null,
-    catatan: raw.catatan || null,
-    has_discrepancy: Boolean(raw.has_discrepancy),
-    discrepancy_note: raw.discrepancy_note || null,
-    created_by: raw.created_by || null,
-    created_at: raw.created_at || new Date().toISOString(),
-    updated_at: raw.updated_at || new Date().toISOString(),
-  };
-}
-
 export const payrollService = {
-  // ─── Master Karyawan (Auto-Sync dari Akun Staf + Non-Akun) ───
+  // ─── Master Karyawan (100% Supabase Cloud-Authoritative) ───
   async syncStaffAccounts(): Promise<FinanceEmployee[]> {
-    let baseEmployees = getLocal<FinanceEmployee[]>(STORAGE_KEYS.EMPLOYEES, []).map(normalizeEmployeeRow);
-
+    // 1. Primary path: authoritative SECURITY DEFINER Postgres RPC (works cleanly for both Owner & Finance)
     try {
-      const empRows = await runSupabaseQuery(async () =>
-        supabase
-          .from("finance_employees" as any)
-          .select("*")
-          .order("kode_karyawan", { ascending: true })
+      const { data: rpcRows, error: rpcError } = await supabase.rpc(
+        "sync_and_list_finance_employees" as any
       );
-      if (empRows && empRows.length > 0) {
-        baseEmployees = (empRows as any[]).map(normalizeEmployeeRow);
+      if (!rpcError && Array.isArray(rpcRows)) {
+        return rpcRows.map(normalizeEmployeeRow);
       }
-    } catch {
-      // fall back to local cache
+      if (
+        rpcError &&
+        rpcError.code !== "42883" &&
+        rpcError.code !== "PGRST202" &&
+        !/does not exist/i.test(rpcError.message || "")
+      ) {
+        throw formatPayrollCloudError(
+          rpcError,
+          "Gagal menyinkronkan Master Karyawan dengan Supabase"
+        );
+      }
+    } catch (err: any) {
+      if (
+        err instanceof Error &&
+        err.message &&
+        !err.message.includes("PGRST202") &&
+        !err.message.includes("does not exist")
+      ) {
+        throw err;
+      }
     }
 
+    // 2. Fallback path if RPC is not yet deployed: query finance_employees directly from Supabase
+    const baseData = await runSupabaseQuery(async () =>
+      supabase
+        .from("finance_employees" as any)
+        .select("*")
+        .order("kode_karyawan", { ascending: true })
+    ).catch((err) => {
+      throw formatPayrollCloudError(err, "Gagal membaca Master Karyawan dari Supabase");
+    });
+
+    const baseEmployees = ((baseData || []) as any[]).map(normalizeEmployeeRow);
+
+    // Best-effort client sync for Owner (when profiles/user_roles SELECT is permitted)
     try {
       const [profilesRes, rolesRes] = await Promise.all([
         supabase.from("profiles").select("id, full_name, email, is_approved, requested_role"),
@@ -304,9 +360,9 @@ export const payrollService = {
       const profilesData = profilesRes?.data as any[] | null;
       const rolesData = rolesRes?.data as any[] | null;
 
-      if (profilesData && profilesData.length > 0) {
+      if (profilesData && profilesData.length > 0 && rolesData && rolesData.length > 0) {
         const roleByUserId = new Map<string, string>();
-        for (const r of rolesData || []) {
+        for (const r of rolesData) {
           roleByUserId.set(r.user_id, String(r.role));
         }
 
@@ -318,59 +374,59 @@ export const payrollService = {
           is_approved: Boolean(p.is_approved),
         }));
 
-        const { merged, toInsert, toUpdate } = mergeStaffAccountsWithEmployees(
+        const { toInsert, toUpdate } = mergeStaffAccountsWithEmployees(
           staffSnapshots,
           baseEmployees
         );
 
         if (toInsert.length > 0) {
-          try {
-            const { data: insertedRows, error } = await supabase
-              .from("finance_employees" as any)
-              .upsert(
-                toInsert.map((item) => ({
-                  ...item,
-                  updated_at: new Date().toISOString(),
-                })),
-                { onConflict: "user_id" }
-              )
-              .select();
-            if (!error && insertedRows && insertedRows.length > 0) {
-              const insertedNormalized = (insertedRows as any[]).map(normalizeEmployeeRow);
-              const insertedByUser = new Map(
-                insertedNormalized.map((r) => [r.user_id || r.kode_karyawan, r])
-              );
-              for (let i = 0; i < merged.length; i++) {
-                const key = merged[i].user_id || merged[i].kode_karyawan;
-                if (insertedByUser.has(key)) {
-                  merged[i] = insertedByUser.get(key)!;
-                }
-              }
-            }
-          } catch {
-            // graceful local fallback
+          const { error: upsertErr } = await supabase
+            .from("finance_employees" as any)
+            .upsert(
+              toInsert.map((item) => ({
+                ...item,
+                updated_at: new Date().toISOString(),
+              })),
+              { onConflict: "user_id" }
+            );
+          if (upsertErr) {
+            throw formatPayrollCloudError(
+              upsertErr,
+              "Gagal menyimpan sinkronisasi akun karyawan ke Supabase"
+            );
           }
         }
 
         for (const upd of toUpdate) {
-          try {
-            await supabase
-              .from("finance_employees" as any)
-              .update({ ...upd.updates, updated_at: new Date().toISOString() })
-              .eq("id", upd.id);
-          } catch {
-            // graceful local fallback
+          const { error: updErr } = await supabase
+            .from("finance_employees" as any)
+            .update({ ...upd.updates, updated_at: new Date().toISOString() })
+            .eq("id", upd.id);
+          if (updErr) {
+            throw formatPayrollCloudError(
+              updErr,
+              "Gagal memperbarui sinkronisasi akun karyawan di Supabase"
+            );
           }
         }
 
-        setLocal(STORAGE_KEYS.EMPLOYEES, merged);
-        return merged;
+        if (toInsert.length > 0 || toUpdate.length > 0) {
+          const refreshed = await runSupabaseQuery(async () =>
+            supabase
+              .from("finance_employees" as any)
+              .select("*")
+              .order("kode_karyawan", { ascending: true })
+          );
+          return ((refreshed || []) as any[]).map(normalizeEmployeeRow);
+        }
       }
-    } catch {
-      // profiles/user_roles unavailable in offline/mock environment -> return baseEmployees
+    } catch (err: any) {
+      // Ignore only if RLS restricts Finance from reading raw profiles/user_roles; rethrow real write errors
+      if (err instanceof Error && err.message.startsWith("Gagal")) {
+        throw err;
+      }
     }
 
-    setLocal(STORAGE_KEYS.EMPLOYEES, baseEmployees);
     return baseEmployees;
   },
 
@@ -409,31 +465,20 @@ export const payrollService = {
       updated_at: now,
     };
 
-    try {
-      const { data, error } = await supabase
-        .from("finance_employees" as any)
-        .insert([insertRow])
-        .select()
-        .single();
-      if (error) throw error;
-      const created = normalizeEmployeeRow(data);
-      setLocal(STORAGE_KEYS.EMPLOYEES, [created, ...existing.filter((e) => e.id !== created.id)]);
-      return created;
-    } catch (err: any) {
-      if (err?.code === "42501" || /permission|policy/i.test(err?.message || "")) {
-        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengelola karyawan.");
-      }
-      if (err?.code === "23505") {
-        throw new Error(`Kode karyawan "${kode}" sudah terdaftar.`);
-      }
-      const created: FinanceEmployee = normalizeEmployeeRow({
-        ...insertRow,
-        id: `emp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        created_at: now,
-      });
-      setLocal(STORAGE_KEYS.EMPLOYEES, [created, ...existing]);
-      return created;
+    const { data, error } = await supabase
+      .from("finance_employees" as any)
+      .insert([insertRow])
+      .select()
+      .single();
+
+    if (error) {
+      throw formatPayrollCloudError(error, "Gagal menambahkan karyawan ke Supabase");
     }
+    if (!data) {
+      throw new Error("Server Supabase tidak mengembalikan data karyawan baru.");
+    }
+
+    return normalizeEmployeeRow(data);
   },
 
   async updateEmployee(
@@ -442,7 +487,9 @@ export const payrollService = {
   ): Promise<FinanceEmployee> {
     const existing = await this.getEmployees();
     const target = existing.find((e) => e.id === id);
-    if (!target) throw new Error("Data karyawan tidak ditemukan.");
+    if (!target) {
+      throw new Error("Data karyawan tidak ditemukan di database cloud.");
+    }
 
     if (
       updates.kode_karyawan &&
@@ -474,31 +521,21 @@ export const payrollService = {
     if (updates.nama !== undefined) cleanUpdates.nama = updates.nama.trim();
     if (updates.posisi !== undefined) cleanUpdates.posisi = updates.posisi.trim();
 
-    try {
-      const { data, error } = await supabase
-        .from("finance_employees" as any)
-        .update(cleanUpdates)
-        .eq("id", id)
-        .select()
-        .single();
-      if (error) throw error;
-      const updated = normalizeEmployeeRow(data);
-      setLocal(
-        STORAGE_KEYS.EMPLOYEES,
-        existing.map((e) => (e.id === id ? updated : e))
-      );
-      return updated;
-    } catch (err: any) {
-      if (err?.code === "42501" || /permission|policy/i.test(err?.message || "")) {
-        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengubah data karyawan.");
-      }
-      const updated = normalizeEmployeeRow({ ...target, ...cleanUpdates });
-      setLocal(
-        STORAGE_KEYS.EMPLOYEES,
-        existing.map((e) => (e.id === id ? updated : e))
-      );
-      return updated;
+    const { data, error } = await supabase
+      .from("finance_employees" as any)
+      .update(cleanUpdates)
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error) {
+      throw formatPayrollCloudError(error, "Gagal menyimpan perubahan gaji/karyawan ke Supabase");
     }
+    if (!data) {
+      throw new Error("Pembaruan tidak tersimpan (data karyawan tidak ditemukan atau diblokir RLS).");
+    }
+
+    return normalizeEmployeeRow(data);
   },
 
   async deleteEmployee(id: string): Promise<void> {
@@ -508,30 +545,23 @@ export const payrollService = {
         "Karyawan sudah memiliki riwayat penggajian. Nonaktifkan status karyawan agar historis slip gaji tetap utuh."
       );
     }
-    try {
-      const { error } = await supabase
-        .from("finance_employees" as any)
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
-    } catch (err: any) {
-      if (err?.code === "23503") {
+
+    const { error } = await supabase
+      .from("finance_employees" as any)
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      if (error.code === "23503") {
         throw new Error(
           "Karyawan sudah memiliki riwayat penggajian di database. Nonaktifkan status karyawan saja."
         );
       }
-      if (err?.code === "42501") {
-        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menghapus karyawan.");
-      }
+      throw formatPayrollCloudError(error, "Gagal menghapus karyawan dari Supabase");
     }
-    const local = getLocal<FinanceEmployee[]>(STORAGE_KEYS.EMPLOYEES, []);
-    setLocal(
-      STORAGE_KEYS.EMPLOYEES,
-      local.filter((e) => e.id !== id)
-    );
   },
 
-  // ─── Penggajian Bulanan ───
+  // ─── Penggajian Bulanan (100% Supabase Cloud-Authoritative) ───
   async getPayrollEntries(periodeBulan?: string): Promise<FinancePayrollEntry[]> {
     try {
       const data = await runSupabaseQuery(async () => {
@@ -545,22 +575,9 @@ export const payrollService = {
         }
         return query;
       });
-      if (data && data.length > 0) {
-        const normalized = (data as any[]).map(normalizePayrollRow);
-        if (!periodeBulan) {
-          setLocal(STORAGE_KEYS.PAYROLL_ENTRIES, normalized);
-        } else {
-          const prevAll = getLocal<FinancePayrollEntry[]>(STORAGE_KEYS.PAYROLL_ENTRIES, []);
-          const otherMonths = prevAll.filter((p) => p.periode_bulan !== periodeBulan);
-          setLocal(STORAGE_KEYS.PAYROLL_ENTRIES, [...normalized, ...otherMonths]);
-        }
-        return normalized;
-      }
-      const cached = getLocal<FinancePayrollEntry[]>(STORAGE_KEYS.PAYROLL_ENTRIES, []);
-      return periodeBulan ? cached.filter((p) => p.periode_bulan === periodeBulan) : cached;
-    } catch {
-      const cached = getLocal<FinancePayrollEntry[]>(STORAGE_KEYS.PAYROLL_ENTRIES, []);
-      return periodeBulan ? cached.filter((p) => p.periode_bulan === periodeBulan) : cached;
+      return ((data || []) as any[]).map(normalizePayrollRow);
+    } catch (err: any) {
+      throw formatPayrollCloudError(err, "Gagal membaca data penggajian dari Supabase");
     }
   },
 
@@ -606,12 +623,13 @@ export const payrollService = {
     const syncTitle = `Gaji Karyawan Periode ${periodeBulan} (${eligible.length} Staf)`;
     const syncNotes = `Sinkron otomatis dari modul Kelola Gaji & Karyawan • Periode ${periodeBulan} • Dibayar: ${paidCount}, Final: ${finalCount} • Total Take Home Pay: Rp ${totalGajiBulan.toLocaleString("id-ID")}`;
 
+    let syncedExpense: FinanceExpense;
     if (existingSynced.length > 0) {
       const [primary, ...duplicates] = existingSynced;
       for (const dup of duplicates) {
         await expenseService.deleteExpense(dup.id);
       }
-      const updated = await expenseService.updateExpense(primary.id, {
+      syncedExpense = await expenseService.updateExpense(primary.id, {
         date: syncDate,
         title: syncTitle,
         category: "Gaji Karyawan",
@@ -620,18 +638,33 @@ export const payrollService = {
         source_type: "payroll_sync",
         source_ref_key: sourceRefKey,
       });
-      return updated;
+    } else {
+      syncedExpense = await expenseService.createExpense({
+        date: syncDate,
+        title: syncTitle,
+        category: "Gaji Karyawan",
+        amount: totalGajiBulan,
+        notes: syncNotes,
+        source_type: "payroll_sync",
+        source_ref_key: sourceRefKey,
+      });
     }
 
-    return await expenseService.createExpense({
-      date: syncDate,
-      title: syncTitle,
-      category: "Gaji Karyawan",
-      amount: totalGajiBulan,
-      notes: syncNotes,
-      source_type: "payroll_sync",
-      source_ref_key: sourceRefKey,
-    });
+    // Stamp expense_id reference on synced payroll rows in cloud DB
+    if (syncedExpense?.id) {
+      const idsToLink = eligible
+        .filter((e) => e.expense_id !== syncedExpense.id)
+        .map((e) => e.id);
+      if (idsToLink.length > 0) {
+        await supabase
+          .from("finance_payroll_entries" as any)
+          .update({ expense_id: syncedExpense.id, updated_at: new Date().toISOString() })
+          .in("id", idsToLink)
+          .then(() => undefined, () => undefined);
+      }
+    }
+
+    return syncedExpense;
   },
 
   async upsertPayrollEntries(
@@ -714,62 +747,40 @@ export const payrollService = {
     }
 
     const savedEntries: FinancePayrollEntry[] = [];
-    let currentLocal = [...existingAll];
 
     if (toInsert.length > 0) {
-      try {
-        const { data, error } = await supabase
-          .from("finance_payroll_entries" as any)
-          .upsert(toInsert, { onConflict: "employee_id,periode_bulan" })
-          .select();
-        if (error) throw error;
-        const rows = ((data || []) as any[]).map(normalizePayrollRow);
-        savedEntries.push(...rows);
-        const savedKeys = new Set(rows.map((r) => `${r.employee_id}::${r.periode_bulan}`));
-        currentLocal = [
-          ...rows,
-          ...currentLocal.filter((r) => !savedKeys.has(`${r.employee_id}::${r.periode_bulan}`)),
-        ];
-      } catch (err: any) {
-        if (err?.code === "42501") {
-          throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menyimpan data penggajian.");
-        }
-        const fallbackRows = toInsert.map((row, idx) =>
-          normalizePayrollRow({
-            ...row,
-            id: `pay-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-            created_at: now,
-          })
-        );
-        savedEntries.push(...fallbackRows);
-        currentLocal = [...fallbackRows, ...currentLocal];
+      const { data, error } = await supabase
+        .from("finance_payroll_entries" as any)
+        .upsert(toInsert, { onConflict: "employee_id,periode_bulan" })
+        .select();
+
+      if (error) {
+        throw formatPayrollCloudError(error, "Gagal menyimpan data penggajian ke Supabase");
       }
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Server Supabase tidak mengembalikan konfirmasi data penggajian yang tersimpan."
+        );
+      }
+      savedEntries.push(...((data as any[]).map(normalizePayrollRow)));
     }
 
     for (const upd of toUpdate) {
-      try {
-        const { data, error } = await supabase
-          .from("finance_payroll_entries" as any)
-          .update(upd.payload)
-          .eq("id", upd.id)
-          .select()
-          .single();
-        if (error) throw error;
-        const updated = normalizePayrollRow(data);
-        savedEntries.push(updated);
-        currentLocal = currentLocal.map((r) => (r.id === upd.id ? updated : r));
-      } catch (err: any) {
-        if (err?.code === "42501") {
-          throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan memperbarui data penggajian.");
-        }
-        const prev = currentLocal.find((r) => r.id === upd.id);
-        const updated = normalizePayrollRow({ ...prev, ...upd.payload, id: upd.id });
-        savedEntries.push(updated);
-        currentLocal = currentLocal.map((r) => (r.id === upd.id ? updated : r));
-      }
-    }
+      const { data, error } = await supabase
+        .from("finance_payroll_entries" as any)
+        .update(upd.payload)
+        .eq("id", upd.id)
+        .select()
+        .single();
 
-    setLocal(STORAGE_KEYS.PAYROLL_ENTRIES, currentLocal);
+      if (error) {
+        throw formatPayrollCloudError(error, "Gagal memperbarui data penggajian di Supabase");
+      }
+      if (!data) {
+        throw new Error("Gagal memperbarui data penggajian: entri tidak ditemukan di cloud.");
+      }
+      savedEntries.push(normalizePayrollRow(data));
+    }
 
     const syncedPeriods: string[] = [];
     for (const period of affectedPeriods) {
@@ -790,63 +801,44 @@ export const payrollService = {
     id: string,
     updates: Partial<PayrollUpsertInput>
   ): Promise<FinancePayrollEntry> {
-    const all = await this.getPayrollEntries();
-    const target = all.find((p) => p.id === id);
-    if (!target) throw new Error("Data penggajian tidak ditemukan.");
-
     const now = new Date().toISOString();
     const merged: Record<string, any> = {
       ...updates,
       updated_at: now,
     };
 
-    try {
-      const { data, error } = await supabase
-        .from("finance_payroll_entries" as any)
-        .update(merged)
-        .eq("id", id)
-        .select()
-        .single();
-      if (error) throw error;
-      const updated = normalizePayrollRow(data);
-      setLocal(
-        STORAGE_KEYS.PAYROLL_ENTRIES,
-        all.map((p) => (p.id === id ? updated : p))
-      );
-      await this.syncMonthlyPayrollToExpense(updated.periode_bulan);
-      return updated;
-    } catch (err: any) {
-      if (err?.code === "42501") {
-        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengubah status gaji.");
-      }
-      const updated = normalizePayrollRow({ ...target, ...merged });
-      setLocal(
-        STORAGE_KEYS.PAYROLL_ENTRIES,
-        all.map((p) => (p.id === id ? updated : p))
-      );
-      await this.syncMonthlyPayrollToExpense(updated.periode_bulan);
-      return updated;
+    const { data, error } = await supabase
+      .from("finance_payroll_entries" as any)
+      .update(merged)
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error) {
+      throw formatPayrollCloudError(error, "Gagal memperbarui status/nominal gaji di Supabase");
     }
+    if (!data) {
+      throw new Error("Data penggajian tidak ditemukan di database cloud.");
+    }
+
+    const updated = normalizePayrollRow(data);
+    await this.syncMonthlyPayrollToExpense(updated.periode_bulan);
+    return updated;
   },
 
   async deletePayrollEntry(id: string): Promise<void> {
     const all = await this.getPayrollEntries();
     const target = all.find((p) => p.id === id);
-    try {
-      const { error } = await supabase
-        .from("finance_payroll_entries" as any)
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
-    } catch (err: any) {
-      if (err?.code === "42501") {
-        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menghapus data penggajian.");
-      }
+
+    const { error } = await supabase
+      .from("finance_payroll_entries" as any)
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      throw formatPayrollCloudError(error, "Gagal menghapus data penggajian dari Supabase");
     }
-    setLocal(
-      STORAGE_KEYS.PAYROLL_ENTRIES,
-      all.filter((p) => p.id !== id)
-    );
+
     if (target?.periode_bulan) {
       await this.syncMonthlyPayrollToExpense(target.periode_bulan);
     }

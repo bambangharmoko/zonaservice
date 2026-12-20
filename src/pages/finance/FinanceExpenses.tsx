@@ -106,8 +106,11 @@ export default function FinanceExpenses() {
     try {
       const data = await financeService.getExpenses();
       setExpenses(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load expenses:", err);
+      if (!silent) {
+        toast.error(err?.message || "Gagal memuat data pengeluaran dari database cloud.");
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -115,6 +118,20 @@ export default function FinanceExpenses() {
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleVisibilityRefresh = () => {
+      if (!document.hidden) {
+        void loadData(true);
+      }
+    };
+    window.addEventListener("focus", handleVisibilityRefresh);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
+    return () => {
+      window.removeEventListener("focus", handleVisibilityRefresh);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
+    };
   }, [loadData]);
 
   useRealtimeSync(["finance_expenses"], () => {

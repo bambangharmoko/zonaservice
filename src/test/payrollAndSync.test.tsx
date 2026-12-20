@@ -41,21 +41,158 @@ if (typeof window !== "undefined") {
   });
 }
 
+// In-memory Supabase Cloud DB mock (simulates authoritative cloud persistence & error injection)
+const cloudTables: Record<string, any[]> = {
+  finance_employees: [],
+  finance_payroll_entries: [],
+  finance_expenses: [],
+  profiles: [],
+  user_roles: [],
+};
+let injectedError: { table?: string; error: any } | null = null;
+
+function applyFilters(rows: any[], eqFilters: Array<[string, any]>, inFilters: Array<[string, any[]]>) {
+  return rows.filter((row) => {
+    for (const [k, v] of eqFilters) {
+      if (row[k] !== v) return false;
+    }
+    for (const [k, vals] of inFilters) {
+      if (!vals.includes(row[k])) return false;
+    }
+    return true;
+  });
+}
+
 vi.mock("@/integrations/supabase/client", () => {
-  const offlineChain: any = {
-    select: () => offlineChain,
-    insert: () => offlineChain,
-    upsert: () => offlineChain,
-    update: () => offlineChain,
-    delete: () => offlineChain,
-    eq: () => offlineChain,
-    order: () => offlineChain,
-    single: () => Promise.resolve({ data: null, error: { message: "offline-test" } }),
-    then: (resolve: any) => resolve({ data: null, error: { message: "offline-test" } }),
+  const createBuilder = (table: string) => {
+    let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
+    let payloadRows: any[] = [];
+    let updatePatch: Record<string, any> = {};
+    let conflictKey = "";
+    const eqFilters: Array<[string, any]> = [];
+    const inFilters: Array<[string, any[]]> = [];
+    let wantSingle = false;
+
+    const execute = async () => {
+      if (injectedError && (!injectedError.table || injectedError.table === table)) {
+        return { data: null, error: injectedError.error };
+      }
+      const store = (cloudTables[table] = cloudTables[table] || []);
+      const now = new Date().toISOString();
+
+      if (op === "select") {
+        const matched = applyFilters(store, eqFilters, inFilters).map((r) => ({ ...r }));
+        return { data: wantSingle ? matched[0] || null : matched, error: null };
+      }
+
+      if (op === "insert") {
+        const created = payloadRows.map((row, idx) => ({
+          ...row,
+          id: row.id || `uuid-${table}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          created_at: row.created_at || now,
+          updated_at: row.updated_at || now,
+        }));
+        store.unshift(...created);
+        return { data: wantSingle ? created[0] : created, error: null };
+      }
+
+      if (op === "upsert") {
+        const keys = conflictKey.split(",").map((k) => k.trim()).filter(Boolean);
+        const out: any[] = [];
+        for (let idx = 0; idx < payloadRows.length; idx++) {
+          const row = payloadRows[idx];
+          const existingIdx = keys.length
+            ? store.findIndex((r) => keys.every((k) => r[k] === row[k]))
+            : -1;
+          if (existingIdx >= 0) {
+            store[existingIdx] = { ...store[existingIdx], ...row, updated_at: now };
+            out.push({ ...store[existingIdx] });
+          } else {
+            const newRow = {
+              ...row,
+              id: row.id || `uuid-${table}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              created_at: row.created_at || now,
+              updated_at: now,
+            };
+            store.push(newRow);
+            out.push({ ...newRow });
+          }
+        }
+        return { data: wantSingle ? out[0] : out, error: null };
+      }
+
+      if (op === "update") {
+        const updatedRows: any[] = [];
+        for (let i = 0; i < store.length; i++) {
+          if (applyFilters([store[i]], eqFilters, inFilters).length > 0) {
+            store[i] = { ...store[i], ...updatePatch, updated_at: now };
+            updatedRows.push({ ...store[i] });
+          }
+        }
+        return { data: wantSingle ? updatedRows[0] || null : updatedRows, error: null };
+      }
+
+      if (op === "delete") {
+        const remaining = store.filter((r) => applyFilters([r], eqFilters, inFilters).length === 0);
+        cloudTables[table] = remaining;
+        return { data: null, error: null };
+      }
+
+      return { data: null, error: null };
+    };
+
+    const builder: any = {
+      select: () => builder,
+      insert: (rows: any | any[]) => {
+        op = "insert";
+        payloadRows = Array.isArray(rows) ? rows : [rows];
+        return builder;
+      },
+      upsert: (rows: any | any[], opts?: { onConflict?: string }) => {
+        op = "upsert";
+        payloadRows = Array.isArray(rows) ? rows : [rows];
+        conflictKey = opts?.onConflict || "";
+        return builder;
+      },
+      update: (patch: Record<string, any>) => {
+        op = "update";
+        updatePatch = patch;
+        return builder;
+      },
+      delete: () => {
+        op = "delete";
+        return builder;
+      },
+      eq: (col: string, val: any) => {
+        eqFilters.push([col, val]);
+        return builder;
+      },
+      in: (col: string, vals: any[]) => {
+        inFilters.push([col, vals]);
+        return builder;
+      },
+      order: () => builder,
+      single: () => {
+        wantSingle = true;
+        return execute();
+      },
+      then: (resolve: any, reject: any) => execute().then(resolve, reject),
+    };
+    return builder;
   };
+
   return {
     supabase: {
-      from: () => offlineChain,
+      from: (table: string) => createBuilder(table),
+      rpc: (fnName: string) => {
+        if (fnName === "sync_and_list_finance_employees") {
+          return Promise.resolve({
+            data: null,
+            error: { code: "PGRST202", message: "function does not exist in mock" },
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      },
       auth: {
         getUser: () => Promise.resolve({ data: { user: null } }),
         getSession: () => Promise.resolve({ data: { session: null } }),
@@ -131,8 +268,13 @@ const SAMPLE_EMPLOYEES: FinanceEmployee[] = [
 
 describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
   beforeEach(() => {
-    localStorage.clear();
-    localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(SAMPLE_EMPLOYEES));
+    memStorage.clear();
+    injectedError = null;
+    cloudTables.finance_employees = SAMPLE_EMPLOYEES.map((e) => ({ ...e }));
+    cloudTables.finance_payroll_entries = [];
+    cloudTables.finance_expenses = [];
+    cloudTables.profiles = [];
+    cloudTables.user_roles = [];
   });
 
   it("Scenario 1 (Data Mentah): generates 3-sheet dropdown template & auto-calculates from Master Karyawan", async () => {
@@ -699,5 +841,45 @@ describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
     expect(dropdownChoices.some((c) => c.includes("Pak Bos"))).toBe(false);
     expect(dropdownChoices.some((c) => c.includes("Andi Senior"))).toBe(true);
     expect(dropdownChoices.some((c) => c.includes("Rina Finance"))).toBe(true);
+  });
+
+  it("Persists employee & payroll updates strictly in Supabase cloud (zero silent localStorage fallback) & rejects explicitly on RLS error", async () => {
+    // 1. Update employee salary and verify another device fetch sees the updated cloud values (NOT localStorage)
+    const updatedEmp = await payrollService.updateEmployee("emp-1", {
+      gaji_pokok: 4250000,
+      tarif_lembur_per_jam: 35000,
+    });
+    expect(updatedEmp.gaji_pokok).toBe(4250000);
+    expect(memStorage.getItem(STORAGE_KEYS.EMPLOYEES)).toBeNull();
+
+    const refetchedFromCloud = await payrollService.getEmployees();
+    const emp1OnOtherDevice = refetchedFromCloud.find((e) => e.id === "emp-1")!;
+    expect(emp1OnOtherDevice.gaji_pokok).toBe(4250000);
+    expect(emp1OnOtherDevice.tarif_lembur_per_jam).toBe(35000);
+
+    // 2. Inject RLS error -> updateEmployee & upsertPayrollEntries MUST reject loudly instead of saving locally
+    injectedError = {
+      table: "finance_employees",
+      error: { code: "42501", message: "permission denied by row-level security policy" },
+    };
+    await expect(
+      payrollService.updateEmployee("emp-1", { gaji_pokok: 9999999 })
+    ).rejects.toThrow(/Akses ditolak/i);
+
+    injectedError = null;
+    const afterFailedUpdate = await payrollService.getEmployees();
+    expect(afterFailedUpdate.find((e) => e.id === "emp-1")!.gaji_pokok).toBe(4250000);
+
+    // 3. Verify cloud-sync SQL migration grants, RPC & Realtime publication
+    const cloudSyncSql = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261220120000_payroll_cloud_sync_and_rpc.sql"
+      ),
+      "utf8"
+    );
+    expect(cloudSyncSql).toContain("sync_and_list_finance_employees");
+    expect(cloudSyncSql).toContain("is_finance_or_owner");
+    expect(cloudSyncSql).toContain("ALTER PUBLICATION supabase_realtime ADD TABLE");
   });
 });
