@@ -13,7 +13,6 @@ import {
   Receipt,
   Package,
   ArrowDownRight,
-  FileSpreadsheet,
   DollarSign,
   FileText,
   Wifi,
@@ -45,7 +44,6 @@ const financeNavItems = [
   { label: "Kelola Pelanggan", path: "/dashboard/finance/customers", icon: Users, roles: ["owner", "finance"] as const },
   { label: "Stok Barang", path: "/dashboard/finance/inventory", icon: Package, roles: ["owner", "finance"] as const },
   { label: "Pengeluaran", path: "/dashboard/finance/expenses", icon: ArrowDownRight, roles: ["owner", "finance"] as const },
-  { label: "Laporan Ringkas", path: "/dashboard/finance/reports", icon: FileSpreadsheet, roles: ["owner", "finance"] as const },
 ];
 
 const adsNavItems = [

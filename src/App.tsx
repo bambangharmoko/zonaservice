@@ -34,7 +34,6 @@ const FinancePOS = lazyWithRetry(() => import("./pages/finance/FinancePOS"));
 const FinanceDocuments = lazyWithRetry(() => import("./pages/finance/FinanceDocuments"));
 const FinanceInventory = lazyWithRetry(() => import("./pages/finance/FinanceInventory"));
 const FinanceExpenses = lazyWithRetry(() => import("./pages/finance/FinanceExpenses"));
-const FinanceReports = lazyWithRetry(() => import("./pages/finance/FinanceReports"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient({
@@ -86,7 +85,7 @@ const App = () => (
                 <Route path="/dashboard/finance/customers" element={<ProtectedRoute><FinanceRoute><CustomerManagement /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/inventory" element={<ProtectedRoute><FinanceRoute><FinanceInventory /></FinanceRoute></ProtectedRoute>} />
                 <Route path="/dashboard/finance/expenses" element={<ProtectedRoute><FinanceRoute><FinanceExpenses /></FinanceRoute></ProtectedRoute>} />
-                <Route path="/dashboard/finance/reports" element={<ProtectedRoute><FinanceRoute><FinanceReports /></FinanceRoute></ProtectedRoute>} />
+                <Route path="/dashboard/finance/reports" element={<ProtectedRoute><FinanceRoute><Navigate to="/dashboard/finance" replace /></FinanceRoute></ProtectedRoute>} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
