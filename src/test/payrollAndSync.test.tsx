@@ -83,6 +83,7 @@ import {
 } from "@/components/finance/PayslipPrintSection";
 import {
   expenseService,
+  isEmployeeSalaryConfigured,
   payrollService,
   STORAGE_KEYS,
   type FinanceEmployee,
@@ -90,7 +91,10 @@ import {
   type FinanceInvoice,
   type FinancePayrollEntry,
 } from "@/services/financeService";
-import { computePayrollEntryAmounts } from "@/services/finance/payrollService";
+import {
+  computePayrollEntryAmounts,
+  mergeStaffAccountsWithEmployees,
+} from "@/services/finance/payrollService";
 
 const SAMPLE_EMPLOYEES: FinanceEmployee[] = [
   {
@@ -629,5 +633,71 @@ describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
     expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_employees");
     expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_payroll_entries");
     expect(sqlSrc).toContain("ur.role IN ('owner'::app_role, 'finance'::app_role)");
+
+    const integSql = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261220110000_integrate_payroll_with_staff_accounts.sql"
+      ),
+      "utf8"
+    );
+    expect(integSql).toContain("ADD COLUMN IF NOT EXISTS user_id UUID");
+    expect(integSql).toContain("ADD COLUMN IF NOT EXISTS ikut_penggajian BOOLEAN");
+    expect(integSql).toContain("sync_staff_account_to_payroll");
+    expect(integSql).toContain("trg_profiles_sync_payroll");
+    expect(integSql).toContain("trg_user_roles_sync_payroll");
+  });
+
+  it("Auto-integrates approved staff accounts, preserves custom salary rates, and excludes ikut_penggajian=false from Excel dropdowns", async () => {
+    const accounts = [
+      { id: "uid-owner", full_name: "Pak Bos", email: "owner@zona.id", role: "owner", is_approved: true },
+      { id: "uid-tech1", full_name: "Andi Teknisi", email: "andi@zona.id", role: "technician", is_approved: true },
+      { id: "uid-pend", full_name: "Calon User", email: "pending@zona.id", role: "pending", is_approved: false },
+    ];
+
+    const step1 = mergeStaffAccountsWithEmployees(accounts, []);
+    expect(step1.merged).toHaveLength(2);
+    const techRow = step1.merged.find((e) => e.user_id === "uid-tech1")!;
+    expect(techRow.posisi).toBe("Teknisi");
+    expect(isEmployeeSalaryConfigured(techRow)).toBe(false);
+    expect(techRow.ikut_penggajian).toBe(true);
+
+    // Finance configures salary for tech1 and excludes Owner from monthly payroll
+    const ownerRow = step1.merged.find((e) => e.user_id === "uid-owner")!;
+    ownerRow.ikut_penggajian = false;
+    ownerRow.salary_configured = true;
+    techRow.gaji_pokok = 3200000;
+    techRow.salary_configured = true;
+
+    // Staff account updated in UserManagement + new finance account added
+    const updatedAccounts = [
+      { id: "uid-owner", full_name: "Pak Bos", email: "owner@zona.id", role: "owner", is_approved: true },
+      { id: "uid-tech1", full_name: "Andi Senior", email: "andi.new@zona.id", role: "admin", is_approved: true },
+      { id: "uid-fin", full_name: "Rina Finance", email: "rina@zona.id", role: "finance", is_approved: true },
+    ];
+
+    const step2 = mergeStaffAccountsWithEmployees(updatedAccounts, [ownerRow, techRow]);
+    expect(step2.merged).toHaveLength(3);
+    const updatedTech = step2.merged.find((e) => e.user_id === "uid-tech1")!;
+    expect(updatedTech.nama).toBe("Andi Senior");
+    expect(updatedTech.posisi).toBe("Admin");
+    expect(updatedTech.gaji_pokok).toBe(3200000); // preserved!
+    const keptOwner = step2.merged.find((e) => e.user_id === "uid-owner")!;
+    expect(keptOwner.ikut_penggajian).toBe(false); // preserved!
+
+    // Excel template dropdown must exclude Owner (ikut_penggajian = false)
+    const tplBuf = await buildRawPayrollTemplateBuffer(step2.merged, {
+      referenceDate: new Date("2026-12-10T00:00:00Z"),
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(tplBuf);
+    const refWs = wb.getWorksheet("Referensi_Opsi")!;
+    const dropdownChoices: string[] = [];
+    refWs.getColumn("B").eachCell((cell, rowNum) => {
+      if (rowNum > 1 && cell.value) dropdownChoices.push(String(cell.value));
+    });
+    expect(dropdownChoices.some((c) => c.includes("Pak Bos"))).toBe(false);
+    expect(dropdownChoices.some((c) => c.includes("Andi Senior"))).toBe(true);
+    expect(dropdownChoices.some((c) => c.includes("Rina Finance"))).toBe(true);
   });
 });

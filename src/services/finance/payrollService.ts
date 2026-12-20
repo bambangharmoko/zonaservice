@@ -2,6 +2,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery } from "@/lib/resilientFetch";
 import {
   getLocal,
+  isEmployeeSalaryConfigured,
+  mapStaffRoleToPosition,
   setLocal,
   STORAGE_KEYS,
   type FinanceEmployee,
@@ -102,10 +104,12 @@ export function computePayrollEntryAmounts(params: {
 }
 
 function normalizeEmployeeRow(raw: any): FinanceEmployee {
-  return {
+  const row: FinanceEmployee = {
     id: String(raw.id),
+    user_id: raw.user_id || null,
     kode_karyawan: String(raw.kode_karyawan || ""),
     nama: String(raw.nama || ""),
+    email: raw.email || null,
     posisi: String(raw.posisi || "Staf"),
     gaji_pokok: Number(raw.gaji_pokok) || 0,
     tarif_lembur_per_jam: Number(raw.tarif_lembur_per_jam) || 0,
@@ -113,11 +117,125 @@ function normalizeEmployeeRow(raw: any): FinanceEmployee {
     potongan_mangkir_per_hari: Number(raw.potongan_mangkir_per_hari) || 0,
     metode_pembayaran: String(raw.metode_pembayaran || "Transfer Bank"),
     info_rekening: raw.info_rekening || null,
+    ikut_penggajian: raw.ikut_penggajian !== false,
+    salary_configured: Boolean(raw.salary_configured),
     is_active: raw.is_active !== false,
     created_by: raw.created_by || null,
     created_at: raw.created_at || new Date().toISOString(),
     updated_at: raw.updated_at || new Date().toISOString(),
   };
+  if (!row.salary_configured && isEmployeeSalaryConfigured(row)) {
+    row.salary_configured = true;
+  }
+  return row;
+}
+
+export interface StaffAccountSnapshot {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  is_approved: boolean;
+}
+
+const ELIGIBLE_STAFF_ROLES = new Set(["owner", "admin", "finance", "technician"]);
+
+/**
+ * Pure helper to merge staff accounts (`profiles` + `user_roles`) into `finance_employees`
+ * without ever overwriting Finance's custom payroll configuration or losing non-account staff.
+ */
+export function mergeStaffAccountsWithEmployees(
+  staffAccounts: StaffAccountSnapshot[],
+  existingEmployees: FinanceEmployee[],
+  nowIso = new Date().toISOString()
+): {
+  merged: FinanceEmployee[];
+  toInsert: Array<Omit<FinanceEmployee, "id" | "created_at" | "updated_at">>;
+  toUpdate: Array<{ id: string; updates: Partial<FinanceEmployee> }>;
+} {
+  const result = existingEmployees.map(normalizeEmployeeRow);
+  const byUserId = new Map<string, FinanceEmployee>();
+  for (const emp of result) {
+    if (emp.user_id) byUserId.set(emp.user_id, emp);
+  }
+
+  const activeAccountIds = new Set<string>();
+  const toInsert: Array<Omit<FinanceEmployee, "id" | "created_at" | "updated_at">> = [];
+  const toUpdate: Array<{ id: string; updates: Partial<FinanceEmployee> }> = [];
+
+  for (const acc of staffAccounts) {
+    const roleLower = String(acc.role || "").trim().toLowerCase();
+    const isEligible = Boolean(acc.is_approved) && ELIGIBLE_STAFF_ROLES.has(roleLower);
+    const existing = byUserId.get(acc.id);
+
+    if (!isEligible) {
+      if (existing && existing.is_active) {
+        existing.is_active = false;
+        existing.updated_at = nowIso;
+        toUpdate.push({ id: existing.id, updates: { is_active: false } });
+      }
+      continue;
+    }
+
+    activeAccountIds.add(acc.id);
+    const mappedName = (acc.full_name || "").trim() || acc.email || "Staf ZONTRA";
+    const mappedPos = mapStaffRoleToPosition(roleLower);
+
+    if (existing) {
+      const updates: Partial<FinanceEmployee> = {};
+      if (existing.nama !== mappedName) updates.nama = mappedName;
+      if ((existing.email || "") !== (acc.email || "")) updates.email = acc.email || null;
+      if (existing.posisi !== mappedPos) updates.posisi = mappedPos;
+      if (!existing.is_active) updates.is_active = true;
+
+      if (Object.keys(updates).length > 0) {
+        Object.assign(existing, updates, { updated_at: nowIso });
+        toUpdate.push({ id: existing.id, updates });
+      }
+    } else {
+      const nextCode = generateNextEmployeeCode(result);
+      const newRec: Omit<FinanceEmployee, "id" | "created_at" | "updated_at"> = {
+        user_id: acc.id,
+        kode_karyawan: nextCode,
+        nama: mappedName,
+        email: acc.email || null,
+        posisi: mappedPos,
+        gaji_pokok: 0,
+        tarif_lembur_per_jam: 0,
+        potongan_izin_per_hari: 0,
+        potongan_mangkir_per_hari: 0,
+        metode_pembayaran: "Transfer Bank",
+        info_rekening: null,
+        ikut_penggajian: true,
+        salary_configured: false,
+        is_active: true,
+      };
+      const localObj = normalizeEmployeeRow({
+        ...newRec,
+        id: `emp-acc-${acc.id.slice(0, 8)}-${Date.now()}`,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+      result.push(localObj);
+      byUserId.set(acc.id, localObj);
+      toInsert.push(newRec);
+    }
+  }
+
+  // Account-linked employees whose user account was deleted: mark inactive without deleting historical records
+  for (const emp of result) {
+    if (emp.user_id && staffAccounts.length > 0 && !activeAccountIds.has(emp.user_id) && emp.is_active) {
+      const match = staffAccounts.find((a) => a.id === emp.user_id);
+      if (!match) {
+        emp.is_active = false;
+        emp.updated_at = nowIso;
+        toUpdate.push({ id: emp.id, updates: { is_active: false } });
+      }
+    }
+  }
+
+  result.sort((a, b) => a.kode_karyawan.localeCompare(b.kode_karyawan, "id"));
+  return { merged: result, toInsert, toUpdate };
 }
 
 function normalizePayrollRow(raw: any): FinancePayrollEntry {
@@ -148,6 +266,7 @@ function normalizePayrollRow(raw: any): FinancePayrollEntry {
     status: (raw.status || "Draft") as PayrollStatus,
     tanggal_bayar: raw.tanggal_bayar || null,
     import_scenario: (raw.import_scenario || "manual") as PayrollImportScenario,
+    expense_id: raw.expense_id || null,
     catatan: raw.catatan || null,
     has_discrepancy: Boolean(raw.has_discrepancy),
     discrepancy_note: raw.discrepancy_note || null,
@@ -158,24 +277,105 @@ function normalizePayrollRow(raw: any): FinancePayrollEntry {
 }
 
 export const payrollService = {
-  // ─── Master Karyawan ───
-  async getEmployees(): Promise<FinanceEmployee[]> {
+  // ─── Master Karyawan (Auto-Sync dari Akun Staf + Non-Akun) ───
+  async syncStaffAccounts(): Promise<FinanceEmployee[]> {
+    let baseEmployees = getLocal<FinanceEmployee[]>(STORAGE_KEYS.EMPLOYEES, []).map(normalizeEmployeeRow);
+
     try {
-      const data = await runSupabaseQuery(async () =>
+      const empRows = await runSupabaseQuery(async () =>
         supabase
           .from("finance_employees" as any)
           .select("*")
           .order("kode_karyawan", { ascending: true })
       );
-      if (data && data.length > 0) {
-        const normalized = (data as any[]).map(normalizeEmployeeRow);
-        setLocal(STORAGE_KEYS.EMPLOYEES, normalized);
-        return normalized;
+      if (empRows && empRows.length > 0) {
+        baseEmployees = (empRows as any[]).map(normalizeEmployeeRow);
       }
-      return getLocal<FinanceEmployee[]>(STORAGE_KEYS.EMPLOYEES, []);
     } catch {
-      return getLocal<FinanceEmployee[]>(STORAGE_KEYS.EMPLOYEES, []);
+      // fall back to local cache
     }
+
+    try {
+      const [profilesRes, rolesRes] = await Promise.all([
+        supabase.from("profiles").select("id, full_name, email, is_approved, requested_role"),
+        supabase.from("user_roles").select("user_id, role"),
+      ]);
+
+      const profilesData = profilesRes?.data as any[] | null;
+      const rolesData = rolesRes?.data as any[] | null;
+
+      if (profilesData && profilesData.length > 0) {
+        const roleByUserId = new Map<string, string>();
+        for (const r of rolesData || []) {
+          roleByUserId.set(r.user_id, String(r.role));
+        }
+
+        const staffSnapshots: StaffAccountSnapshot[] = profilesData.map((p) => ({
+          id: p.id,
+          full_name: p.full_name || p.email || "Staf ZONTRA",
+          email: p.email || "",
+          role: roleByUserId.get(p.id) || String(p.requested_role || "pending"),
+          is_approved: Boolean(p.is_approved),
+        }));
+
+        const { merged, toInsert, toUpdate } = mergeStaffAccountsWithEmployees(
+          staffSnapshots,
+          baseEmployees
+        );
+
+        if (toInsert.length > 0) {
+          try {
+            const { data: insertedRows, error } = await supabase
+              .from("finance_employees" as any)
+              .upsert(
+                toInsert.map((item) => ({
+                  ...item,
+                  updated_at: new Date().toISOString(),
+                })),
+                { onConflict: "user_id" }
+              )
+              .select();
+            if (!error && insertedRows && insertedRows.length > 0) {
+              const insertedNormalized = (insertedRows as any[]).map(normalizeEmployeeRow);
+              const insertedByUser = new Map(
+                insertedNormalized.map((r) => [r.user_id || r.kode_karyawan, r])
+              );
+              for (let i = 0; i < merged.length; i++) {
+                const key = merged[i].user_id || merged[i].kode_karyawan;
+                if (insertedByUser.has(key)) {
+                  merged[i] = insertedByUser.get(key)!;
+                }
+              }
+            }
+          } catch {
+            // graceful local fallback
+          }
+        }
+
+        for (const upd of toUpdate) {
+          try {
+            await supabase
+              .from("finance_employees" as any)
+              .update({ ...upd.updates, updated_at: new Date().toISOString() })
+              .eq("id", upd.id);
+          } catch {
+            // graceful local fallback
+          }
+        }
+
+        setLocal(STORAGE_KEYS.EMPLOYEES, merged);
+        return merged;
+      }
+    } catch {
+      // profiles/user_roles unavailable in offline/mock environment -> return baseEmployees
+    }
+
+    setLocal(STORAGE_KEYS.EMPLOYEES, baseEmployees);
+    return baseEmployees;
+  },
+
+  async getEmployees(): Promise<FinanceEmployee[]> {
+    return this.syncStaffAccounts();
   },
 
   async createEmployee(
@@ -189,8 +389,10 @@ export const payrollService = {
 
     const now = new Date().toISOString();
     const insertRow = {
+      user_id: payload.user_id || null,
       kode_karyawan: kode,
       nama: payload.nama.trim(),
+      email: payload.email ? payload.email.trim() : null,
       posisi: payload.posisi.trim() || "Staf",
       gaji_pokok: Math.max(0, Number(payload.gaji_pokok) || 0),
       tarif_lembur_per_jam: Math.max(0, Number(payload.tarif_lembur_per_jam) || 0),
@@ -198,6 +400,11 @@ export const payrollService = {
       potongan_mangkir_per_hari: Math.max(0, Number(payload.potongan_mangkir_per_hari) || 0),
       metode_pembayaran: payload.metode_pembayaran || "Transfer Bank",
       info_rekening: payload.info_rekening ? payload.info_rekening.trim() : null,
+      ikut_penggajian: payload.ikut_penggajian !== false,
+      salary_configured:
+        payload.salary_configured !== undefined
+          ? payload.salary_configured
+          : isEmployeeSalaryConfigured(payload as any),
       is_active: payload.is_active !== false,
       updated_at: now,
     };
@@ -253,6 +460,16 @@ export const payrollService = {
       ...updates,
       updated_at: now,
     };
+    if (
+      updates.gaji_pokok !== undefined ||
+      updates.tarif_lembur_per_jam !== undefined ||
+      updates.potongan_izin_per_hari !== undefined ||
+      updates.potongan_mangkir_per_hari !== undefined
+    ) {
+      if (updates.salary_configured === undefined) {
+        cleanUpdates.salary_configured = true;
+      }
+    }
     if (updates.kode_karyawan !== undefined) cleanUpdates.kode_karyawan = updates.kode_karyawan.trim();
     if (updates.nama !== undefined) cleanUpdates.nama = updates.nama.trim();
     if (updates.posisi !== undefined) cleanUpdates.posisi = updates.posisi.trim();

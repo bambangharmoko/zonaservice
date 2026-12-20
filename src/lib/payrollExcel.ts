@@ -172,19 +172,24 @@ export async function exportEmployeesToExcel(
   ws.columns = [
     { width: 16 },
     { width: 28 },
-    { width: 20 },
+    { width: 28 },
+    { width: 18 },
+    { width: 18 },
     { width: 18 },
     { width: 20 },
     { width: 20 },
     { width: 20 },
     { width: 18 },
     { width: 28 },
+    { width: 16 },
     { width: 14 },
   ];
 
   const header = ws.addRow([
     "Kode_Karyawan",
     "Nama_Lengkap",
+    "Email_Kontak",
+    "Sumber_Data",
     "Posisi",
     "Gaji_Pokok",
     "Tarif_Lembur_Per_Jam",
@@ -192,6 +197,7 @@ export async function exportEmployeesToExcel(
     "Potongan_Mangkir_Per_Hari",
     "Metode_Pembayaran",
     "Info_Rekening",
+    "Ikut_Penggajian",
     "Status_Aktif",
   ]);
   styleHeaderRow(header, {});
@@ -200,6 +206,8 @@ export async function exportEmployeesToExcel(
     const r = ws.addRow([
       emp.kode_karyawan,
       emp.nama,
+      emp.email || "-",
+      emp.user_id ? "Terhubung Akun" : "Non-Akun",
       emp.posisi,
       emp.gaji_pokok,
       emp.tarif_lembur_per_jam,
@@ -207,9 +215,10 @@ export async function exportEmployeesToExcel(
       emp.potongan_mangkir_per_hari,
       emp.metode_pembayaran,
       emp.info_rekening || "-",
+      emp.ikut_penggajian !== false ? "Ya" : "Dikecualikan",
       emp.is_active ? "Aktif" : "Nonaktif",
     ]);
-    [4, 5, 6, 7].forEach((idx) => {
+    [6, 7, 8, 9].forEach((idx) => {
       r.getCell(idx).numFmt = "#,##0";
     });
   }
@@ -243,8 +252,10 @@ export async function buildRawPayrollTemplateBuffer(
   const refDate = options.referenceDate ?? new Date();
   const currentPeriod = `${refDate.getUTCFullYear()}-${String(refDate.getUTCMonth() + 1).padStart(2, "0")}`;
   const periodOptions = buildRecentPeriodOptions(refDate);
-  const activeEmployees = employees.filter((e) => e.is_active);
-  const empChoices = (activeEmployees.length > 0 ? activeEmployees : employees).map(
+  const eligibleEmployees = employees.filter(
+    (e) => e.is_active && e.ikut_penggajian !== false
+  );
+  const empChoices = (eligibleEmployees.length > 0 ? eligibleEmployees : employees).map(
     (e) => `${e.kode_karyawan} - ${e.nama}`
   );
   const sampleEmp = empChoices[0] || "EMP-001 - Contoh Teknisi";
@@ -570,8 +581,10 @@ export async function buildSummaryPayrollTemplateBuffer(
   const currentPeriod = `${refDate.getUTCFullYear()}-${String(refDate.getUTCMonth() + 1).padStart(2, "0")}`;
   const todayIso = `${refDate.getUTCFullYear()}-${String(refDate.getUTCMonth() + 1).padStart(2, "0")}-${String(refDate.getUTCDate()).padStart(2, "0")}`;
   const periodOptions = buildRecentPeriodOptions(refDate);
-  const activeEmployees = employees.filter((e) => e.is_active);
-  const empChoices = (activeEmployees.length > 0 ? activeEmployees : employees).map(
+  const eligibleEmployees = employees.filter(
+    (e) => e.is_active && e.ikut_penggajian !== false
+  );
+  const empChoices = (eligibleEmployees.length > 0 ? eligibleEmployees : employees).map(
     (e) => `${e.kode_karyawan} - ${e.nama}`
   );
   const sampleEmp = empChoices[0] || "EMP-001 - Contoh Teknisi";

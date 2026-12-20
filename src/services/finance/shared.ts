@@ -160,6 +160,7 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 
 export const PAYROLL_POSITIONS = [
+  "Owner",
   "Teknisi",
   "Admin",
   "Finance",
@@ -174,8 +175,10 @@ export type PayrollImportScenario = "manual" | "data_mentah" | "rekap_jadi";
 
 export interface FinanceEmployee {
   id: string;
+  user_id?: string | null;
   kode_karyawan: string;
   nama: string;
+  email?: string | null;
   posisi: string;
   gaji_pokok: number;
   tarif_lembur_per_jam: number;
@@ -183,10 +186,37 @@ export interface FinanceEmployee {
   potongan_mangkir_per_hari: number;
   metode_pembayaran: string;
   info_rekening?: string | null;
+  ikut_penggajian?: boolean;
+  salary_configured?: boolean;
   is_active: boolean;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export function mapStaffRoleToPosition(role?: string | null): string {
+  switch (String(role || "").trim().toLowerCase()) {
+    case "owner":
+      return "Owner";
+    case "finance":
+      return "Finance";
+    case "admin":
+      return "Admin";
+    case "technician":
+      return "Teknisi";
+    default:
+      return "Staf";
+  }
+}
+
+export function isEmployeeSalaryConfigured(emp: FinanceEmployee): boolean {
+  if (emp.salary_configured) return true;
+  return (
+    Number(emp.gaji_pokok || 0) > 0 ||
+    Number(emp.tarif_lembur_per_jam || 0) > 0 ||
+    Number(emp.potongan_izin_per_hari || 0) > 0 ||
+    Number(emp.potongan_mangkir_per_hari || 0) > 0
+  );
 }
 
 export interface FinancePayrollEntry {
@@ -216,6 +246,7 @@ export interface FinancePayrollEntry {
   status: PayrollStatus;
   tanggal_bayar?: string | null;
   import_scenario?: PayrollImportScenario | null;
+  expense_id?: string | null;
   catatan?: string | null;
   has_discrepancy?: boolean;
   discrepancy_note?: string | null;

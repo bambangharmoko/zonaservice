@@ -9,9 +9,11 @@ import {
   FinancePayrollEntry,
   FinanceSettings,
   financeService,
+  isEmployeeSalaryConfigured,
   PAYROLL_POSITIONS,
   PayrollStatus,
 } from "@/services/financeService";
+import { Switch } from "@/components/ui/switch";
 import { computePayrollEntryAmounts, generateNextEmployeeCode } from "@/services/finance/payrollService";
 import {
   downloadRawPayrollTemplate,
@@ -86,6 +88,7 @@ export default function FinancePayroll() {
     potongan_mangkir_per_hari: "",
     metode_pembayaran: "Transfer Bank",
     info_rekening: "",
+    ikut_penggajian: true,
     is_active: true,
   });
 
@@ -147,7 +150,7 @@ export default function FinancePayroll() {
   }, [loadData]);
 
   useRealtimeSync(
-    ["finance_employees", "finance_payroll_entries", "finance_expenses"],
+    ["finance_employees", "finance_payroll_entries", "finance_expenses", "profiles", "user_roles"],
     loadData
   );
 
@@ -186,6 +189,7 @@ export default function FinancePayroll() {
       potongan_mangkir_per_hari: "0",
       metode_pembayaran: "Transfer Bank",
       info_rekening: "",
+      ikut_penggajian: true,
       is_active: true,
     });
     setEmpModalOpen(true);
@@ -203,9 +207,26 @@ export default function FinancePayroll() {
       potongan_mangkir_per_hari: String(emp.potongan_mangkir_per_hari),
       metode_pembayaran: emp.metode_pembayaran || "Transfer Bank",
       info_rekening: emp.info_rekening || "",
+      ikut_penggajian: emp.ikut_penggajian !== false,
       is_active: emp.is_active,
     });
     setEmpModalOpen(true);
+  };
+
+  const handleToggleIkutPenggajian = async (emp: FinanceEmployee, nextVal: boolean) => {
+    try {
+      await financeService.updateEmployee(emp.id, { ikut_penggajian: nextVal });
+      toast.success(
+        `${emp.nama} ${
+          nextVal
+            ? "diikutsertakan dalam penggajian & template Excel"
+            : "dikecualikan dari penggajian bulanan"
+        }`
+      );
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengubah keikutsertaan penggajian");
+    }
   };
 
   const handleSaveEmployee = async (e: React.FormEvent) => {
@@ -226,6 +247,8 @@ export default function FinancePayroll() {
         potongan_mangkir_per_hari: Math.max(0, Number(empForm.potongan_mangkir_per_hari) || 0),
         metode_pembayaran: empForm.metode_pembayaran || "Transfer Bank",
         info_rekening: empForm.info_rekening.trim() || null,
+        ikut_penggajian: empForm.ikut_penggajian,
+        salary_configured: true,
         is_active: empForm.is_active,
       };
 
@@ -307,17 +330,20 @@ export default function FinancePayroll() {
   }, [payForm, selectedModalEmployee]);
 
   const openAddManualPayroll = () => {
-    const firstActive = employees.find((e) => e.is_active) || employees[0];
-    if (!firstActive) {
+    const firstEligible =
+      employees.find((e) => e.is_active && e.ikut_penggajian !== false) ||
+      employees.find((e) => e.is_active) ||
+      employees[0];
+    if (!firstEligible) {
       toast.error("Tambahkan minimal 1 karyawan di Master Data Karyawan terlebih dahulu.");
       setActiveTab("karyawan");
       return;
     }
     setEditingPayroll(null);
     setPayForm({
-      employee_id: firstActive.id,
+      employee_id: firstEligible.id,
       periode_bulan: selectedMonth,
-      gaji_pokok: String(firstActive.gaji_pokok),
+      gaji_pokok: String(firstEligible.gaji_pokok),
       jam_lembur: "0",
       tunjangan_bonus: "0",
       hari_izin: "0",
@@ -848,18 +874,20 @@ export default function FinancePayroll() {
             </Card>
           </TabsContent>
 
-          {/* ═══ TAB 1: MASTER DATA KARYAWAN ═══ */}
+          {/* ═══ TAB 1: MASTER DATA KARYAWAN (TERINTEGRASI AKUN) ═══ */}
           <TabsContent value="karyawan" className="space-y-4">
             <Card>
               <CardHeader className="pb-3">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div>
-                    <CardTitle className="text-base">Master Data Karyawan &amp; Standar Upah</CardTitle>
+                    <CardTitle className="text-base">
+                      Master Data Karyawan &amp; Standar Upah (Terintegrasi Akun Staf)
+                    </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Digunakan otomatis sebagai tarif acuan saat impor Excel Data Mentah dan pencetakan slip gaji.
+                      Seluruh akun staf dari Manajemen User otomatis muncul di sini. Lengkapi nominal gaji/lembur atau kecualikan akun yang tidak ikut penggajian.
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -876,9 +904,23 @@ export default function FinancePayroll() {
                       className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Tambah Karyawan
+                      Tambah Karyawan Non-Akun
                     </Button>
                   </div>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2 text-[11px]">
+                  <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/30">
+                    Terhubung Akun: {employees.filter((e) => Boolean(e.user_id)).length}
+                  </Badge>
+                  <Badge variant="outline" className="bg-slate-500/10">
+                    Non-Akun: {employees.filter((e) => !e.user_id).length}
+                  </Badge>
+                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
+                    Ikut Penggajian: {employees.filter((e) => e.is_active && e.ikut_penggajian !== false).length}
+                  </Badge>
+                  <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30">
+                    Belum Diatur Gaji: {employees.filter((e) => e.is_active && !isEmployeeSalaryConfigured(e)).length}
+                  </Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -919,13 +961,13 @@ export default function FinancePayroll() {
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50 border-b">
                       <tr className="text-muted-foreground">
-                        <th className="py-2.5 px-3 text-left">Kode &amp; Nama</th>
+                        <th className="py-2.5 px-3 text-left">Kode, Nama &amp; Sumber Akun</th>
                         <th className="py-2.5 px-3 text-left">Posisi</th>
                         <th className="py-2.5 px-3 text-right">Gaji Pokok</th>
                         <th className="py-2.5 px-3 text-right">Lembur/Jam</th>
                         <th className="py-2.5 px-3 text-right">Pot. Izin / Mangkir</th>
-                        <th className="py-2.5 px-3 text-left">Pembayaran</th>
-                        <th className="py-2.5 px-3 text-center">Status</th>
+                        <th className="py-2.5 px-3 text-center">Ikut Penggajian</th>
+                        <th className="py-2.5 px-3 text-center">Kelengkapan</th>
                         <th className="py-2.5 px-3 text-right">Aksi</th>
                       </tr>
                     </thead>
@@ -933,72 +975,107 @@ export default function FinancePayroll() {
                       {filteredEmployees.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="py-10 text-center text-muted-foreground">
-                            Belum ada data karyawan. Klik "Tambah Karyawan" untuk memulai.
+                            Belum ada data karyawan yang cocok. Akun staf baru dari Manajemen User otomatis tampil di sini.
                           </td>
                         </tr>
                       ) : (
-                        filteredEmployees.map((emp) => (
-                          <tr key={emp.id} className="border-b last:border-0 hover:bg-muted/20">
-                            <td className="py-2.5 px-3">
-                              <div className="font-semibold">{emp.nama}</div>
-                              <div className="font-mono text-[11px] text-muted-foreground">
-                                {emp.kode_karyawan}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3">{emp.posisi}</td>
-                            <td className="py-2.5 px-3 text-right font-medium">
-                              {formatRp(emp.gaji_pokok)}
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              {formatRp(emp.tarif_lembur_per_jam)}
-                            </td>
-                            <td className="py-2.5 px-3 text-right text-muted-foreground">
-                              {formatRp(emp.potongan_izin_per_hari)} / {formatRp(emp.potongan_mangkir_per_hari)}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div>{emp.metode_pembayaran}</div>
-                              {emp.info_rekening && (
-                                <div className="text-[11px] text-muted-foreground truncate max-w-[160px]">
-                                  {emp.info_rekening}
+                        filteredEmployees.map((emp) => {
+                          const isConfigured = isEmployeeSalaryConfigured(emp);
+                          const isParticipating = emp.ikut_penggajian !== false;
+                          return (
+                            <tr key={emp.id} className="border-b last:border-0 hover:bg-muted/20">
+                              <td className="py-2.5 px-3">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold">{emp.nama}</span>
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[9px] px-1.5 py-0 ${
+                                      emp.user_id
+                                        ? "bg-blue-500/10 text-blue-500 border-blue-500/30"
+                                        : "bg-slate-500/10 text-muted-foreground"
+                                    }`}
+                                  >
+                                    {emp.user_id ? "Terhubung Akun" : "Non-Akun"}
+                                  </Badge>
                                 </div>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <Badge
-                                variant={emp.is_active ? "default" : "secondary"}
-                                className={emp.is_active ? "bg-emerald-600 text-white text-[10px]" : "text-[10px]"}
-                              >
-                                {emp.is_active ? "Aktif" : "Nonaktif"}
-                              </Badge>
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              <div className="flex justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  onClick={() => openEditEmployee(emp)}
-                                  title="Edit karyawan"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  onClick={() => handleToggleEmployeeActive(emp)}
-                                  title={emp.is_active ? "Nonaktifkan" : "Aktifkan"}
-                                >
-                                  {emp.is_active ? (
-                                    <UserX className="h-3.5 w-3.5 text-amber-600" />
-                                  ) : (
-                                    <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                <div className="font-mono text-[11px] text-muted-foreground">
+                                  {emp.kode_karyawan}
+                                  {emp.email ? ` • ${emp.email}` : ""}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">{emp.posisi}</td>
+                              <td className="py-2.5 px-3 text-right font-medium">
+                                {formatRp(emp.gaji_pokok)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                {formatRp(emp.tarif_lembur_per_jam)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right text-muted-foreground">
+                                {formatRp(emp.potongan_izin_per_hari)} / {formatRp(emp.potongan_mangkir_per_hari)}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <Switch
+                                    checked={isParticipating}
+                                    onCheckedChange={(val) =>
+                                      void handleToggleIkutPenggajian(emp, val)
+                                    }
+                                    aria-label={`Ikut Penggajian ${emp.nama}`}
+                                  />
+                                  <span className="text-[10px] text-muted-foreground">
+                                    {isParticipating ? "Ikut" : "Dikecualikan"}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <div className="flex flex-col items-center gap-1">
+                                  <Badge
+                                    variant={isConfigured ? "default" : "outline"}
+                                    className={
+                                      isConfigured
+                                        ? "bg-emerald-600/20 text-emerald-500 border-emerald-500/30 text-[10px]"
+                                        : "bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px]"
+                                    }
+                                  >
+                                    {isConfigured ? "Sudah Diatur" : "Belum Diatur Gaji"}
+                                  </Badge>
+                                  {!emp.is_active && (
+                                    <Badge variant="secondary" className="text-[9px]">
+                                      Nonaktif
+                                    </Badge>
                                   )}
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <div className="flex justify-end gap-1">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2 text-[11px] gap-1"
+                                    onClick={() => openEditEmployee(emp)}
+                                    title="Atur / Edit Gaji Karyawan"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                    Atur Gaji
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    onClick={() => handleToggleEmployeeActive(emp)}
+                                    title={emp.is_active ? "Nonaktifkan" : "Aktifkan"}
+                                  >
+                                    {emp.is_active ? (
+                                      <UserX className="h-3.5 w-3.5 text-amber-600" />
+                                    ) : (
+                                      <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                    )}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -1018,15 +1095,17 @@ export default function FinancePayroll() {
           </TabsContent>
         </Tabs>
 
-        {/* Modal Tambah/Edit Karyawan */}
+        {/* Modal Atur / Edit Gaji Karyawan & Tambah Non-Akun */}
         <Dialog open={empModalOpen} onOpenChange={setEmpModalOpen}>
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>
-                {editingEmployee ? "Edit Master Karyawan" : "Tambah Karyawan Baru"}
+                {editingEmployee ? "Atur / Edit Gaji Karyawan" : "Tambah Karyawan Non-Akun"}
               </DialogTitle>
               <DialogDescription>
-                Tarif standar ini otomatis dipakai saat menghitung Excel Data Mentah maupun input manual.
+                {editingEmployee?.user_id
+                  ? "Terhubung dengan akun staf di Manajemen User. Nama dan posisi tersinkron otomatis dari profil akun."
+                  : "Tarif standar ini otomatis dipakai saat menghitung Excel Data Mentah maupun input manual."}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSaveEmployee} className="space-y-3 text-sm">
@@ -1128,6 +1207,18 @@ export default function FinancePayroll() {
                   />
                 </div>
               </div>
+              <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/30 text-xs">
+                <div>
+                  <div className="font-medium">Ikut Penggajian Bulanan</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Jika dimatikan, akun ini dikecualikan dari daftar gaji &amp; dropdown template Excel.
+                  </div>
+                </div>
+                <Switch
+                  checked={empForm.ikut_penggajian}
+                  onCheckedChange={(val) => setEmpForm({ ...empForm, ikut_penggajian: val })}
+                />
+              </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setEmpModalOpen(false)}>
                   Batal
@@ -1168,11 +1259,17 @@ export default function FinancePayroll() {
                     }}
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                   >
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.kode_karyawan} - {emp.nama}
-                      </option>
-                    ))}
+                    {employees
+                      .filter(
+                        (emp) =>
+                          emp.id === payForm.employee_id ||
+                          (emp.is_active && emp.ikut_penggajian !== false)
+                      )
+                      .map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.kode_karyawan} - {emp.nama}
+                        </option>
+                      ))}
                   </select>
                 </div>
                 <div>
@@ -1299,6 +1396,18 @@ export default function FinancePayroll() {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/30 text-xs">
+                <div>
+                  <div className="font-medium">Ikut Penggajian Bulanan</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Jika dimatikan, akun ini dikecualikan dari daftar gaji &amp; dropdown template Excel.
+                  </div>
+                </div>
+                <Switch
+                  checked={empForm.ikut_penggajian}
+                  onCheckedChange={(val) => setEmpForm({ ...empForm, ikut_penggajian: val })}
+                />
+              </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)}>
                   Batal

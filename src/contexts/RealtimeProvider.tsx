@@ -30,7 +30,9 @@ export type RealtimeTable =
   | "finance_settings"
   | "finance_delivery_orders"
   | "saved_customers"
-  | "public_ads";
+  | "public_ads"
+  | "profiles"
+  | "user_roles";
 
 export type RealtimeConnectionStatus =
   | "connecting"
@@ -77,6 +79,8 @@ const WATCHED_TABLES: RealtimeTable[] = [
   "finance_delivery_orders",
   "saved_customers",
   "public_ads",
+  "profiles",
+  "user_roles",
 ];
 
 const TABLE_LABELS: Record<RealtimeTable, string> = {
@@ -96,6 +100,8 @@ const TABLE_LABELS: Record<RealtimeTable, string> = {
   finance_delivery_orders: "Surat Jalan",
   saved_customers: "Pelanggan",
   public_ads: "Iklan Publik",
+  profiles: "Akun Pengguna",
+  user_roles: "Role Pengguna",
 };
 
 const RealtimeContext = createContext<RealtimeContextType>({
