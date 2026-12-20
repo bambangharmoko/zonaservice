@@ -224,7 +224,17 @@ export default function FinanceExpenses() {
     }
   };
 
+  const isPayrollSyncedExpense = (exp: FinanceExpense) =>
+    exp.source_type === "payroll_sync" ||
+    String(exp.source_ref_key || "").startsWith("payroll-");
+
   const openEditModal = (exp: FinanceExpense) => {
+    if (isPayrollSyncedExpense(exp)) {
+      toast.error(
+        "Pengeluaran ini tersinkron otomatis dari modul Kelola Gaji & Karyawan. Silakan ubah dari halaman Kelola Gaji & Karyawan."
+      );
+      return;
+    }
     setEditingExpense(exp);
     setFormDate(exp.date ? exp.date.slice(0, 10) : format(new Date(), "yyyy-MM-dd"));
     setFormTitle(exp.title);
@@ -242,6 +252,21 @@ export default function FinanceExpenses() {
     }
     if (formAmount <= 0) {
       toast.error("Nominal pengeluaran harus lebih dari 0!");
+      return;
+    }
+
+    const catLower = formCategory.trim().toLowerCase();
+    const targetMonth = String(formDate || "").slice(0, 7);
+    if (
+      !editingExpense &&
+      (catLower === "gaji karyawan" || catLower === "gaji & uang makan staf") &&
+      expenses.some(
+        (exp) => isPayrollSyncedExpense(exp) && String(exp.date || "").slice(0, 7) === targetMonth
+      )
+    ) {
+      toast.error(
+        `Periode ${targetMonth} sudah memiliki catatan Gaji Karyawan tersinkron otomatis. Kelola via menu Kelola Gaji & Karyawan agar tidak dobel.`
+      );
       return;
     }
 
@@ -277,6 +302,13 @@ export default function FinanceExpenses() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    if (isPayrollSyncedExpense(deleteTarget)) {
+      toast.error(
+        "Pengeluaran tersinkron dari Penggajian tidak dapat dihapus langsung. Ubah status gaji di menu Kelola Gaji & Karyawan."
+      );
+      setDeleteTarget(null);
+      return;
+    }
     try {
       await financeService.deleteExpense(deleteTarget.id);
       toast.success("Pengeluaran berhasil dihapus");
@@ -711,6 +743,7 @@ export default function FinanceExpenses() {
                     filteredExpenses.map((exp) => {
                       const method = extractExpensePaymentMethod(exp);
                       const cleanNote = stripExpensePaymentMethodTag(exp.notes);
+                      const isSyncedPayroll = isPayrollSyncedExpense(exp);
                       return (
                         <tr key={exp.id} className="hover:bg-muted/20 transition-colors">
                           <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">
@@ -718,7 +751,16 @@ export default function FinanceExpenses() {
                               locale: idLocale,
                             })}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-foreground">{exp.title}</td>
+                          <td className="py-3 px-4 font-semibold text-foreground">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{exp.title}</span>
+                              {isSyncedPayroll && (
+                                <Badge className="bg-emerald-600/20 text-emerald-500 border-emerald-500/30 text-[10px] px-1.5 py-0">
+                                  Sinkron dari Penggajian
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-3 px-4">
                             <Badge variant="outline" className="text-[10px] px-2 py-0.5">
                               {exp.category}
@@ -745,16 +787,28 @@ export default function FinanceExpenses() {
                               <Button
                                 size="sm"
                                 variant="ghost"
+                                disabled={isSyncedPayroll}
+                                title={
+                                  isSyncedPayroll
+                                    ? "Terkunci: dikelola otomatis oleh menu Kelola Gaji & Karyawan"
+                                    : "Edit pengeluaran"
+                                }
                                 onClick={() => openEditModal(exp)}
-                                className="h-7 w-7 p-0"
+                                className="h-7 w-7 p-0 disabled:opacity-40"
                               >
                                 <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
                               </Button>
                               <Button
                                 size="sm"
                                 variant="ghost"
+                                disabled={isSyncedPayroll}
+                                title={
+                                  isSyncedPayroll
+                                    ? "Terkunci: dikelola otomatis oleh menu Kelola Gaji & Karyawan"
+                                    : "Hapus pengeluaran"
+                                }
                                 onClick={() => setDeleteTarget(exp)}
-                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10 disabled:opacity-40"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>

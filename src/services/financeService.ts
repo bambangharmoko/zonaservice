@@ -10,6 +10,7 @@ export * from "./finance/quotationService";
 export * from "./finance/deliveryOrderService";
 export * from "./finance/posService";
 export * from "./finance/expenseService";
+export * from "./finance/payrollService";
 
 import { inventoryService } from "./finance/inventoryService";
 import { invoiceService } from "./finance/invoiceService";
@@ -17,6 +18,7 @@ import { quotationService } from "./finance/quotationService";
 import { deliveryOrderService } from "./finance/deliveryOrderService";
 import { posService } from "./finance/posService";
 import { expenseService } from "./finance/expenseService";
+import { payrollService } from "./finance/payrollService";
 
 export const financeService = {
   ...inventoryService,
@@ -25,4 +27,5 @@ export const financeService = {
   ...deliveryOrderService,
   ...posService,
   ...expenseService,
+  ...payrollService,
 };

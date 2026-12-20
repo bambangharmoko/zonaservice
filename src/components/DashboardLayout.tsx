@@ -17,6 +17,7 @@ import {
   FileText,
   Wifi,
   Megaphone,
+  Wallet,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,7 @@ const financeNavItems = [
   { label: "Kelola Pelanggan", path: "/dashboard/finance/customers", icon: Users, roles: ["owner", "finance"] as const },
   { label: "Stok Barang", path: "/dashboard/finance/inventory", icon: Package, roles: ["owner", "finance"] as const },
   { label: "Pengeluaran", path: "/dashboard/finance/expenses", icon: ArrowDownRight, roles: ["owner", "finance"] as const },
+  { label: "Kelola Gaji & Karyawan", path: "/dashboard/finance/payroll", icon: Wallet, roles: ["owner", "finance"] as const },
 ];
 
 const adsNavItems = [

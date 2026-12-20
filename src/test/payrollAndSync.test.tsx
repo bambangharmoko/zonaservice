@@ -1,0 +1,633 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import ExcelJS from "exceljs";
+import fs from "node:fs";
+import path from "node:path";
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+const memStorage = createMemoryStorage();
+Object.defineProperty(globalThis, "localStorage", {
+  value: memStorage,
+  configurable: true,
+  writable: true,
+});
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "localStorage", {
+    value: memStorage,
+    configurable: true,
+    writable: true,
+  });
+}
+
+vi.mock("@/integrations/supabase/client", () => {
+  const offlineChain: any = {
+    select: () => offlineChain,
+    insert: () => offlineChain,
+    upsert: () => offlineChain,
+    update: () => offlineChain,
+    delete: () => offlineChain,
+    eq: () => offlineChain,
+    order: () => offlineChain,
+    single: () => Promise.resolve({ data: null, error: { message: "offline-test" } }),
+    then: (resolve: any) => resolve({ data: null, error: { message: "offline-test" } }),
+  };
+  return {
+    supabase: {
+      from: () => offlineChain,
+      auth: {
+        getUser: () => Promise.resolve({ data: { user: null } }),
+        getSession: () => Promise.resolve({ data: { session: null } }),
+      },
+    },
+  };
+});
+import {
+  buildRawPayrollTemplateBuffer,
+  buildRevenueImportTemplateBuffer,
+  buildSummaryPayrollTemplateBuffer,
+  parseAndValidateRawPayrollExcel,
+  parseAndValidateRevenueExcel,
+  parseAndValidateSummaryPayrollExcel,
+} from "@/lib/payrollExcel";
+import { parseAndValidateExpenseExcel } from "@/lib/excelImport";
+import {
+  buildFinanceOverviewExportBuffer,
+  computeFinanceOverviewAnalytics,
+  createDefaultOverviewFilters,
+} from "@/lib/financeOverviewAnalytics";
+import {
+  buildMultiMonthEmployeeSummaries,
+  filterPayslipsForRange,
+} from "@/components/finance/PayslipPrintSection";
+import {
+  expenseService,
+  payrollService,
+  STORAGE_KEYS,
+  type FinanceEmployee,
+  type FinanceExpense,
+  type FinanceInvoice,
+  type FinancePayrollEntry,
+} from "@/services/financeService";
+import { computePayrollEntryAmounts } from "@/services/finance/payrollService";
+
+const SAMPLE_EMPLOYEES: FinanceEmployee[] = [
+  {
+    id: "emp-1",
+    kode_karyawan: "EMP-001",
+    nama: "Budi Teknisi",
+    posisi: "Teknisi",
+    gaji_pokok: 3000000,
+    tarif_lembur_per_jam: 25000,
+    potongan_izin_per_hari: 100000,
+    potongan_mangkir_per_hari: 150000,
+    metode_pembayaran: "Transfer Bank",
+    info_rekening: "Mandiri 111222333",
+    is_active: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "emp-2",
+    kode_karyawan: "EMP-002",
+    nama: "Sari Finance",
+    posisi: "Finance",
+    gaji_pokok: 3500000,
+    tarif_lembur_per_jam: 30000,
+    potongan_izin_per_hari: 120000,
+    potongan_mangkir_per_hari: 180000,
+    metode_pembayaran: "Transfer Bank",
+    info_rekening: "Mandiri 444555666",
+    is_active: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+];
+
+describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(SAMPLE_EMPLOYEES));
+  });
+
+  it("Scenario 1 (Data Mentah): generates 3-sheet dropdown template & auto-calculates from Master Karyawan", async () => {
+    const buf = await buildRawPayrollTemplateBuffer(SAMPLE_EMPLOYEES, {
+      referenceDate: new Date("2026-12-10T00:00:00Z"),
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+
+    expect(wb.worksheets.map((w) => w.name)).toEqual([
+      "Data_Gaji_Mentah",
+      "Panduan_Pengisian",
+      "Referensi_Opsi",
+    ]);
+    const ws = wb.getWorksheet("Data_Gaji_Mentah")!;
+    expect(ws.getCell("B2").dataValidation?.type).toBe("list");
+
+    // Append real data row under yellow example row
+    ws.addRow(["2026-12", "EMP-001 - Budi Teknisi", 4, 1, 1, 200000, 50000, "Lembur akhir tahun"]);
+    const outBuf = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+
+    const parsed = parseAndValidateRawPayrollExcel(outBuf, SAMPLE_EMPLOYEES, []);
+    expect(parsed.skippedExampleCount).toBe(1);
+    expect(parsed.validCount).toBe(1);
+    expect(parsed.errorCount).toBe(0);
+
+    const item = parsed.validItems[0];
+    // 3,000,000 + (4*25,000=100,000) + 200,000 = 3,300,000
+    // Deductions: 1*100,000 + 1*150,000 + 50,000 = 300,000
+    // Net: 3,000,000
+    expect(item.total_lembur).toBe(100000);
+    expect(item.total_potongan_izin).toBe(100000);
+    expect(item.total_potongan_mangkir).toBe(150000);
+    expect(item.total_penerimaan).toBe(3300000);
+    expect(item.total_potongan).toBe(300000);
+    expect(item.total_gaji_bersih).toBe(3000000);
+  });
+
+  it("Scenario 2 (Rekap Jadi): validates sum consistency & flags discrepancy", async () => {
+    const buf = await buildSummaryPayrollTemplateBuffer(SAMPLE_EMPLOYEES, {
+      referenceDate: new Date("2026-12-10T00:00:00Z"),
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const ws = wb.getWorksheet("Data_Gaji_Rekap")!;
+    // Expected = 3,000,000 + 100,000 + 0 - 0 - 0 - 50,000 = 3,050,000, but Excel says 2,950,000
+    ws.addRow([
+      "2026-12",
+      "EMP-001",
+      3000000,
+      100000,
+      0,
+      0,
+      0,
+      50000,
+      2950000,
+      "2026-12-28",
+      "Cek selisih",
+    ]);
+    const outBuf = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+
+    const parsed = parseAndValidateSummaryPayrollExcel(outBuf, SAMPLE_EMPLOYEES, []);
+    expect(parsed.validCount).toBe(1);
+    expect(parsed.discrepancyCount).toBe(1);
+    expect(parsed.validItems[0].has_discrepancy).toBe(true);
+    expect(parsed.validItems[0].discrepancy_note).toContain("Selisih");
+  });
+
+  it("Anti-duplication: skip vs overwrite same (employee, period) & syncs single payroll_sync expense row", async () => {
+    const calc1 = computePayrollEntryAmounts({
+      gaji_pokok: 3000000,
+      jam_lembur: 2,
+      tarif_lembur_per_jam: 25000,
+      tunjangan_bonus: 0,
+      hari_izin: 0,
+      tarif_potongan_izin: 100000,
+      hari_mangkir: 0,
+      tarif_potongan_mangkir: 150000,
+      potongan_lainnya: 0,
+    });
+
+    await payrollService.upsertPayrollEntries([
+      {
+        employee_id: "emp-1",
+        kode_karyawan: "EMP-001",
+        nama_karyawan: "Budi Teknisi",
+        posisi: "Teknisi",
+        periode_bulan: "2026-12",
+        gaji_pokok: 3000000,
+        jam_lembur: 2,
+        tarif_lembur_per_jam: 25000,
+        ...calc1,
+        tunjangan_bonus: 0,
+        hari_izin: 0,
+        tarif_potongan_izin: 100000,
+        hari_mangkir: 0,
+        tarif_potongan_mangkir: 150000,
+        potongan_lainnya: 0,
+        metode_pembayaran: "Transfer Bank",
+        info_rekening: "Mandiri 111222333",
+        status: "Dibayar",
+        tanggal_bayar: "2026-12-25",
+        import_scenario: "manual",
+        catatan: null,
+        has_discrepancy: false,
+        discrepancy_note: null,
+      },
+    ]);
+
+    let expenses = await expenseService.getExpenses();
+    expect(expenses.filter((e) => e.source_type === "payroll_sync")).toHaveLength(1);
+    expect(expenses[0].category).toBe("Gaji Karyawan");
+    expect(expenses[0].amount).toBe(3050000);
+    expect(expenses[0].source_ref_key).toBe("payroll-2026-12");
+
+    // Re-import / overwrite with updated overtime + second employee -> still ONLY 1 synced expense row!
+    await payrollService.upsertPayrollEntries(
+      [
+        {
+          employee_id: "emp-1",
+          kode_karyawan: "EMP-001",
+          nama_karyawan: "Budi Teknisi",
+          posisi: "Teknisi",
+          periode_bulan: "2026-12",
+          gaji_pokok: 3000000,
+          jam_lembur: 4,
+          tarif_lembur_per_jam: 25000,
+          total_lembur: 100000,
+          tunjangan_bonus: 0,
+          hari_izin: 0,
+          tarif_potongan_izin: 100000,
+          total_potongan_izin: 0,
+          hari_mangkir: 0,
+          tarif_potongan_mangkir: 150000,
+          total_potongan_mangkir: 0,
+          potongan_lainnya: 0,
+          total_penerimaan: 3100000,
+          total_potongan: 0,
+          total_gaji_bersih: 3100000,
+          metode_pembayaran: "Transfer Bank",
+          info_rekening: "Mandiri 111222333",
+          status: "Dibayar",
+          tanggal_bayar: "2026-12-25",
+          import_scenario: "data_mentah",
+          catatan: null,
+          has_discrepancy: false,
+          discrepancy_note: null,
+        },
+        {
+          employee_id: "emp-2",
+          kode_karyawan: "EMP-002",
+          nama_karyawan: "Sari Finance",
+          posisi: "Finance",
+          periode_bulan: "2026-12",
+          gaji_pokok: 3500000,
+          jam_lembur: 0,
+          tarif_lembur_per_jam: 30000,
+          total_lembur: 0,
+          tunjangan_bonus: 0,
+          hari_izin: 0,
+          tarif_potongan_izin: 120000,
+          total_potongan_izin: 0,
+          hari_mangkir: 0,
+          tarif_potongan_mangkir: 180000,
+          total_potongan_mangkir: 0,
+          potongan_lainnya: 0,
+          total_penerimaan: 3500000,
+          total_potongan: 0,
+          total_gaji_bersih: 3500000,
+          metode_pembayaran: "Transfer Bank",
+          info_rekening: "Mandiri 444555666",
+          status: "Final",
+          tanggal_bayar: null,
+          import_scenario: "manual",
+          catatan: null,
+          has_discrepancy: false,
+          discrepancy_note: null,
+        },
+      ],
+      "overwrite"
+    );
+
+    const payrolls = await payrollService.getPayrollEntries("2026-12");
+    expect(payrolls).toHaveLength(2);
+
+    expenses = await expenseService.getExpenses();
+    const synced = expenses.filter((e) => e.source_ref_key === "payroll-2026-12");
+    expect(synced).toHaveLength(1);
+    expect(synced[0].amount).toBe(6600000);
+
+    // Skip mode on duplicate leaves existing intact
+    const skipRes = await payrollService.upsertPayrollEntries([payrolls[0]], "skip");
+    expect(skipRes.skippedCount).toBe(1);
+  });
+
+  it("Blocks importing Gaji Karyawan via Expense Excel when payroll_sync exists for that month", async () => {
+    const syncedExp: FinanceExpense = {
+      id: "exp-sync-1",
+      date: "2026-12-28",
+      title: "Gaji Karyawan Periode 2026-12 (1 Staf)",
+      category: "Gaji Karyawan",
+      amount: 3100000,
+      notes: "Sinkron otomatis",
+      source_type: "payroll_sync",
+      source_ref_key: "payroll-2026-12",
+      created_at: "2026-12-28T00:00:00Z",
+      updated_at: "2026-12-28T00:00:00Z",
+    };
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Data_Pengeluaran");
+    ws.addRow([
+      "Tanggal (Wajib)",
+      "Kategori_Pengeluaran (Wajib)",
+      "Deskripsi_Pengeluaran (Wajib)",
+      "Nominal (Wajib)",
+      "Metode_Pembayaran (Wajib)",
+      "Catatan (Opsional)",
+    ]);
+    ws.addRow(["2026-12-28", "Gaji Karyawan", "Gaji Desember", 3100000, "Transfer Bank", "Dobel"]);
+    const buf = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+
+    const parsed = parseAndValidateExpenseExcel(buf, [syncedExp]);
+    expect(parsed.validCount).toBe(0);
+    expect(parsed.errorCount).toBe(1);
+    expect(parsed.rows[0].errors[0]).toContain("Kelola Gaji & Karyawan");
+  });
+
+  it("Revenue & HPP Excel import builds dropdown template and rejects duplicate Nomor_Nota_Unik", async () => {
+    const buf = await buildRevenueImportTemplateBuffer({
+      referenceDate: new Date("2026-12-10T00:00:00Z"),
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const ws = wb.getWorksheet("Data_Omzet_HPP")!;
+    ws.addRow([
+      "2026-12-10",
+      "ZS/STR-BRG/10122026/0099",
+      "Struk A6",
+      "Pak Hendra",
+      "Penjualan Barang",
+      "SSD NVMe 512GB",
+      2,
+      500000,
+      350000,
+      "QRIS",
+      "Ok",
+    ]);
+    ws.addRow([
+      "2026-12-10",
+      "ZS/STR-BRG/10122026/0001",
+      "Struk A6",
+      "Budi",
+      "Penjualan Barang",
+      "RAM 8GB",
+      1,
+      300000,
+      200000,
+      "Tunai",
+      "Duplikat POS",
+    ]);
+    const outBuf = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+
+    const existingInvoice: FinanceInvoice = {
+      id: "inv-existing",
+      invoice_number: "ZS/STR-BRG/10122026/0001",
+      document_category: "struk",
+      document_format: "struk_a6",
+      invoice_type: "penjualan",
+      date: "2026-12-10",
+      customer_name: "Budi",
+      subtotal: 300000,
+      discount_type: "fixed",
+      discount_value: 0,
+      total_discount: 0,
+      total_hpp: 200000,
+      grand_total: 300000,
+      payment_method: "Tunai",
+      amount_paid: 300000,
+      change_amount: 0,
+      status: "paid",
+      created_at: "2026-12-10T08:00:00Z",
+      updated_at: "2026-12-10T08:00:00Z",
+      items: [],
+    };
+
+    const parsed = parseAndValidateRevenueExcel(outBuf, [existingInvoice]);
+    expect(parsed.validDocumentCount).toBe(1);
+    expect(parsed.duplicateDocumentCount).toBe(1);
+    expect(parsed.totalRevenue).toBe(1000000);
+    expect(parsed.totalHpp).toBe(700000);
+  });
+
+  it("Multi-month payslip selector filters ranges and aggregates employee totals", () => {
+    const entries: FinancePayrollEntry[] = [
+      {
+        id: "p1",
+        employee_id: "emp-1",
+        kode_karyawan: "EMP-001",
+        nama_karyawan: "Budi Teknisi",
+        posisi: "Teknisi",
+        periode_bulan: "2026-10",
+        gaji_pokok: 3000000,
+        jam_lembur: 0,
+        tarif_lembur_per_jam: 25000,
+        total_lembur: 0,
+        tunjangan_bonus: 0,
+        hari_izin: 0,
+        tarif_potongan_izin: 100000,
+        total_potongan_izin: 0,
+        hari_mangkir: 0,
+        tarif_potongan_mangkir: 150000,
+        total_potongan_mangkir: 0,
+        potongan_lainnya: 0,
+        total_penerimaan: 3000000,
+        total_potongan: 0,
+        total_gaji_bersih: 3000000,
+        metode_pembayaran: "Transfer Bank",
+        status: "Dibayar",
+        created_at: "2026-10-28T00:00:00Z",
+        updated_at: "2026-10-28T00:00:00Z",
+      },
+      {
+        id: "p2",
+        employee_id: "emp-1",
+        kode_karyawan: "EMP-001",
+        nama_karyawan: "Budi Teknisi",
+        posisi: "Teknisi",
+        periode_bulan: "2026-11",
+        gaji_pokok: 3000000,
+        jam_lembur: 2,
+        tarif_lembur_per_jam: 25000,
+        total_lembur: 50000,
+        tunjangan_bonus: 0,
+        hari_izin: 0,
+        tarif_potongan_izin: 100000,
+        total_potongan_izin: 0,
+        hari_mangkir: 0,
+        tarif_potongan_mangkir: 150000,
+        total_potongan_mangkir: 0,
+        potongan_lainnya: 0,
+        total_penerimaan: 3050000,
+        total_potongan: 0,
+        total_gaji_bersih: 3050000,
+        metode_pembayaran: "Transfer Bank",
+        status: "Final",
+        created_at: "2026-11-28T00:00:00Z",
+        updated_at: "2026-11-28T00:00:00Z",
+      },
+      {
+        id: "p3",
+        employee_id: "emp-2",
+        kode_karyawan: "EMP-002",
+        nama_karyawan: "Sari Finance",
+        posisi: "Finance",
+        periode_bulan: "2026-11",
+        gaji_pokok: 3500000,
+        jam_lembur: 0,
+        tarif_lembur_per_jam: 30000,
+        total_lembur: 0,
+        tunjangan_bonus: 0,
+        hari_izin: 0,
+        tarif_potongan_izin: 120000,
+        total_potongan_izin: 0,
+        hari_mangkir: 0,
+        tarif_potongan_mangkir: 180000,
+        total_potongan_mangkir: 0,
+        potongan_lainnya: 0,
+        total_penerimaan: 3500000,
+        total_potongan: 0,
+        total_gaji_bersih: 3500000,
+        metode_pembayaran: "Transfer Bank",
+        status: "Draft",
+        created_at: "2026-11-28T00:00:00Z",
+        updated_at: "2026-11-28T00:00:00Z",
+      },
+    ];
+
+    const slips = filterPayslipsForRange(entries, {
+      fromMonth: "2026-10",
+      toMonth: "2026-11",
+      selectedEmployeeIds: ["emp-1", "emp-2"],
+      includeDraft: false,
+    });
+    expect(slips).toHaveLength(2);
+    const summaries = buildMultiMonthEmployeeSummaries(slips);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].monthCount).toBe(2);
+    expect(summaries[0].totalGajiBersih).toBe(6050000);
+  });
+
+  it("Overview analytics separates Gaji Karyawan vs Biaya Operasional Lainnya & computes cashflow", async () => {
+    const refDate = new Date("2026-12-15T10:00:00Z");
+    const filters = createDefaultOverviewFilters(refDate);
+
+    const inv: FinanceInvoice = {
+      id: "inv-1",
+      invoice_number: "ZS/STR-SVC/10122026/0001",
+      document_category: "struk",
+      document_format: "struk_a6",
+      invoice_type: "jasa",
+      date: "2026-12-10",
+      customer_name: "Andi",
+      subtotal: 1000000,
+      discount_type: "fixed",
+      discount_value: 0,
+      total_discount: 0,
+      total_hpp: 200000,
+      grand_total: 1000000,
+      payment_method: "QRIS",
+      amount_paid: 1000000,
+      change_amount: 0,
+      status: "paid",
+      created_at: "2026-12-10T10:00:00Z",
+      updated_at: "2026-12-10T10:00:00Z",
+      items: [
+        {
+          id: "it-1",
+          invoice_id: "inv-1",
+          product_id: null,
+          product_name: "SSD 256GB",
+          purchase_price: 200000,
+          selling_price: 1000000,
+          quantity: 1,
+          subtotal: 1000000,
+          unit: "pcs",
+        },
+      ],
+    };
+
+    const expList: FinanceExpense[] = [
+      {
+        id: "e1",
+        date: "2026-12-12",
+        title: "Gaji Karyawan Periode 2026-12 (1 Staf)",
+        category: "Gaji Karyawan",
+        amount: 300000,
+        source_type: "payroll_sync",
+        source_ref_key: "payroll-2026-12",
+        created_at: "2026-12-12T00:00:00Z",
+        updated_at: "2026-12-12T00:00:00Z",
+      },
+      {
+        id: "e2",
+        date: "2026-12-12",
+        title: "Listrik PLN",
+        category: "Utilitas & Listrik",
+        amount: 100000,
+        created_at: "2026-12-12T00:00:00Z",
+        updated_at: "2026-12-12T00:00:00Z",
+      },
+    ];
+
+    const analytics = computeFinanceOverviewAnalytics({
+      invoices: [inv],
+      expenses: expList,
+      quotations: [],
+      products: [],
+      filters,
+      referenceDate: refDate,
+    });
+
+    expect(analytics.payrollExpenses).toBe(300000);
+    expect(analytics.otherOperationalExpenses).toBe(100000);
+    expect(analytics.operationalExpenses).toBe(400000);
+    expect(analytics.cashflowSummary.cashInTotal).toBe(1000000);
+    expect(analytics.cashflowSummary.cashOutTotal).toBe(600000); // HPP 200k + Ops 400k
+    expect(analytics.cashflowSummary.netCashFlow).toBe(400000);
+
+    const exportBuf = await buildFinanceOverviewExportBuffer(analytics, filters);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(exportBuf);
+    const wsSummary = wb.getWorksheet("Ringkasan_Laba_Bersih")!;
+    const texts: string[] = [];
+    wsSummary.eachRow((r) => texts.push(String(r.getCell(1).value || "")));
+    expect(texts.some((t) => t.includes("Gaji Karyawan"))).toBe(true);
+    expect(texts.some((t) => t.includes("Biaya Operasional Lainnya"))).toBe(true);
+  });
+
+  it("Enforces RBAC in route, sidebar, and SQL migration for Kelola Gaji & Karyawan", () => {
+    const layoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/DashboardLayout.tsx"),
+      "utf8"
+    );
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
+    const sqlSrc = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261220100000_add_payroll_and_import_dedup.sql"
+      ),
+      "utf8"
+    );
+
+    expect(layoutSrc).toContain("Kelola Gaji & Karyawan");
+    expect(layoutSrc).toContain("/dashboard/finance/payroll");
+    expect(appSrc).toContain('/dashboard/finance/payroll');
+    expect(appSrc).toContain("<FinanceRoute><FinancePayroll /></FinanceRoute>");
+    expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_employees");
+    expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_payroll_entries");
+    expect(sqlSrc).toContain("ur.role IN ('owner'::app_role, 'finance'::app_role)");
+  });
+});

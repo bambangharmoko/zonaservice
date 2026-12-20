@@ -149,6 +149,7 @@ export const INVENTORY_ITEM_TYPES = [
 export const EXPENSE_CATEGORIES = [
   "Utilitas & Listrik",
   "Internet & Telp",
+  "Gaji Karyawan",
   "Gaji & Uang Makan Staf",
   "Sewa Ruko / Tempat",
   "ATK & Perlengkapan Toko",
@@ -157,6 +158,71 @@ export const EXPENSE_CATEGORIES = [
   "Maintenance & Servis Alat",
   "Lain-lain",
 ] as const;
+
+export const PAYROLL_POSITIONS = [
+  "Teknisi",
+  "Admin",
+  "Finance",
+  "CS / Kasir",
+  "Helper / Magang",
+  "Supervisor",
+  "Staf",
+] as const;
+
+export type PayrollStatus = "Draft" | "Final" | "Dibayar";
+export type PayrollImportScenario = "manual" | "data_mentah" | "rekap_jadi";
+
+export interface FinanceEmployee {
+  id: string;
+  kode_karyawan: string;
+  nama: string;
+  posisi: string;
+  gaji_pokok: number;
+  tarif_lembur_per_jam: number;
+  potongan_izin_per_hari: number;
+  potongan_mangkir_per_hari: number;
+  metode_pembayaran: string;
+  info_rekening?: string | null;
+  is_active: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancePayrollEntry {
+  id: string;
+  employee_id: string;
+  kode_karyawan: string;
+  nama_karyawan: string;
+  posisi: string;
+  periode_bulan: string; // YYYY-MM
+  gaji_pokok: number;
+  jam_lembur: number;
+  tarif_lembur_per_jam: number;
+  total_lembur: number;
+  tunjangan_bonus: number;
+  hari_izin: number;
+  tarif_potongan_izin: number;
+  total_potongan_izin: number;
+  hari_mangkir: number;
+  tarif_potongan_mangkir: number;
+  total_potongan_mangkir: number;
+  potongan_lainnya: number;
+  total_penerimaan: number;
+  total_potongan: number;
+  total_gaji_bersih: number;
+  metode_pembayaran: string;
+  info_rekening?: string | null;
+  status: PayrollStatus;
+  tanggal_bayar?: string | null;
+  import_scenario?: PayrollImportScenario | null;
+  catatan?: string | null;
+  has_discrepancy?: boolean;
+  discrepancy_note?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 export const EXPENSE_PAYMENT_METHODS = [
   "Tunai",
@@ -308,6 +374,8 @@ export interface FinanceInvoice {
   edited_at?: string | null;
   edited_by?: string | null;
   notes?: string | null;
+  source_type?: "pos" | "excel_import" | "manual" | null;
+  source_ref_key?: string | null;
   created_by?: string | null;
   author_name?: string | null;
   created_at: string;
@@ -322,6 +390,8 @@ export interface FinanceExpense {
   category: string;
   amount: number;
   notes?: string | null;
+  source_type?: "manual" | "excel_import" | "payroll_sync" | null;
+  source_ref_key?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -449,6 +519,8 @@ export const STORAGE_KEYS = {
   INVOICE_ITEMS: `${STORAGE_PREFIX}invoice_items`,
   STOCK_LOGS: `${STORAGE_PREFIX}stock_logs`,
   EXPENSES: `${STORAGE_PREFIX}expenses`,
+  EMPLOYEES: `${STORAGE_PREFIX}employees`,
+  PAYROLL_ENTRIES: `${STORAGE_PREFIX}payroll_entries`,
   QUOTATIONS: `${STORAGE_PREFIX}quotations`,
   DELIVERY_ORDERS: `${STORAGE_PREFIX}delivery_orders`,
   SETTINGS: `${STORAGE_PREFIX}settings`,

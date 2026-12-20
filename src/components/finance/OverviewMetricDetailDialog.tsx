@@ -266,7 +266,28 @@ export function OverviewMetricDetailDialog({
           )}
 
           {activeMetric === "expenses" && (
-            <div className="rounded-lg border border-border overflow-x-auto">
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5">
+                  <p className="text-[11px] text-muted-foreground">Total Biaya Operasional</p>
+                  <p className="font-mono font-bold text-sm text-amber-400">
+                    {formatRupiah(analytics.operationalExpenses)}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5">
+                  <p className="text-[11px] text-muted-foreground">Gaji Karyawan</p>
+                  <p className="font-mono font-bold text-sm text-emerald-400">
+                    {formatRupiah(analytics.payrollExpenses)}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg border border-border bg-muted/20">
+                  <p className="text-[11px] text-muted-foreground">Biaya Operasional Lainnya</p>
+                  <p className="font-mono font-bold text-sm">
+                    {formatRupiah(analytics.otherOperationalExpenses)}
+                  </p>
+                </div>
+              </div>
+              <div className="rounded-lg border border-border overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-muted/70 text-muted-foreground uppercase text-[10px] border-b border-border">
                   <tr>
@@ -289,15 +310,25 @@ export function OverviewMetricDetailDialog({
                     analytics.filteredExpenses.map((e) => {
                       const method = extractExpensePaymentMethod(e);
                       const cleanNote = stripExpensePaymentMethodTag(e.notes);
+                      const isSynced =
+                        e.source_type === "payroll_sync" ||
+                        String(e.source_ref_key || "").startsWith("payroll-");
                       return (
                         <tr key={e.id} className="hover:bg-muted/20">
                           <td className="py-2 px-3 whitespace-nowrap text-muted-foreground">
                             {toIsoDateOnly(e.date || e.created_at)}
                           </td>
                           <td className="py-2 px-3">
-                            <Badge variant="outline" className="text-[10px]">
-                              {e.category}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant="outline" className="text-[10px]">
+                                {e.category}
+                              </Badge>
+                              {isSynced && (
+                                <Badge className="bg-emerald-600/20 text-emerald-400 border-emerald-500/30 text-[9px]">
+                                  Sinkron Gaji
+                                </Badge>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2 px-3 font-medium">{e.title}</td>
                           <td className="py-2 px-3">{method}</td>
@@ -321,6 +352,7 @@ export function OverviewMetricDetailDialog({
                   </tr>
                 </tfoot>
               </table>
+            </div>
             </div>
           )}
 
@@ -370,7 +402,8 @@ export function OverviewMetricDetailDialog({
                   <div>
                     <p className="font-semibold text-foreground">(−) Total Biaya Operasional</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Dari {analytics.filteredExpenses.length} catatan pengeluaran operasional
+                      Gaji Karyawan: {formatRupiah(analytics.payrollExpenses)} • Operasional Lainnya:{" "}
+                      {formatRupiah(analytics.otherOperationalExpenses)} ({analytics.filteredExpenses.length} catatan)
                     </p>
                   </div>
                   <span className="font-mono font-bold text-sm text-amber-400">

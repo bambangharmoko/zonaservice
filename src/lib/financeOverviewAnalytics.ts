@@ -499,6 +499,18 @@ export interface FinanceOverviewAnalyticsResult {
   grossProfit: number;
   grossMarginPct: number;
   operationalExpenses: number;
+  payrollExpenses: number;
+  otherOperationalExpenses: number;
+  cashflowSummary: {
+    cashInTotal: number;
+    cashInService: number;
+    cashInGoods: number;
+    cashOutHpp: number;
+    cashOutPayroll: number;
+    cashOutOtherExpenses: number;
+    cashOutTotal: number;
+    netCashFlow: number;
+  };
   netProfit: number;
   netMarginPct: number;
   // Snapshot Hari Ini (independent of period filter)
@@ -699,6 +711,18 @@ export function computeFinanceOverviewAnalytics(params: {
     (s, e) => s + (Number(e.amount) || 0),
     0
   );
+  const payrollExpenses = filteredExpenses
+    .filter((e) => {
+      const cat = String(e.category || "").trim().toLowerCase();
+      return (
+        e.source_type === "payroll_sync" ||
+        String(e.source_ref_key || "").startsWith("payroll-") ||
+        cat === "gaji karyawan" ||
+        cat === "gaji & uang makan staf"
+      );
+    })
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const otherOperationalExpenses = Math.max(0, operationalExpenses - payrollExpenses);
   const netProfit = grossProfit - operationalExpenses;
   const netMarginPct = omzet > 0 ? (netProfit / omzet) * 100 : 0;
 
@@ -1006,6 +1030,17 @@ export function computeFinanceOverviewAnalytics(params: {
       ? `Sampai ${filters.dateTo}`
       : "Semua Waktu";
 
+  const cashflowSummary = {
+    cashInTotal: omzet,
+    cashInService: profitSourceSplit.serviceRevenue,
+    cashInGoods: profitSourceSplit.physicalRevenue,
+    cashOutHpp: hpp,
+    cashOutPayroll: payrollExpenses,
+    cashOutOtherExpenses: otherOperationalExpenses,
+    cashOutTotal: hpp + operationalExpenses,
+    netCashFlow: omzet - (hpp + operationalExpenses),
+  };
+
   return {
     periodLabel,
     filteredTickets,
@@ -1016,6 +1051,9 @@ export function computeFinanceOverviewAnalytics(params: {
     grossProfit,
     grossMarginPct,
     operationalExpenses,
+    payrollExpenses,
+    otherOperationalExpenses,
+    cashflowSummary,
     netProfit,
     netMarginPct,
     todaySnapshot,
@@ -1101,14 +1139,17 @@ export async function buildFinanceOverviewExportBuffer(
     ["2. Total Modal (HPP)", "Jasa = Rp 0, Barang = Harga Modal", analytics.hpp],
     ["3. Total Laba Kotor (Omzet - HPP)", `Margin Kotor ${analytics.grossMarginPct.toFixed(1)}%`, analytics.grossProfit],
     ["4. Total Biaya Operasional", `${analytics.filteredExpenses.length} Catatan Pengeluaran`, analytics.operationalExpenses],
+    ["   • Gaji Karyawan", "Tersinkron Penggajian & Beban Gaji", analytics.payrollExpenses],
+    ["   • Biaya Operasional Lainnya", "Listrik, Internet, Sewa, ATK, dll.", analytics.otherOperationalExpenses],
     ["5. LABA BERSIH FINAL (Laba Kotor - Biaya Operasional)", `Margin Bersih ${analytics.netMarginPct.toFixed(1)}%`, analytics.netProfit],
+    ["6. ARUS KAS BERSIH (Omzet - HPP - Biaya Operasional)", "Rekapitulasi Arus Kas Periode", analytics.cashflowSummary.netCashFlow],
   ];
 
   summaryLines.forEach(([label, desc, val], idx) => {
     const r = wsSummary.addRow([label, desc, val]);
     r.getCell(3).numFmt = "#,##0";
     r.getCell(3).alignment = { horizontal: "right" };
-    if (idx === 4 || idx === 6) {
+    if (idx === 4 || idx === 8 || idx === 9) {
       r.font = { bold: true, size: 10 };
     }
   });
@@ -1276,14 +1317,38 @@ export async function buildFinanceOverviewExportBuffer(
     r.getCell(7).numFmt = "#,##0";
   });
 
+  const cashOutHppRow = wsCash.addRow([
+    "TOTAL ARUS KAS MASUK (OMZET)",
+    "Masuk",
+    "-",
+    "Jasa Servis + Penjualan Barang",
+    "Omzet",
+    "Semua",
+    analytics.cashflowSummary.cashInTotal,
+  ]);
+  cashOutHppRow.font = { bold: true, size: 10 };
+  cashOutHppRow.getCell(7).numFmt = "#,##0";
+
+  const cashOutBreakdownRow = wsCash.addRow([
+    "TOTAL ARUS KAS KELUAR (HPP + GAJI + OPS)",
+    "Keluar",
+    "-",
+    `HPP: ${analytics.cashflowSummary.cashOutHpp.toLocaleString("id-ID")} | Gaji: ${analytics.cashflowSummary.cashOutPayroll.toLocaleString("id-ID")} | Ops Lain: ${analytics.cashflowSummary.cashOutOtherExpenses.toLocaleString("id-ID")}`,
+    "Arus Keluar",
+    "Semua",
+    -analytics.cashflowSummary.cashOutTotal,
+  ]);
+  cashOutBreakdownRow.font = { bold: true, size: 10 };
+  cashOutBreakdownRow.getCell(7).numFmt = "#,##0";
+
   const cashFooter = wsCash.addRow([
-    "SELISIH ARUS KAS BERSIH",
+    "ARUS KAS BERSIH (NET CASH FLOW)",
     "",
     "",
-    `${analytics.cashflowRows.length} Catatan`,
+    `${analytics.cashflowRows.length} Catatan Buku Besar`,
     "",
     "",
-    analytics.omzet - analytics.operationalExpenses,
+    analytics.cashflowSummary.netCashFlow,
   ]);
   cashFooter.font = { bold: true, size: 10 };
   cashFooter.getCell(7).numFmt = "#,##0";

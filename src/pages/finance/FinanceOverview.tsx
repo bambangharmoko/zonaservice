@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useMemo, useCallback } from "react";
+import { Fragment, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
@@ -23,6 +23,11 @@ import {
   type OverviewSortOption,
   type OverviewTxCategoryFilter,
 } from "@/lib/financeOverviewAnalytics";
+import {
+  downloadRevenueImportTemplate,
+  parseAndValidateRevenueExcel,
+  type RevenueExcelParseResult,
+} from "@/lib/payrollExcel";
 import { isServiceProduct } from "@/lib/financeFiltersAndExport";
 import {
   OverviewMetricDetailDialog,
@@ -32,6 +37,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   TrendingUp,
   DollarSign,
@@ -55,6 +68,8 @@ import {
   Loader2,
   Award,
   PieChart,
+  Download,
+  Upload,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -118,6 +133,12 @@ export default function FinanceOverview() {
   const [ticketQuickSearch, setTicketQuickSearch] = useState("");
   const [onlyLowMarginOrLoss, setOnlyLowMarginOrLoss] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  // Revenue & HPP Excel Import
+  const revImportInputRef = useRef<HTMLInputElement>(null);
+  const [revParseResult, setRevParseResult] = useState<RevenueExcelParseResult | null>(null);
+  const [revImportOpen, setRevImportOpen] = useState(false);
+  const [importingRev, setImportingRev] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const loadData = useCallback(async (silent = false) => {
@@ -255,6 +276,40 @@ export default function FinanceOverview() {
     }
   };
 
+  const handleSelectRevenueFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseAndValidateRevenueExcel(buf, invoices);
+      setRevParseResult(parsed);
+      setRevImportOpen(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal membaca file Excel Omzet & HPP");
+    }
+  };
+
+  const handleConfirmRevenueImport = async () => {
+    if (!revParseResult || revParseResult.validDocuments.length === 0) return;
+    setImportingRev(true);
+    try {
+      const res = await financeService.bulkImportRevenueInvoices(
+        revParseResult.validDocuments
+      );
+      toast.success(
+        `Impor Omzet & HPP selesai: ${res.insertedInvoices.length} nota tersimpan${
+          res.skippedCount > 0 ? `, ${res.skippedCount} duplikat dilewati` : ""
+        }.`
+      );
+      setRevImportOpen(false);
+      setRevParseResult(null);
+      await loadData(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal mengimpor rincian omzet & HPP");
+    } finally {
+      setImportingRev(false);
+    }
+  };
+
   const formatRupiah = (val: number) =>
     new Intl.NumberFormat("id-ID", {
       style: "currency",
@@ -292,6 +347,35 @@ export default function FinanceOverview() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void downloadRevenueImportTemplate()}
+              className="gap-1.5 text-xs h-8"
+              title="Unduh template Excel rincian Omzet & Modal (HPP)"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Template Omzet &amp; HPP</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => revImportInputRef.current?.click()}
+              className="gap-1.5 text-xs h-8 border-blue-500/40 text-blue-400 hover:bg-blue-500/10"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import Omzet &amp; HPP</span>
+            </Button>
+            <input
+              ref={revImportInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                void handleSelectRevenueFile(e.target.files?.[0] || null);
+                e.target.value = "";
+              }}
+            />
             <Button
               size="sm"
               variant="outline"
@@ -1488,6 +1572,59 @@ export default function FinanceOverview() {
               </div>
             </div>
 
+            {/* Rekapitulasi Arus Kas (Masuk vs Keluar — HPP, Gaji Karyawan, Ops Lainnya) */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 space-y-1.5">
+                <div className="flex items-center justify-between font-semibold text-emerald-400">
+                  <span>Arus Kas Masuk (Omzet)</span>
+                  <span className="font-mono">{formatRupiah(analytics.cashflowSummary.cashInTotal)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>• Jasa Servis</span>
+                  <span className="font-mono">{formatRupiah(analytics.cashflowSummary.cashInService)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>• Penjualan Barang</span>
+                  <span className="font-mono">{formatRupiah(analytics.cashflowSummary.cashInGoods)}</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/5 space-y-1.5">
+                <div className="flex items-center justify-between font-semibold text-rose-400">
+                  <span>Arus Kas Keluar Total</span>
+                  <span className="font-mono">-{formatRupiah(analytics.cashflowSummary.cashOutTotal)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>• Beban Modal (HPP)</span>
+                  <span className="font-mono">-{formatRupiah(analytics.cashflowSummary.cashOutHpp)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>• Total Gaji Karyawan</span>
+                  <span className="font-mono">-{formatRupiah(analytics.cashflowSummary.cashOutPayroll)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>• Operasional Lainnya</span>
+                  <span className="font-mono">-{formatRupiah(analytics.cashflowSummary.cashOutOtherExpenses)}</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 flex flex-col justify-between">
+                <div>
+                  <p className="font-semibold text-cyan-400">Arus Kas Bersih (Net Cash Flow)</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Arus Kas Masuk dikurangi Modal (HPP), Gaji Karyawan, &amp; Biaya Operasional Lainnya
+                  </p>
+                </div>
+                <p
+                  className={`font-mono font-extrabold text-lg mt-2 ${
+                    analytics.cashflowSummary.netCashFlow >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {formatRupiah(analytics.cashflowSummary.netCashFlow)}
+                </p>
+              </div>
+            </div>
+
             {/* Tabel Buku Besar Arus Kas Kronologis */}
             <div className="rounded-lg border border-border overflow-x-auto max-h-96">
               <table className="w-full text-xs text-left">
@@ -1555,6 +1692,99 @@ export default function FinanceOverview() {
           analytics={analytics}
           formatRupiah={formatRupiah}
         />
+
+        {/* MODAL PRATINJAU IMPORT RINCIAN OMZET & HPP */}
+        <Dialog open={revImportOpen} onOpenChange={setRevImportOpen}>
+          <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Pratinjau Import Rincian Omzet &amp; Modal (HPP)</DialogTitle>
+              <DialogDescription>
+                Baris dikelompokkan berdasarkan Nomor_Nota_Unik. Nota yang sudah ada di POS atau pernah diimpor otomatis ditolak agar omzet tidak dobel.
+              </DialogDescription>
+            </DialogHeader>
+            {revParseResult && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="p-2.5 rounded border bg-emerald-500/10">
+                    <div className="text-muted-foreground">Nota Siap Impor</div>
+                    <div className="text-lg font-bold text-emerald-400">
+                      {revParseResult.validDocumentCount}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded border bg-rose-500/10">
+                    <div className="text-muted-foreground">Ditolak / Duplikat</div>
+                    <div className="text-lg font-bold text-rose-400">
+                      {revParseResult.errorCount} ({revParseResult.duplicateDocumentCount} dup)
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded border bg-muted/30">
+                    <div className="text-muted-foreground">Total Omzet Valid</div>
+                    <div className="text-sm font-bold text-emerald-400">
+                      {formatRupiah(revParseResult.totalRevenue)}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded border bg-muted/30">
+                    <div className="text-muted-foreground">Total Modal (HPP)</div>
+                    <div className="text-sm font-bold text-blue-400">
+                      {formatRupiah(revParseResult.totalHpp)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded border overflow-x-auto max-h-64">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/60 border-b sticky top-0">
+                      <tr>
+                        <th className="py-2 px-2 text-left">Tanggal</th>
+                        <th className="py-2 px-2 text-left">No. Nota</th>
+                        <th className="py-2 px-2 text-left">Pelanggan</th>
+                        <th className="py-2 px-2 text-right">Omzet</th>
+                        <th className="py-2 px-2 text-right">Modal HPP</th>
+                        <th className="py-2 px-2 text-left">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {revParseResult.rows.map((r) => (
+                        <tr key={`${r.rowNumber}-${String(r.rawPreview.invoice_number)}`} className="border-b last:border-0">
+                          <td className="py-1.5 px-2">{String(r.rawPreview.date)}</td>
+                          <td className="py-1.5 px-2 font-mono">{String(r.rawPreview.invoice_number)}</td>
+                          <td className="py-1.5 px-2">{String(r.rawPreview.customer_name)}</td>
+                          <td className="py-1.5 px-2 text-right font-mono">
+                            {formatRupiah(Number(r.rawPreview.grand_total) || 0)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono">
+                            {formatRupiah(Number(r.rawPreview.total_hpp) || 0)}
+                          </td>
+                          <td className="py-1.5 px-2">
+                            {r.isValid ? (
+                              <span className="text-emerald-400">Valid ({String(r.rawPreview.item_count)})</span>
+                            ) : (
+                              <span className="text-rose-400">{r.errors.join("; ")}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setRevImportOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                onClick={() => void handleConfirmRevenueImport()}
+                disabled={importingRev || !revParseResult || revParseResult.validDocumentCount === 0}
+                className="bg-emerald-600 hover:bg-emerald-700"
+              >
+                {importingRev
+                  ? "Menyimpan..."
+                  : `Import ${revParseResult?.validDocumentCount || 0} Nota Omzet`}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </DashboardLayout>
   );

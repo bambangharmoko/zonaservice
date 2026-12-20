@@ -62,24 +62,56 @@ export const expenseService = {
 
   async createExpense(payload: Omit<FinanceExpense, "id" | "created_at" | "updated_at">): Promise<FinanceExpense> {
     const now = new Date().toISOString();
+    const cleanPayload: Record<string, any> = {
+      date: payload.date,
+      title: payload.title,
+      category: payload.category,
+      amount: Number(payload.amount),
+      notes: payload.notes ?? null,
+      source_type: payload.source_type ?? "manual",
+      source_ref_key: payload.source_ref_key ?? null,
+      updated_at: now,
+    };
+
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("finance_expenses" as any)
-        .insert([{ ...payload, updated_at: now }])
+        .insert([cleanPayload])
         .select()
         .single();
 
+      if (error && /source_type|source_ref_key/i.test(error.message || "")) {
+        const { source_type: _st, source_ref_key: _srk, ...legacyPayload } = cleanPayload;
+        const retryRes = await supabase
+          .from("finance_expenses" as any)
+          .insert([legacyPayload])
+          .select()
+          .single();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
+
       if (error) throw error;
-      const created = data as unknown as FinanceExpense;
+      const created: FinanceExpense = {
+        ...(data as unknown as FinanceExpense),
+        source_type: payload.source_type ?? (data as any)?.source_type ?? "manual",
+        source_ref_key: payload.source_ref_key ?? (data as any)?.source_ref_key ?? null,
+      };
 
       const local = getLocal<FinanceExpense[]>(STORAGE_KEYS.EXPENSES, []);
-      setLocal(STORAGE_KEYS.EXPENSES, [created, ...local]);
+      setLocal(STORAGE_KEYS.EXPENSES, [created, ...local.filter((e) => e.id !== created.id)]);
       return created;
     } catch {
-      const id = `exp-${Date.now()}`;
+      const id = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const newExpense: FinanceExpense = {
         id,
-        ...payload,
+        date: payload.date,
+        title: payload.title,
+        category: payload.category,
+        amount: Number(payload.amount),
+        notes: payload.notes ?? null,
+        source_type: payload.source_type ?? "manual",
+        source_ref_key: payload.source_ref_key ?? null,
         created_at: now,
         updated_at: now,
       };
@@ -94,6 +126,27 @@ export const expenseService = {
   ): Promise<FinanceExpense[]> {
     if (!items.length) return [];
 
+    // Anti-duplication guard: block manual/Excel import of "Gaji Karyawan" for months with active payroll_sync
+    const existing = await this.getExpenses();
+    const syncedMonths = new Set(
+      existing
+        .filter((e) => e.source_type === "payroll_sync" || String(e.source_ref_key || "").startsWith("payroll-"))
+        .map((e) => String(e.date || "").slice(0, 7))
+        .filter(Boolean)
+    );
+
+    const conflictingItem = items.find((item) => {
+      const cat = String(item.category || "").trim().toLowerCase();
+      const month = String(item.date || "").slice(0, 7);
+      return (cat === "gaji karyawan" || cat === "gaji & uang makan staf") && syncedMonths.has(month);
+    });
+    if (conflictingItem) {
+      const conflictMonth = String(conflictingItem.date || "").slice(0, 7);
+      throw new Error(
+        `Bulan ${conflictMonth} sudah tersinkron otomatis dari modul Penggajian Karyawan. Gunakan menu "Kelola Gaji & Karyawan" agar tidak terjadi pencatatan ganda.`
+      );
+    }
+
     const now = new Date().toISOString();
     const preparedRows = items.map((item) => ({
       date: item.date,
@@ -101,6 +154,8 @@ export const expenseService = {
       category: item.category,
       amount: Number(item.amount),
       notes: item.notes ? item.notes.trim() : null,
+      source_type: item.source_type || "excel_import",
+      source_ref_key: item.source_ref_key || null,
       updated_at: now,
     }));
 
@@ -109,10 +164,20 @@ export const expenseService = {
 
     for (let i = 0; i < preparedRows.length; i += chunkSize) {
       const chunk = preparedRows.slice(i, i + chunkSize);
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("finance_expenses" as any)
         .insert(chunk as any)
         .select();
+
+      if (error && /source_type|source_ref_key/i.test(error.message || "")) {
+        const legacyChunk = chunk.map(({ source_type: _st, source_ref_key: _srk, ...rest }) => rest);
+        const retryRes = await supabase
+          .from("finance_expenses" as any)
+          .insert(legacyChunk as any)
+          .select();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
 
       if (error) {
         if (error.code === "42501" || /permission|policy/i.test(error.message || "")) {

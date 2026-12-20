@@ -1107,4 +1107,184 @@ export const invoiceService = {
 
     return updatedRecord;
   },
+
+  async bulkImportRevenueInvoices(
+    payloads: Array<{
+      date: string;
+      invoice_number: string;
+      document_category: InvoiceDocumentCategory;
+      invoice_type: InvoiceTransactionType;
+      customer_name: string;
+      payment_method: "Tunai" | "Transfer" | "QRIS";
+      source_ref_key: string;
+      notes?: string | null;
+      items: Array<{
+        product_name: string;
+        quantity: number;
+        selling_price: number;
+        purchase_price: number;
+      }>;
+    }>
+  ): Promise<{ insertedInvoices: FinanceInvoice[]; skippedCount: number }> {
+    if (!payloads.length) return { insertedInvoices: [], skippedCount: 0 };
+
+    const existing = await this.getInvoices();
+    const existingNumbers = new Set(
+      existing.map((i) => String(i.invoice_number || "").trim().toLowerCase())
+    );
+    const existingRefKeys = new Set(
+      existing
+        .map((i) => String(i.source_ref_key || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const existingSignatures = new Set(
+      existing
+        .filter((i) => i.status !== "void")
+        .map(
+          (i) =>
+            `${String(i.date || "").slice(0, 10)}|${String(i.customer_name || "").trim().toLowerCase()}|${Math.round(Number(i.grand_total) || 0)}`
+        )
+    );
+
+    const now = new Date().toISOString();
+    const insertedInvoices: FinanceInvoice[] = [];
+    let skippedCount = 0;
+
+    for (const entry of payloads) {
+      const cleanNo = entry.invoice_number.trim();
+      const cleanRef = entry.source_ref_key.trim().toLowerCase();
+      const subtotal = entry.items.reduce(
+        (sum, it) => sum + Math.round((Number(it.quantity) || 0) * (Number(it.selling_price) || 0)),
+        0
+      );
+      const totalHpp = entry.items.reduce(
+        (sum, it) => sum + Math.round((Number(it.quantity) || 0) * (Number(it.purchase_price) || 0)),
+        0
+      );
+      const signature = `${String(entry.date || "").slice(0, 10)}|${entry.customer_name.trim().toLowerCase()}|${Math.round(subtotal)}`;
+
+      if (
+        existingNumbers.has(cleanNo.toLowerCase()) ||
+        existingRefKeys.has(cleanRef) ||
+        existingSignatures.has(signature)
+      ) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const documentFormat: InvoiceDocumentFormat =
+        entry.document_category === "invoice" ? "invoice_a4" : "struk_a6";
+
+      const invoiceInsert: Record<string, any> = {
+        invoice_number: cleanNo,
+        document_category: entry.document_category,
+        document_format: documentFormat,
+        invoice_type: entry.invoice_type,
+        date: entry.date,
+        customer_name: entry.customer_name.trim() || "Pelanggan Umum",
+        subtotal,
+        discount_type: "fixed",
+        discount_value: 0,
+        total_discount: 0,
+        is_tax_active: false,
+        total_hpp: totalHpp,
+        grand_total: subtotal,
+        payment_method: entry.payment_method,
+        amount_paid: subtotal,
+        change_amount: 0,
+        status: "paid",
+        notes: entry.notes || "Import Excel Rincian Omzet & HPP",
+        source_type: "excel_import",
+        source_ref_key: entry.source_ref_key.trim(),
+        updated_at: now,
+      };
+
+      let savedInvoice: FinanceInvoice | null = null;
+      try {
+        let { data, error } = await supabase
+          .from("finance_invoices" as any)
+          .insert([invoiceInsert])
+          .select()
+          .single();
+
+        if (error && /source_type|source_ref_key/i.test(error.message || "")) {
+          const { source_type: _st, source_ref_key: _srk, ...legacyInsert } = invoiceInsert;
+          const retry = await supabase
+            .from("finance_invoices" as any)
+            .insert([legacyInsert])
+            .select()
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
+
+        if (error) {
+          if (error.code === "23505") {
+            skippedCount += 1;
+            continue;
+          }
+          if (error.code === "42501") {
+            throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan mengimpor omzet.");
+          }
+          throw error;
+        }
+
+        const invId = (data as any).id as string;
+        const itemRows = entry.items.map((it) => ({
+          invoice_id: invId,
+          product_id: null,
+          product_name: it.product_name,
+          purchase_price: Math.max(0, Number(it.purchase_price) || 0),
+          selling_price: Math.max(0, Number(it.selling_price) || 0),
+          quantity: Math.max(1, Number(it.quantity) || 1),
+          subtotal: Math.round((Number(it.quantity) || 1) * (Number(it.selling_price) || 0)),
+          unit: "pcs",
+        }));
+
+        const { data: insertedItemsData } = await supabase
+          .from("finance_invoice_items" as any)
+          .insert(itemRows)
+          .select();
+
+        savedInvoice = {
+          ...(data as unknown as FinanceInvoice),
+          source_type: "excel_import",
+          source_ref_key: entry.source_ref_key.trim(),
+          items: (insertedItemsData || itemRows) as unknown as FinanceInvoiceItem[],
+        };
+      } catch (err: any) {
+        if (err?.message?.includes("Akses ditolak")) throw err;
+        const fallbackId = `inv-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        savedInvoice = {
+          ...(invoiceInsert as any),
+          id: fallbackId,
+          created_at: now,
+          items: entry.items.map((it, idx) => ({
+            id: `item-${fallbackId}-${idx}`,
+            invoice_id: fallbackId,
+            product_id: null,
+            product_name: it.product_name,
+            purchase_price: Math.max(0, Number(it.purchase_price) || 0),
+            selling_price: Math.max(0, Number(it.selling_price) || 0),
+            quantity: Math.max(1, Number(it.quantity) || 1),
+            subtotal: Math.round((Number(it.quantity) || 1) * (Number(it.selling_price) || 0)),
+            unit: "pcs",
+          })),
+        };
+      }
+
+      if (savedInvoice) {
+        insertedInvoices.push(savedInvoice);
+        existingNumbers.add(cleanNo.toLowerCase());
+        existingRefKeys.add(cleanRef);
+        existingSignatures.add(signature);
+      }
+    }
+
+    if (insertedInvoices.length > 0) {
+      setLocal(STORAGE_KEYS.INVOICES, [...insertedInvoices, ...existing]);
+    }
+
+    return { insertedInvoices, skippedCount };
+  },
 };

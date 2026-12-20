@@ -67,7 +67,7 @@ const PHYSICAL_ITEM_TYPES = new Set([
 
 const SERVICE_ITEM_TYPES = new Set(["jasa", "layanan", "service"]);
 
-async function loadExcelJS(): Promise<typeof ExcelJSType> {
+export async function loadExcelJS(): Promise<typeof ExcelJSType> {
   const mod = await import("exceljs");
   const resolved = (mod as unknown as { default?: typeof ExcelJSType }).default;
   return resolved && resolved.Workbook ? resolved : (mod as unknown as typeof ExcelJSType);
@@ -88,7 +88,7 @@ export function normalizeHeaderKey(header: unknown): string {
     .replace(/^_+|_+$/g, "");
 }
 
-function cellToTrimmedString(value: unknown): string {
+export function cellToTrimmedString(value: unknown): string {
   if (value === null || value === undefined) return "";
   return String(value).trim();
 }
@@ -97,7 +97,7 @@ function isRowEmpty(values: unknown[]): boolean {
   return values.every((v) => v === null || v === undefined || String(v).trim() === "");
 }
 
-function isTemplateExampleMarker(...fields: string[]): boolean {
+export function isTemplateExampleMarker(...fields: string[]): boolean {
   return fields.some((val) => {
     const clean = val.trim();
     if (!clean) return false;
@@ -224,7 +224,7 @@ export function parseStrictIsoDate(raw: unknown): { value: string | null; error:
   return { value: str, error: null };
 }
 
-function readSheetRows(
+export function readSheetRows(
   buffer: ArrayBuffer | Uint8Array,
   preferredSheetNames: string[]
 ): { sheetName: string; headerMap: Map<string, number>; dataRows: Array<{ rowNumber: number; cells: unknown[] }> } {
@@ -284,7 +284,7 @@ function readSheetRows(
   return { sheetName: targetSheetName, headerMap, dataRows };
 }
 
-function pickCell(cells: unknown[], headerMap: Map<string, number>, aliases: string[]): unknown {
+export function pickCell(cells: unknown[], headerMap: Map<string, number>, aliases: string[]): unknown {
   for (const alias of aliases) {
     const idx = headerMap.get(alias);
     if (idx !== undefined) {
@@ -294,7 +294,7 @@ function pickCell(cells: unknown[], headerMap: Map<string, number>, aliases: str
   return "";
 }
 
-function triggerBufferDownload(buffer: ArrayBuffer, filename: string): void {
+export function triggerBufferDownload(buffer: ArrayBuffer, filename: string): void {
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
@@ -308,7 +308,7 @@ function triggerBufferDownload(buffer: ArrayBuffer, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-function styleHeaderRow(row: ExcelJSType.Row, notesByCol: Record<number, string>): void {
+export function styleHeaderRow(row: ExcelJSType.Row, notesByCol: Record<number, string>): void {
   row.height = 26;
   row.eachCell((cell, colNumber) => {
     cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
@@ -330,7 +330,7 @@ function styleHeaderRow(row: ExcelJSType.Row, notesByCol: Record<number, string>
   });
 }
 
-function styleExampleRow(row: ExcelJSType.Row): void {
+export function styleExampleRow(row: ExcelJSType.Row): void {
   row.height = 21;
   row.eachCell({ includeEmpty: true }, (cell) => {
     cell.fill = {
@@ -1243,6 +1243,26 @@ export function parseAndValidateExpenseExcel(
       errors.push("Kategori_Pengeluaran wajib diisi");
     } else if (!canonicalCat) {
       errors.push(`Kategori "${rawCategory}" tidak dikenali sistem`);
+    }
+
+    // Anti-duplication guard against payroll_sync
+    if (canonicalCat && dateRes.value) {
+      const catLower = canonicalCat.toLowerCase();
+      const rowMonth = dateRes.value.slice(0, 7);
+      const hasSyncedPayroll = existingExpenses.some(
+        (exp) =>
+          (exp.source_type === "payroll_sync" ||
+            String(exp.source_ref_key || "").startsWith("payroll-")) &&
+          String(exp.date || "").slice(0, 7) === rowMonth
+      );
+      if (
+        hasSyncedPayroll &&
+        (catLower === "gaji karyawan" || catLower === "gaji & uang makan staf")
+      ) {
+        errors.push(
+          `Periode ${rowMonth} sudah memiliki data Gaji Karyawan tersinkron otomatis. Kelola gaji melalui menu "Kelola Gaji & Karyawan" untuk mencegah duplikasi.`
+        );
+      }
     }
 
     if (!rawDesc) {

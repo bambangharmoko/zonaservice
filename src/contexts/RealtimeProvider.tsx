@@ -25,6 +25,8 @@ export type RealtimeTable =
   | "finance_products"
   | "finance_stock_logs"
   | "finance_expenses"
+  | "finance_employees"
+  | "finance_payroll_entries"
   | "finance_settings"
   | "finance_delivery_orders"
   | "saved_customers"
@@ -69,6 +71,8 @@ const WATCHED_TABLES: RealtimeTable[] = [
   "finance_products",
   "finance_stock_logs",
   "finance_expenses",
+  "finance_employees",
+  "finance_payroll_entries",
   "finance_settings",
   "finance_delivery_orders",
   "saved_customers",
@@ -86,6 +90,8 @@ const TABLE_LABELS: Record<RealtimeTable, string> = {
   finance_products: "Stok Barang",
   finance_stock_logs: "Mutasi Stok",
   finance_expenses: "Pengeluaran",
+  finance_employees: "Data Karyawan",
+  finance_payroll_entries: "Penggajian Karyawan",
   finance_settings: "Pengaturan Finance",
   finance_delivery_orders: "Surat Jalan",
   saved_customers: "Pelanggan",
