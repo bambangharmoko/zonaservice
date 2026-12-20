@@ -153,10 +153,10 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                         isCancelled ? "bg-rose-500/5 opacity-75" : ""
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 w-full">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <p
-                            className={`font-semibold truncate ${
+                            className={`font-semibold break-words whitespace-normal leading-snug ${
                               isCancelled ? "line-through text-muted-foreground" : "text-foreground"
                             }`}
                           >
@@ -177,7 +177,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
-                          {p.sku && <span className="font-mono">SKU: {p.sku}</span>}
+                          {p.sku && <span className="font-mono break-all">SKU: {p.sku}</span>}
                           <span>
                             Kuantitas:{" "}
                             <strong className="text-foreground">
@@ -193,9 +193,9 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border/40">
                         <span
-                          className={`font-bold ${
+                          className={`font-bold font-mono ${
                             isCancelled ? "line-through text-muted-foreground" : "text-emerald-400"
                           }`}
                         >

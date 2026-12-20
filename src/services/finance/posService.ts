@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { formatDeviceUnitName } from "@/lib/whatsapp";
 import {
   assertCurrentUserIsTechnician,
   buildDocumentPrefix,
@@ -123,9 +124,14 @@ export const posService = {
           ? partsTotal + explicitLegacyLabor
           : Number(order?.estimated_cost ?? explicitLegacyLabor ?? 0);
 
-    const unitBase = [order?.device_type, order?.device_brand, order?.device_model]
-      .filter(Boolean)
-      .join(" ");
+    const brandModel = formatDeviceUnitName(order?.device_brand, order?.device_model);
+    const unitBase =
+      brandModel && brandModel !== "-"
+        ? order?.device_type &&
+          !brandModel.toLowerCase().includes(String(order.device_type).trim().toLowerCase())
+          ? `${order.device_type} ${brandModel}`
+          : brandModel
+        : order?.device_type || "";
     const unitDisplay = unitBase
       ? order?.serial_number
         ? `${unitBase} / SN: ${order.serial_number}`

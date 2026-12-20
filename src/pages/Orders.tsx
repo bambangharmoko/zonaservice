@@ -30,7 +30,7 @@ import {
 import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock, CheckCircle, ArrowUpDown } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
-import { openDirectWhatsApp } from "@/lib/whatsapp";
+import { buildServiceWhatsAppMessage, openDirectWhatsApp } from "@/lib/whatsapp";
 import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface Order {
@@ -385,29 +385,7 @@ export default function OrdersPage() {
   };
 
   const sendWhatsApp = (order: Order) => {
-    const ticketNo = safeFormatText(order.ticket_number);
-    const link = `${window.location.origin}/track/${ticketNo}`;
-    const date = safeDateLabel(order.created_at);
-    const unitName =
-      [safeFormatText(order.device_brand), safeFormatText(order.device_model)]
-        .filter(Boolean)
-        .join(" ") ||
-      safeFormatText(order.device_type) ||
-      "-";
-    const msg = encodeURIComponent(
-      `Halo *${safeFormatText(order.customer_name) || "Pelanggan"}*, terima kasih telah mempercayakan perbaikan unit Anda di *Zona Service*. Berikut adalah rangkuman detail tiket penerimaan servis Anda:\n\n` +
-      `🧾 *Nomor Tiket:* ${ticketNo}\n\n` +
-      `📅 *Tanggal Masuk:* ${date}\n\n` +
-      `🔧 *Tipe Servis:* ${safeFormatText(order.service_type) || "-"}\n\n` +
-      `💻 *Unit:* ${unitName}\n\n` +
-      `⚠️ *Kondisi Unit:* ${safeFormatText(order.unit_condition) || "-"}\n\n` +
-      `🎒 *Kelengkapan:* ${safeFormatText(order.unit_accessories) || "-"}\n\n` +
-      `📌 *Status Saat Ini:* ${safeFormatText(order.status) || "-"}\n\n` +
-      `🔍 *Pantau Status Servis:*\n\n` +
-      `Kakak bisa melacak proses pengerjaan secara real-time melalui link berikut:\n\n` +
-      `👉 ${link}\n\n` +
-      `Kami akan segera menginformasikan jika ada update atau pengecekan lebih lanjut. Terima kasih! 🙏`,
-    );
+    const msg = buildServiceWhatsAppMessage(order as any);
     openDirectWhatsApp(safeFormatText(order.customer_phone), msg);
   };
 

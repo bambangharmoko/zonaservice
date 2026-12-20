@@ -36,7 +36,7 @@ import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { cn } from "@/lib/utils";
-import { openDirectWhatsAppFromUrl } from "@/lib/whatsapp";
+import { formatDeviceUnitName, openDirectWhatsAppFromUrl } from "@/lib/whatsapp";
 
 const SERVICE_TYPES = ["Non Garansi", "Garansi Toko", "Garansi Partner", "Install Software/Hardware"];
 const INSTALL_SERVICE_OPTIONS = ["Install OS", "Install Driver", "Install Software Aplikasi", "Install Hardware"];
@@ -517,7 +517,7 @@ const openTicketWhatsAppMessage = ({
 🧾 *Nomor Tiket:* ${ticketNumber}
 📅 *Tanggal Masuk:* ${entryDate}
 🔧 *Tipe Servis:* ${serviceType}
-💻 *Unit:* ${deviceBrand} ${deviceModel}
+💻 *Unit:* ${formatDeviceUnitName(deviceBrand, deviceModel)}
 ⚠️ *Kondisi Unit:* ${unitCondition}
 🎒 *Kelengkapan:* ${unitAccessories}
 📌 *Status Saat Ini:* ${currentStatus}
@@ -559,7 +559,7 @@ const openMultiTicketWhatsAppMessage = ({
       (t, i) => `— *Unit ${i + 1}* —
 🧾 *Nomor Tiket:* ${t.ticketNumber}
 🔧 *Tipe Servis:* ${t.serviceType}
-💻 *Unit:* ${t.deviceBrand} ${t.deviceModel}
+💻 *Unit:* ${formatDeviceUnitName(t.deviceBrand, t.deviceModel)}
 ⚠️ *Kondisi Unit:* ${t.unitCondition}
 🎒 *Kelengkapan:* ${t.unitAccessories}
 📌 *Status Saat Ini:* ${t.currentStatus}

@@ -13,7 +13,7 @@ import {
   getTicketApprovedQuotation,
   parseQuotationLockError,
 } from "@/services/financeService";
-import { openDirectWhatsApp } from "@/lib/whatsapp";
+import { buildServiceWhatsAppMessage, openDirectWhatsApp } from "@/lib/whatsapp";
 import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
 import {
   STATUS_FLOW,
@@ -2374,26 +2374,10 @@ export function useOrderDetail() {
   };
 
   const sendWhatsApp = () => {
-    const link = `${window.location.origin}/track/${order.ticket_number}`;
-    const date = new Date(order.created_at).toLocaleDateString("id-ID");
-    const unitName =
-      [order.device_brand, order.device_model].filter(Boolean).join(" ") ||
-      order.device_type ||
-      "-";
-    const msg = encodeURIComponent(
-      `Halo *${order.customer_name}*, terima kasih telah mempercayakan perbaikan unit Anda di *Zona Service*. Berikut adalah rangkuman detail tiket penerimaan servis Anda:\n\n` +
-        `🧾 *Nomor Tiket:* ${order.ticket_number}\n\n` +
-        `📅 *Tanggal Masuk:* ${date}\n\n` +
-        `🔧 *Tipe Servis:* ${order.service_type || "-"}\n\n` +
-        `💻 *Unit:* ${unitName}\n\n` +
-        `⚠️ *Kondisi Unit:* ${order.unit_condition || "-"}\n\n` +
-        `🎒 *Kelengkapan:* ${order.unit_accessories || "-"}\n\n` +
-        `📌 *Status Saat Ini:* ${order.status}\n\n` +
-        `🔍 *Pantau Status Servis:*\n\n` +
-        `Kakak bisa melacak proses pengerjaan secara real-time melalui link berikut:\n\n` +
-        `👉 ${link}\n\n` +
-        `Kami akan segera menginformasikan jika ada update atau pengecekan lebih lanjut. Terima kasih! 🙏`
-    );
+    if (!order) return;
+    const msg = buildServiceWhatsAppMessage(order, {
+      ticketSpareparts,
+    });
     openDirectWhatsApp(order.customer_phone, msg);
   };
 
