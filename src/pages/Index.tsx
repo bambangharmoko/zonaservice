@@ -831,7 +831,7 @@ export default function IndexPage() {
                 <div className="relative w-full h-[290px] sm:h-[340px] lg:h-[360px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950 shadow-inner">
                   <iframe
                     title="Peta Lokasi Zona Service Balikpapan"
-                    src="https://maps.google.com/maps?q=Jalan+Karya+Mukti+II+No+28+RT+26+Balikpapan&t=&z=16&ie=UTF8&iwloc=&output=embed"
+                    src="https://maps.google.com/maps?q=Zona+Service@-1.2399723,116.8956648&t=&z=17&ie=UTF8&iwloc=&output=embed"
                     className="w-full h-full border-0"
                     loading="lazy"
                     allowFullScreen
