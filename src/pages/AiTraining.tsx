@@ -137,7 +137,7 @@ export const DEFAULT_QA_EXAMPLES: QaExample[] = [
   {
     id: "qa-4",
     question: "Dimana lokasi toko dan jam operasionalnya?",
-    answer: "Toko kami beralamat di **Jalan Karya Mukti II No 28 RT 26, Balikpapan** (Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6). Anda dapat menghubungi kami melalui WhatsApp **+62 851-1708-1297** (https://wa.me/6285117081297) atau email **zonaservicebalikpapan@gmail.com**. Jam operasional: Senin - Sabtu pukul 09.00 s/d 20.00 WITA (Minggu & Hari Libur Nasional Tutup).",
+    answer: "Toko kami beralamat di **Jalan Karya Mukti II No 28 RT 26, Balikpapan** (Google Maps: https://maps.app.goo.gl/tvFqv5mW8LnUK5h17). Anda dapat menghubungi kami melalui WhatsApp **+62 851-1708-1297** (https://wa.me/6285117081297) atau email **zonaservicebalikpapan@gmail.com**. Jam operasional: Senin - Sabtu pukul 09.00 s/d 20.00 WITA (Minggu & Hari Libur Nasional Tutup).",
   },
   {
     id: "qa-5",
@@ -269,7 +269,7 @@ const KNOWLEDGE_TEMPLATES = {
 - Jam Operasional:
   * Senin s/d Sabtu: 09.00 - 20.00 WITA
   * Minggu & Hari Libur: Tutup
-- Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6`,
+- Google Maps: https://maps.app.goo.gl/tvFqv5mW8LnUK5h17`,
 
   cctv_and_warranty: `
 # LAYANAN CCTV (ON-DEMAND) & GARANSI SERVIS TOKO

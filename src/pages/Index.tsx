@@ -802,7 +802,7 @@ export default function IndexPage() {
                   <motion.a
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
+                    href="https://maps.app.goo.gl/tvFqv5mW8LnUK5h17"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-md shadow-blue-600/20 transition-all cursor-pointer"
@@ -866,7 +866,7 @@ export default function IndexPage() {
                   <div className="flex items-start gap-2.5">
                     <MapPin className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
                     <a
-                      href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
+                      href="https://maps.app.goo.gl/tvFqv5mW8LnUK5h17"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="hover:text-blue-300 transition-colors leading-relaxed"
@@ -908,7 +908,7 @@ export default function IndexPage() {
                   </div>
                 </div>
                 <a
-                  href="https://maps.app.goo.gl/6Thf9PtBwbZocX4i6"
+                  href="https://maps.app.goo.gl/tvFqv5mW8LnUK5h17"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-4 inline-flex items-center gap-1.5 text-blue-400 hover:text-blue-300 transition-colors font-semibold"

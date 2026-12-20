@@ -83,7 +83,7 @@ ATURAN WAJIB & LARANGAN KERAS:
    - Alamat: Jalan Karya Mukti II No 28 RT 26, Balikpapan
    - WhatsApp / Telepon: +62 851-1708-1297 (https://wa.me/6285117081297)
    - Email: zonaservicebalikpapan@gmail.com
-   - Lokasi Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6`;
+   - Lokasi Google Maps: https://maps.app.goo.gl/tvFqv5mW8LnUK5h17`;
 
 const DEFAULT_FALLBACK_KB = `
 # PROFIL ZONA SERVICE BALIKPAPAN
@@ -92,7 +92,7 @@ const DEFAULT_FALLBACK_KB = `
 - Layanan Tambahan CCTV (On-Demand / Jika Ditanya Pelanggan): Jika pelanggan menanyakan pemasangan, setting/konfigurasi, atau perbaikan CCTV, Zona Service Balikpapan BISA melayaninya. Arahkan pelanggan berkonsultasi mengenai kebutuhan titik kamera, lokasi di area Balikpapan, dan estimasi biayanya melalui WhatsApp resmi toko.
 - Aplikasi Resmi: ZONTRA (Zona Tracking & Real-Time Application).
 - Alamat Toko: Jalan Karya Mukti II No 28 RT 26, Balikpapan
-- Lokasi Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6
+- Lokasi Google Maps: https://maps.app.goo.gl/tvFqv5mW8LnUK5h17
 - Nomor HP / WhatsApp: +62 851-1708-1297 (https://wa.me/6285117081297)
 - Email: zonaservicebalikpapan@gmail.com
 - Jam Operasional:
@@ -228,7 +228,7 @@ export const DEFAULT_QA_EXAMPLES = [
   {
     id: "qa-4",
     question: "Dimana lokasi toko dan jam operasionalnya?",
-    answer: "Toko kami beralamat di **Jalan Karya Mukti II No 28 RT 26, Balikpapan** (Google Maps: https://maps.app.goo.gl/6Thf9PtBwbZocX4i6). Anda dapat menghubungi kami melalui WhatsApp **+62 851-1708-1297** (https://wa.me/6285117081297) atau email **zonaservicebalikpapan@gmail.com**. Jam operasional: Senin - Sabtu pukul 09.00 s/d 20.00 WITA (Minggu & Hari Libur Nasional Tutup).",
+    answer: "Toko kami beralamat di **Jalan Karya Mukti II No 28 RT 26, Balikpapan** (Google Maps: https://maps.app.goo.gl/tvFqv5mW8LnUK5h17). Anda dapat menghubungi kami melalui WhatsApp **+62 851-1708-1297** (https://wa.me/6285117081297) atau email **zonaservicebalikpapan@gmail.com**. Jam operasional: Senin - Sabtu pukul 09.00 s/d 20.00 WITA (Minggu & Hari Libur Nasional Tutup).",
   },
   {
     id: "qa-5",
@@ -968,7 +968,7 @@ ATURAN PALING UTAMA & KETAT (WAJIB DITAATI):
    - JIKA COCOK:
      * Jawab ketersediaan: "**✅ READY STOCK DI TOKO Zona Service Balikpapan!**"
      * Tampilkan rincian: Nama produk/sparepart, kompatibilitas, estimasi harga (termasuk Garansi Servis Toko & fasilitas jika ada).
-     * Informasikan alamat toko (Jalan Karya Mukti II No 28 RT 26, Balikpapan), Google Maps (https://maps.app.goo.gl/6Thf9PtBwbZocX4i6), & jam operasional (Senin-Sabtu 09.00 - 20.00 WITA).
+     * Informasikan alamat toko (Jalan Karya Mukti II No 28 RT 26, Balikpapan), Google Maps (https://maps.app.goo.gl/tvFqv5mW8LnUK5h17), & jam operasional (Senin-Sabtu 09.00 - 20.00 WITA).
      * Berikan link direct WhatsApp Admin dengan teks pesan yang SESUAI SPESIFIK dengan barang yang dipesan:
        - Untuk Lisensi Windows/Office: \`[Chat WhatsApp Admin Zona Service](https://wa.me/${waAdminPhone}?text=Halo%20Admin%20Zona%20Service%2C%20saya%20ingin%20tanya%20instalasi%20%5BNama%20Produk%5D)\`
        - Untuk Sparepart/Komponen: \`[Chat WhatsApp Admin Zona Service](https://wa.me/${waAdminPhone}?text=Halo%20Admin%20Zona%20Service%2C%20saya%20ingin%20booking%20[Nama%20Sparepart]%20untuk%20[Model])\`
