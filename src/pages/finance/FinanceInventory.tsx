@@ -116,10 +116,19 @@ export default function FinanceInventory() {
         financeService.getProducts(),
         financeService.getStockLogs(),
       ]);
-      if (results[0].status === "fulfilled") setProducts(results[0].value);
-      if (results[1].status === "fulfilled") setStockLogs(results[1].value);
-    } catch (err) {
+      if (results[0].status === "fulfilled") {
+        setProducts(results[0].value);
+      } else if (!silent) {
+        toast.error(results[0].reason?.message || "Gagal memuat data Master Stok Barang");
+      }
+      if (results[1].status === "fulfilled") {
+        setStockLogs(results[1].value);
+      }
+    } catch (err: any) {
       console.error("Failed to load inventory:", err);
+      if (!silent) {
+        toast.error(err?.message || "Gagal memuat data inventaris");
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -127,6 +136,17 @@ export default function FinanceInventory() {
 
   useEffect(() => {
     loadData();
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
+    };
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
   }, [loadData]);
 
   useRealtimeSync(

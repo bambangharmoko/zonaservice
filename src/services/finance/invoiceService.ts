@@ -368,6 +368,54 @@ export const invoiceService = {
 
     const invoiceId = `inv-${Date.now()}`;
 
+    // Resolve warranty duration & compute active warranty dates BEFORE DB insert
+    let prefetchedOrderData: any = null;
+    if (payload.ticket_id) {
+      try {
+        const { data: orderData } = await supabase
+          .from("service_orders")
+          .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
+          .eq("id", payload.ticket_id)
+          .single();
+        prefetchedOrderData = orderData || null;
+      } catch {
+        prefetchedOrderData = null;
+      }
+    }
+
+    const prefetchedChecks = (prefetchedOrderData?.unit_checks || {}) as Record<string, any>;
+    const resolvedWarrantyDuration: number | null =
+      payload.warranty_duration !== undefined && payload.warranty_duration !== null
+        ? Math.max(0, Number(payload.warranty_duration) || 0)
+        : payload.ticket_id
+          ? Math.max(
+              0,
+              Number(
+                prefetchedOrderData?.warranty_duration ??
+                  prefetchedChecks._warranty_duration ??
+                  0
+              ) || 0
+            )
+          : null;
+
+    const resolvedWarrantyNotes: string | null =
+      payload.warranty_notes !== undefined && payload.warranty_notes !== null
+        ? String(payload.warranty_notes).trim() || null
+        : prefetchedOrderData?.warranty_notes ||
+          prefetchedChecks._warranty_notes ||
+          null;
+
+    const warrantyStartDate: string | null =
+      resolvedWarrantyDuration !== null && resolvedWarrantyDuration > 0
+        ? now.toISOString()
+        : null;
+    const warrantyEndDate: string | null =
+      resolvedWarrantyDuration !== null && resolvedWarrantyDuration > 0
+        ? new Date(
+            now.getTime() + resolvedWarrantyDuration * 24 * 60 * 60 * 1000
+          ).toISOString()
+        : null;
+
     const invoiceRecord: FinanceInvoice = {
       id: invoiceId,
       invoice_number,
@@ -379,8 +427,10 @@ export const invoiceService = {
       ticket_id: payload.ticket_id || null,
       ticket_number: payload.ticket_number || null,
       device_info: payload.device_info || null,
-      warranty_duration: payload.warranty_duration ?? null,
-      warranty_notes: payload.warranty_notes || null,
+      warranty_duration: resolvedWarrantyDuration,
+      warranty_start_date: warrantyStartDate,
+      warranty_end_date: warrantyEndDate,
+      warranty_notes: resolvedWarrantyNotes,
       date: now.toISOString(),
       customer_id: resolvedCustomerId,
       customer_name: payload.customer_name?.trim() || "Umum",
@@ -463,6 +513,10 @@ export const invoiceService = {
         change_amount,
         status: "paid",
         notes: invoiceRecord.notes,
+        warranty_duration: resolvedWarrantyDuration,
+        warranty_start_date: warrantyStartDate,
+        warranty_end_date: warrantyEndDate,
+        warranty_notes: resolvedWarrantyNotes,
         created_by: resolvedCreatorId,
         author_name: invoiceRecord.author_name,
       };
@@ -474,13 +528,30 @@ export const invoiceService = {
         .single();
 
       // Retry without newly migrated optional columns if migrations aren't applied yet
-      if (invErr && /document_category|customer_id/i.test(invErr.message || "")) {
+      if (
+        invErr &&
+        /document_category|customer_id|warranty_duration|warranty_start_date|warranty_end_date|warranty_notes/i.test(
+          invErr.message || ""
+        )
+      ) {
         const fallbackPayload = { ...insertInvoicePayload };
         if (/document_category/i.test(invErr.message || "")) {
           delete fallbackPayload.document_category;
         }
         if (/customer_id/i.test(invErr.message || "")) {
           delete fallbackPayload.customer_id;
+        }
+        if (/warranty_duration/i.test(invErr.message || "")) {
+          delete fallbackPayload.warranty_duration;
+        }
+        if (/warranty_start_date/i.test(invErr.message || "")) {
+          delete fallbackPayload.warranty_start_date;
+        }
+        if (/warranty_end_date/i.test(invErr.message || "")) {
+          delete fallbackPayload.warranty_end_date;
+        }
+        if (/warranty_notes/i.test(invErr.message || "")) {
+          delete fallbackPayload.warranty_notes;
         }
         const retryCat = await supabase
           .from("finance_invoices" as any)
@@ -575,28 +646,20 @@ export const invoiceService = {
     // If invoice created from service ticket, activate warranty countdown, auto-close ticket to 'Close', and update log
     if (payload.ticket_id) {
       try {
-        const { data: orderData } = await supabase
-          .from("service_orders")
-          .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
-          .eq("id", payload.ticket_id)
-          .single();
+        const orderData =
+          prefetchedOrderData ||
+          (
+            await supabase
+              .from("service_orders")
+              .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
+              .eq("id", payload.ticket_id)
+              .single()
+          ).data;
 
         const currentChecks = (orderData?.unit_checks || {}) as Record<string, any>;
-        const warrantyDuration = payload.warranty_duration !== undefined && payload.warranty_duration !== null
-          ? payload.warranty_duration
-          : (orderData?.warranty_duration ?? currentChecks._warranty_duration ?? 0);
-        const warrantyNotes = payload.warranty_notes !== undefined && payload.warranty_notes !== null
-          ? payload.warranty_notes
-          : (orderData?.warranty_notes ?? currentChecks._warranty_notes ?? null);
-
-        let warrantyExpiry: string | null = null;
-        let warrantyStartDate: string | null = null;
-
-        if (warrantyDuration && warrantyDuration > 0) {
-          warrantyStartDate = now.toISOString();
-          const exp = new Date(now.getTime() + warrantyDuration * 24 * 60 * 60 * 1000);
-          warrantyExpiry = exp.toISOString();
-        }
+        const warrantyDuration = Math.max(0, resolvedWarrantyDuration ?? 0);
+        const warrantyNotes = resolvedWarrantyNotes;
+        const warrantyExpiry = warrantyEndDate;
 
         invoiceRecord.warranty_duration = warrantyDuration;
         invoiceRecord.warranty_start_date = warrantyStartDate;

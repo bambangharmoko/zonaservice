@@ -959,16 +959,17 @@ export default function TrackPage() {
                     <div className="flex items-center gap-2">
                       <Shield className="h-5 w-5 text-amber-500" />
                       <CardTitle className="text-sm sm:text-base text-amber-600 dark:text-amber-400 font-bold">
-                        Garansi Servis: {rawDuration} Hari
+                        Garansi Servis: {rawDuration} Hari (Belum Aktif)
                       </CardTitle>
                     </div>
                     <Badge variant="outline" className="text-amber-500 border-amber-500/40 text-[10px]">
-                      Menunggu Pengambilan
+                      Belum Aktif
                     </Badge>
                   </CardHeader>
                   <CardContent className="p-3.5 pt-1 space-y-1.5 text-xs">
                     <p className="text-foreground leading-relaxed">
-                      ⏳ <strong>Status Garansi:</strong> Masa garansi akan <strong>aktif otomatis</strong> setelah pengambilan unit & penerbitan nota pembayaran di kasir.
+                      ⏳ <strong>Status Garansi:</strong>{" "}
+                      <strong>{rawDuration} Hari (Belum Aktif — mulai berjalan saat Struk/Invoice terbit)</strong>. Hitung mundur masa garansi belum dimulai dan akan aktif otomatis saat nota pembayaran diterbitkan di kasir.
                     </p>
                     {rawNotes && (
                       <p className="text-[11px] text-muted-foreground">
@@ -1059,7 +1060,7 @@ export default function TrackPage() {
                           return <span className="text-destructive font-semibold">Telah Berakhir</span>;
                         }
                         if (rawDuration && rawDuration > 0) {
-                          return `${rawDuration} Hari (Aktif saat nota dibuat)`;
+                          return `${rawDuration} Hari (Belum Aktif — mulai berjalan saat Struk/Invoice terbit)`;
                         }
                         return "Tanpa Garansi";
                       })()}

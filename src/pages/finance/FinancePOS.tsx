@@ -121,6 +121,7 @@ export default function FinancePOS() {
   // Service Ticket & Approved Quotation Integration State
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [selectedTicketWarranty, setSelectedTicketWarranty] = useState<{ duration: number; notes: string }>({ duration: 0, notes: "" });
+  const [techInputWarrantyDuration, setTechInputWarrantyDuration] = useState<number | null>(null);
   const [selectedQuotation, setSelectedQuotation] = useState<FinanceQuotation | null>(null);
   const [manualTxCategory, setManualTxCategory] = useState<InvoiceTransactionType>("penjualan");
   const loadedQuotationRef = useRef<string | null>(null);
@@ -350,6 +351,7 @@ export default function FinancePOS() {
             const wNotes = ticketRow.warranty_notes || checks._warranty_notes || "";
             setSelectedTicket(ticketRow);
             setSelectedTicketWarranty({ duration: dur, notes: wNotes });
+            setTechInputWarrantyDuration(dur);
           }
         } catch {
           setSelectedTicket({
@@ -360,10 +362,12 @@ export default function FinancePOS() {
             device_type: quote.device_info,
             status: "Siap diAmbil",
           });
+          setTechInputWarrantyDuration(0);
         }
       } else {
         setSelectedTicket(null);
         setSelectedTicketWarranty({ duration: 0, notes: "" });
+        setTechInputWarrantyDuration(null);
       }
 
       const latestProducts =
@@ -542,6 +546,7 @@ export default function FinancePOS() {
       : Number(checks._warranty_duration ?? 0);
     const wNotes = order.warranty_notes || checks._warranty_notes || "";
     setSelectedTicketWarranty({ duration: dur, notes: wNotes });
+    setTechInputWarrantyDuration(dur);
 
     const newTicketItems: CartItem[] = [];
 
@@ -594,6 +599,7 @@ export default function FinancePOS() {
   const handleDetachTicket = () => {
     setSelectedTicket(null);
     setSelectedTicketWarranty({ duration: 0, notes: "" });
+    setTechInputWarrantyDuration(null);
     setCart(cart.filter((item) => !item.is_service_labor && !item.is_from_ticket));
     toast.info("Tiket servis dilepas dari kasir");
   };
@@ -694,6 +700,7 @@ export default function FinancePOS() {
     setCart([]);
     setSelectedTicket(null);
     setSelectedTicketWarranty({ duration: 0, notes: "" });
+    setTechInputWarrantyDuration(null);
     setSelectedQuotation(null);
     setManualTxCategory("penjualan");
     loadedQuotationRef.current = null;
@@ -862,8 +869,14 @@ export default function FinancePOS() {
         ticket_number:
           selectedTicket?.ticket_number || selectedQuotation?.ticket_number || null,
         device_info: deviceName,
-        warranty_duration: selectedTicket ? selectedTicketWarranty.duration : null,
-        warranty_notes: selectedTicket ? selectedTicketWarranty.notes : null,
+        warranty_duration:
+          selectedTicket || selectedQuotation?.ticket_id
+            ? Math.max(0, Number(selectedTicketWarranty.duration) || 0)
+            : null,
+        warranty_notes:
+          selectedTicket || selectedQuotation?.ticket_id
+            ? selectedTicketWarranty.notes?.trim() || null
+            : null,
         items: cart.map((item) => ({
           product_id: item.product_id || null,
           sku: item.sku || null,
@@ -1605,6 +1618,120 @@ export default function FinancePOS() {
                           />
                         </div>
                       </div>
+
+                      {/* Editable Warranty Section for Linked Service Ticket */}
+                      {(selectedTicket || selectedQuotation?.ticket_id) && (
+                        <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/30 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                              <span>🛡️ Masa Garansi (Hari)</span>
+                            </label>
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] ${
+                                selectedTicketWarranty.duration > 0
+                                  ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+                                  : "text-muted-foreground border-border"
+                              }`}
+                            >
+                              {selectedTicketWarranty.duration > 0
+                                ? `${selectedTicketWarranty.duration} Hari`
+                                : "Tanpa Garansi"}
+                            </Badge>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {[
+                              { label: "Tanpa Garansi", value: 0 },
+                              { label: "7 Hari", value: 7 },
+                              { label: "14 Hari", value: 14 },
+                              { label: "30 Hari", value: 30 },
+                              { label: "90 Hari", value: 90 },
+                            ].map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedTicketWarranty((prev) => ({
+                                    ...prev,
+                                    duration: opt.value,
+                                  }))
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors ${
+                                  selectedTicketWarranty.duration === opt.value
+                                    ? "bg-emerald-600 text-white border-emerald-600 font-semibold"
+                                    : "bg-background hover:bg-muted border-border text-muted-foreground"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[10px] text-muted-foreground block mb-0.5">
+                                Durasi (Hari)
+                              </label>
+                              <Input
+                                type="number"
+                                min={0}
+                                value={selectedTicketWarranty.duration}
+                                onChange={(e) =>
+                                  setSelectedTicketWarranty((prev) => ({
+                                    ...prev,
+                                    duration: Math.max(0, Number(e.target.value) || 0),
+                                  }))
+                                }
+                                placeholder="0"
+                                className="h-8 text-xs font-semibold"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="text-[10px] text-muted-foreground block mb-0.5">
+                                Catatan / Ketentuan Garansi
+                              </label>
+                              <Input
+                                value={selectedTicketWarranty.notes}
+                                onChange={(e) =>
+                                  setSelectedTicketWarranty((prev) => ({
+                                    ...prev,
+                                    notes: e.target.value,
+                                  }))
+                                }
+                                placeholder="Catatan garansi yang tercetak di nota..."
+                                className="h-8 text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <p className="text-[10px] text-muted-foreground leading-relaxed">
+                            {techInputWarrantyDuration !== null && (
+                              <>
+                                <span className="font-medium text-foreground">
+                                  Input teknisi: {techInputWarrantyDuration > 0 ? `${techInputWarrantyDuration} hari` : "Tanpa Garansi"}
+                                </span>{" "}
+                                — garansi mulai berjalan saat dokumen diterbitkan.{" "}
+                              </>
+                            )}
+                            {selectedTicketWarranty.duration > 0 ? (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                Aktif s/d{" "}
+                                {new Date(
+                                  Date.now() +
+                                    selectedTicketWarranty.duration * 24 * 60 * 60 * 1000
+                                ).toLocaleDateString("id-ID", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  year: "numeric",
+                                })}
+                              </span>
+                            ) : (
+                              <span>Diterbitkan sebagai Tanpa Garansi.</span>
+                            )}
+                          </p>
+                        </div>
+                      )}
 
                       {/* Metode Pembayaran */}
                       <div>

@@ -299,11 +299,11 @@ export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
                     invoice.warranty_duration > 0 &&
                     invoice.warranty_end_date && (
                       <div className="flex justify-between text-neutral-700">
-                        <span>Berlaku Hingga:</span>
+                        <span>Berlaku s/d:</span>
                         <span className="font-semibold">
                           {safeFormatDatePrint(
                             invoice.warranty_end_date,
-                            "dd MMMM yyyy"
+                            "dd/MM/yyyy"
                           )}
                         </span>
                       </div>

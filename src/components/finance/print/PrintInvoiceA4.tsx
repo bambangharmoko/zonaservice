@@ -305,17 +305,22 @@ export function PrintInvoiceA4({
       </div>
 
       {/* Catatan & Garansi */}
-      {(invoice.notes || (invoice.warranty_duration ?? 0) > 0) && (
+      {(invoice.notes ||
+        invoice.warranty_duration !== null && invoice.warranty_duration !== undefined) && (
         <div className="mb-4 p-2 border border-black bg-neutral-50 text-[10px] space-y-1">
-          {(invoice.warranty_duration ?? 0) > 0 && (
+          {invoice.warranty_duration !== null && invoice.warranty_duration !== undefined && (
             <p>
-              <strong>Masa Garansi:</strong> {invoice.warranty_duration} Hari Kalender
-              {invoice.warranty_end_date
-                ? ` (berlaku s/d ${safeFormatDatePrint(
-                    invoice.warranty_end_date,
-                    "dd MMMM yyyy"
-                  )})`
-                : ""}
+              <strong>Garansi:</strong>{" "}
+              {invoice.warranty_duration > 0
+                ? `${invoice.warranty_duration} Hari${
+                    invoice.warranty_end_date
+                      ? ` (Berlaku s/d ${safeFormatDatePrint(
+                          invoice.warranty_end_date,
+                          "dd/MM/yyyy"
+                        )})`
+                      : ""
+                  }`
+                : "Tanpa Garansi"}
               {invoice.warranty_notes ? ` — ${invoice.warranty_notes}` : ""}
             </p>
           )}

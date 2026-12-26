@@ -727,20 +727,26 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                   />
                 </div>
                 {warrantyDuration !== null && warrantyDuration > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Garansi berlaku hingga:{" "}
-                    <span className="font-medium text-foreground">
-                      {(() => {
-                        const d = new Date();
-                        d.setDate(d.getDate() + warrantyDuration);
-                        return d.toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "long",
-                          year: "numeric",
-                        });
-                      })()}
-                    </span>
-                  </p>
+                  pendingStatus === "Siap diAmbil" ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      ⏳ <strong>{warrantyDuration} Hari (Belum Aktif)</strong> — hitung mundur garansi mulai berjalan saat Struk / Invoice diterbitkan oleh Finance.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Garansi berlaku hingga:{" "}
+                      <span className="font-medium text-foreground">
+                        {(() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + warrantyDuration);
+                          return d.toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          });
+                        })()}
+                      </span>
+                    </p>
+                  )
                 )}
               </div>
             )}

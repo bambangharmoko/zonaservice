@@ -1050,6 +1050,10 @@ export function useOrderDetail() {
     createdProd: FinanceProduct,
     qty: number
   ) => {
+    setAvailableProducts((prev) => [
+      createdProd,
+      ...prev.filter((p) => p.id !== createdProd.id),
+    ]);
     if (!order) return;
     const updated = await financeService.addSparepartToTicket(
       order,
@@ -1918,13 +1922,17 @@ export function useOrderDetail() {
         return;
       }
       const dur = Math.max(0, warrantyDuration);
+      const targetFinalStatus = pendingStatus || "Siap diAmbil";
+      const isPendingActivation = targetFinalStatus === "Siap diAmbil";
+      const nowIso = new Date().toISOString();
       const expiryDate = new Date();
-      if (dur > 0) {
+      if (dur > 0 && !isPendingActivation) {
         if (warrantyUnit === "bulan")
           expiryDate.setMonth(expiryDate.getMonth() + dur);
         else expiryDate.setDate(expiryDate.getDate() + dur);
       }
-      const expiryIso = dur > 0 ? expiryDate.toISOString() : null;
+      const expiryIso = dur > 0 && !isPendingActivation ? expiryDate.toISOString() : null;
+      const startIso = dur > 0 && !isPendingActivation ? nowIso : null;
 
       const currentChecks = (order.unit_checks || {}) as Record<string, any>;
       const existingItems = Array.isArray((order as any).invoice_items)
@@ -1968,11 +1976,11 @@ export function useOrderDetail() {
         _warranty_duration: dur,
         _warranty_unit: warrantyUnit,
         _warranty_notes: warrantyNotes.trim() || null,
+        _warranty_start_date: startIso,
         _warranty_expiry: expiryIso,
-        _ready_at: currentChecks._ready_at || new Date().toISOString(),
+        _ready_at: currentChecks._ready_at || nowIso,
       };
 
-      const targetFinalStatus = pendingStatus || "Siap diAmbil";
       const updateData: any = {
         status: targetFinalStatus as any,
         warranty_duration: dur,

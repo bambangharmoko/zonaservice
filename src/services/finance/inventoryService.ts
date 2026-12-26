@@ -48,7 +48,7 @@ export const inventoryService = {
           .order("name", { ascending: true })
       );
 
-      if (data && data.length > 0) {
+      if (Array.isArray(data)) {
         const localCached = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, []);
         const cachedById = new Map(localCached.map((p) => [p.id, p]));
         const list = (data as unknown as FinanceProduct[]).map((p) => ({
@@ -66,14 +66,24 @@ export const inventoryService = {
 
       setLocal(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       return DEFAULT_PRODUCTS;
-    } catch {
+    } catch (err: any) {
+      if (err?.code === "42501" || /row-level security|permission denied/i.test(err?.message || "")) {
+        throw new Error(
+          "Akses ditolak saat memuat Master Stok Barang. Pastikan migrasi database RLS terbaru sudah dijalankan."
+        );
+      }
       return getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
     }
   },
 
   async createProduct(payload: Omit<FinanceProduct, "id" | "created_at" | "updated_at">): Promise<FinanceProduct> {
     const now = new Date().toISOString();
-    const isService = Boolean(payload.is_service || payload.category === "Jasa");
+    const trimmedName = payload.name?.trim() || "";
+    if (!trimmedName) {
+      throw new Error("Nama barang / jasa wajib diisi.");
+    }
+    const resolvedCategory = payload.category?.trim() || (payload.is_service ? "Jasa" : "Sparepart");
+    const isService = Boolean(payload.is_service || resolvedCategory.toLowerCase() === "jasa");
     const existingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
 
     const manualSku = payload.sku?.trim() || "";
@@ -89,85 +99,82 @@ export const inventoryService = {
     }
 
     const generatedSku =
-      manualSku || generateNextSkuForCategory(payload.category || "Sparepart", existingProducts);
+      manualSku || generateNextSkuForCategory(resolvedCategory, existingProducts);
 
     const normalizedPayload: Omit<FinanceProduct, "id" | "created_at" | "updated_at"> = {
       ...payload,
+      name: trimmedName,
+      category: resolvedCategory,
       sku: generatedSku,
       purchase_price: isService ? 0 : Math.max(0, Number(payload.purchase_price) || 0),
       selling_price: Math.max(0, Number(payload.selling_price) || 0),
       stock: isService ? 0 : Math.max(0, Number(payload.stock) || 0),
       min_stock: isService ? 0 : Math.max(0, Number(payload.min_stock) || 0),
-      unit: isService ? "Jasa" : payload.unit?.trim() || "Pcs",
+      unit: isService ? (payload.unit?.trim() || "Jasa") : payload.unit?.trim() || "Pcs",
       is_service: isService,
+      description: payload.description?.trim() || null,
     };
 
-    try {
-      const insertRow: any = { ...normalizedPayload, updated_at: now };
-      let { data, error } = await supabase
+    const insertRow: any = { ...normalizedPayload, updated_at: now };
+    let { data, error } = await supabase
+      .from("finance_products" as any)
+      .insert([insertRow])
+      .select()
+      .single();
+
+    if (error && /is_service|description/i.test(error.message || "")) {
+      if (/is_service/i.test(error.message || "")) delete insertRow.is_service;
+      if (/description/i.test(error.message || "")) delete insertRow.description;
+      const retry = await supabase
         .from("finance_products" as any)
         .insert([insertRow])
         .select()
         .single();
-
-      if (error && /is_service/i.test(error.message || "")) {
-        delete insertRow.is_service;
-        const retry = await supabase
-          .from("finance_products" as any)
-          .insert([insertRow])
-          .select()
-          .single();
-        data = retry.data;
-        error = retry.error;
-      }
-
-      if (error) throw error;
-      const created: FinanceProduct = {
-        ...(data as unknown as FinanceProduct),
-        is_service: isService,
-      };
-
-      // Also mirror to local
-      const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
-      setLocal(STORAGE_KEYS.PRODUCTS, [created, ...local]);
-
-      // Create initial stock log if physical and stock > 0
-      if (!isService && normalizedPayload.stock > 0) {
-        await this.logStockMovement({
-          product_id: created.id,
-          product_name: created.name,
-          type: "in",
-          quantity: normalizedPayload.stock,
-          current_stock: normalizedPayload.stock,
-          notes: "Stok awal produk baru",
-        });
-      }
-
-      return created;
-    } catch {
-      const id = `prod-${Date.now()}`;
-      const newProduct: FinanceProduct = {
-        id,
-        ...normalizedPayload,
-        created_at: now,
-        updated_at: now,
-      };
-      const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
-      setLocal(STORAGE_KEYS.PRODUCTS, [newProduct, ...local]);
-
-      if (!isService && normalizedPayload.stock > 0) {
-        await this.logStockMovement({
-          product_id: newProduct.id,
-          product_name: newProduct.name,
-          type: "in",
-          quantity: normalizedPayload.stock,
-          current_stock: normalizedPayload.stock,
-          notes: "Stok awal produk baru (local)",
-        });
-      }
-
-      return newProduct;
+      data = retry.data;
+      error = retry.error;
     }
+
+    if (error) {
+      if (error.code === "42501" || /permission|policy|row-level security/i.test(error.message || "")) {
+        throw new Error(
+          "Akses ditolak (RLS): Akun Anda belum memiliki izin menyimpan item ke Master Stok Barang di cloud. Jalankan migrasi SQL terbaru terlebih dahulu."
+        );
+      }
+      if (error.code === "23505" || /duplicate key/i.test(error.message || "")) {
+        throw new Error(
+          `Kode / SKU "${generatedSku}" sudah terdaftar di Master Stok Barang. Gunakan kode yang berbeda.`
+        );
+      }
+      throw new Error(error.message || "Gagal menyimpan barang/jasa ke database cloud.");
+    }
+
+    if (!data) {
+      throw new Error("Server tidak mengembalikan data barang/jasa yang baru disimpan.");
+    }
+
+    const created: FinanceProduct = {
+      ...(data as unknown as FinanceProduct),
+      is_service: isService,
+      unit: (data as any).unit || normalizedPayload.unit,
+      description: (data as any).description ?? normalizedPayload.description ?? null,
+    };
+
+    const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    setLocal(STORAGE_KEYS.PRODUCTS, [created, ...local.filter((p) => p.id !== created.id)]);
+
+    // Create initial stock log if physical and stock > 0
+    if (!isService && normalizedPayload.stock > 0) {
+      await this.logStockMovement({
+        product_id: created.id,
+        product_name: created.name,
+        type: "in",
+        quantity: normalizedPayload.stock,
+        current_stock: normalizedPayload.stock,
+        notes: "Stok awal produk baru",
+      });
+    }
+
+    return created;
   },
 
   async bulkImportProducts(
@@ -329,54 +336,63 @@ export const inventoryService = {
       ...(resolvedSku !== undefined ? { sku: resolvedSku } : {}),
       ...(typeof isService === "boolean" ? { is_service: isService } : {}),
     };
-    try {
-      const updateRow: any = { ...normalizedUpdates, updated_at: now };
-      let { data, error } = await supabase
+    const updateRow: any = { ...normalizedUpdates, updated_at: now };
+    let { data, error } = await supabase
+      .from("finance_products" as any)
+      .update(updateRow)
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error && /is_service|description/i.test(error.message || "")) {
+      if (/is_service/i.test(error.message || "")) delete updateRow.is_service;
+      if (/description/i.test(error.message || "")) delete updateRow.description;
+      const retry = await supabase
         .from("finance_products" as any)
         .update(updateRow)
         .eq("id", id)
         .select()
         .single();
-
-      if (error && /is_service/i.test(error.message || "")) {
-        delete updateRow.is_service;
-        const retry = await supabase
-          .from("finance_products" as any)
-          .update(updateRow)
-          .eq("id", id)
-          .select()
-          .single();
-        data = retry.data;
-        error = retry.error;
-      }
-
-      if (error) throw error;
-      const updated: FinanceProduct = {
-        ...(data as unknown as FinanceProduct),
-        is_service:
-          typeof isService === "boolean"
-            ? isService
-            : Boolean((data as any)?.is_service ?? (data as any)?.category === "Jasa"),
-      };
-
-      const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
-      setLocal(STORAGE_KEYS.PRODUCTS, local.map((p) => (p.id === id ? updated : p)));
-      return updated;
-    } catch {
-      const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
-      const existing = local.find((p) => p.id === id);
-      if (!existing) throw new Error("Produk tidak ditemukan");
-      const updated: FinanceProduct = { ...existing, ...normalizedUpdates, updated_at: now };
-      setLocal(STORAGE_KEYS.PRODUCTS, local.map((p) => (p.id === id ? updated : p)));
-      return updated;
+      data = retry.data;
+      error = retry.error;
     }
+
+    if (error) {
+      if (error.code === "42501" || /permission|policy|row-level security/i.test(error.message || "")) {
+        throw new Error(
+          "Akses ditolak (RLS): Akun Anda belum memiliki izin memperbarui item di Master Stok Barang."
+        );
+      }
+      if (error.code === "23505" || /duplicate key/i.test(error.message || "")) {
+        throw new Error("Kode / SKU bentrok dengan item lain di Master Stok Barang.");
+      }
+      throw new Error(error.message || "Gagal memperbarui data barang/jasa di database cloud.");
+    }
+
+    if (!data) {
+      throw new Error("Produk tidak ditemukan di database.");
+    }
+
+    const updated: FinanceProduct = {
+      ...(data as unknown as FinanceProduct),
+      is_service:
+        typeof isService === "boolean"
+          ? isService
+          : Boolean((data as any)?.is_service ?? (data as any)?.category === "Jasa"),
+    };
+
+    const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    setLocal(STORAGE_KEYS.PRODUCTS, local.map((p) => (p.id === id ? updated : p)));
+    return updated;
   },
 
   async deleteProduct(id: string): Promise<void> {
-    try {
-      await supabase.from("finance_products" as any).delete().eq("id", id);
-    } catch {
-      // ignore
+    const { error } = await supabase.from("finance_products" as any).delete().eq("id", id);
+    if (error) {
+      if (error.code === "42501" || /permission|policy|row-level security/i.test(error.message || "")) {
+        throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menghapus item stok.");
+      }
+      throw new Error(error.message || "Gagal menghapus item dari Master Stok Barang.");
     }
     const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
     setLocal(STORAGE_KEYS.PRODUCTS, local.filter((p) => p.id !== id));
@@ -438,19 +454,48 @@ export const inventoryService = {
   },
 
   async logStockMovement(entry: Omit<FinanceStockLog, "id" | "created_at">): Promise<void> {
-    const id = `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date().toISOString();
-    const fullLog: FinanceStockLog = {
-      id,
-      ...entry,
-      created_at: now,
-    };
+    const isUuidProductId =
+      typeof entry.product_id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        entry.product_id
+      );
 
-    try {
-      await supabase.from("finance_stock_logs" as any).insert([fullLog]);
-    } catch {
-      // ignore
+    let savedId = `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    let savedCreatedAt = now;
+
+    if (isUuidProductId) {
+      try {
+        const dbRow: Record<string, any> = {
+          product_id: entry.product_id,
+          type: entry.type,
+          quantity: entry.quantity,
+          current_stock: entry.current_stock,
+          notes: entry.notes || null,
+          reference_id: entry.reference_id || null,
+          created_by: (entry as any).created_by || null,
+        };
+        const { data, error } = await supabase
+          .from("finance_stock_logs" as any)
+          .insert([dbRow])
+          .select()
+          .single();
+        if (error) {
+          console.warn("Gagal menyimpan mutasi stok ke cloud:", error.message);
+        } else if (data) {
+          savedId = (data as any).id || savedId;
+          savedCreatedAt = (data as any).created_at || savedCreatedAt;
+        }
+      } catch (err) {
+        console.warn("Gagal menyimpan mutasi stok:", err);
+      }
     }
+
+    const fullLog: FinanceStockLog = {
+      id: savedId,
+      ...entry,
+      created_at: savedCreatedAt,
+    };
 
     const localLogs = getLocal<FinanceStockLog[]>(STORAGE_KEYS.STOCK_LOGS, []);
     setLocal(STORAGE_KEYS.STOCK_LOGS, [fullLog, ...localLogs]);

@@ -346,6 +346,13 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                   <span className="text-muted-foreground">Durasi:</span>{" "}
                   {currentWarrantyDays === 0 ? (
                     <span className="font-medium text-destructive">Tanpa Garansi (0 Hari)</span>
+                  ) : !currentWarrantyExpiry ? (
+                    <span className="font-medium">
+                      {currentWarrantyDays} {currentWarrantyUnit}{" "}
+                      <span className="text-amber-600 dark:text-amber-400 font-normal">
+                        (Belum Aktif — mulai berjalan saat Struk/Invoice terbit)
+                      </span>
+                    </span>
                   ) : (
                     <span>
                       {currentWarrantyDays} {currentWarrantyUnit}
@@ -363,8 +370,13 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                             month: "long",
                             year: "numeric",
                           })
-                        : "-"}
+                        : "Menunggu Struk / Invoice terbit"}
                   </span>
+                  {currentWarrantyDays > 0 && !currentWarrantyExpiry && (
+                    <Badge variant="outline" className="ml-2 text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400">
+                      Belum Aktif
+                    </Badge>
+                  )}
                   {currentWarrantyDays > 0 && currentWarrantyExpiry && (
                     <>
                       {new Date(currentWarrantyExpiry) < new Date() ? (
@@ -380,7 +392,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                   )}
                   {currentWarrantyDays === 0 && (
                     <Badge variant="secondary" className="ml-2 text-[10px]">
-                      Tidak Ada Garansi
+                      Tanpa Garansi
                     </Badge>
                   )}
                 </p>
