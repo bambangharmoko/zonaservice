@@ -295,7 +295,11 @@ export function useOrderDetail() {
   const isFinanceOrAdmin = isFinance || isAdminOrOwner;
   const isNonTechStaff = !isTechnician && (hasRole("admin") || isFinance || isOwner);
   const canCancelOrder = Boolean(
-    order && isNonTechStaff && !["Close", "Cancelled"].includes(order.status)
+    order &&
+      isNonTechStaff &&
+      !["Siap diAmbil", "Siap Diambil", "Close", "Closed", "Diambil", "Cancelled"].includes(
+        order.status
+      )
   );
   const canOwnerFullOverride = Boolean(order && isOwner && order.status !== "Cancelled");
   const rollbackNeedsReassign = ownerRollbackTarget === "Diagnosa";
@@ -321,7 +325,8 @@ export function useOrderDetail() {
       !["Close", "Cancelled"].includes(order.status) &&
       order.assigned_technician
   );
-  const isClosingStatus = pendingStatus === "Close";
+  const isClosingStatus =
+    pendingStatus === "Siap diAmbil" || pendingStatus === "Close";
   const isDiagnosaToKonfirmasi =
     order?.status === "Diagnosa" &&
     pendingStatus === "Menunggu Persetujuan Pelanggan";
@@ -367,7 +372,16 @@ export function useOrderDetail() {
       return ["Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
     }
     if (order.status === "Disetujui Pelanggan") {
-      return ["Perbaikan", "Menunggu Sparepart", "Siap diAmbil"];
+      return ["Perbaikan", "Menunggu Sparepart"];
+    }
+    if (order.status === "Perbaikan") {
+      return ["Selesai"];
+    }
+    if (order.status === "Selesai") {
+      return ["Siap diAmbil"];
+    }
+    if (["Siap diAmbil", "Siap Diambil", "Close", "Closed", "Diambil"].includes(order.status)) {
+      return [];
     }
     if (currentIndex >= 0 && currentIndex < STATUS_FLOW.length - 1) {
       const next = STATUS_FLOW[currentIndex + 1];
@@ -1374,54 +1388,31 @@ export function useOrderDetail() {
     }
 
     if (ns === "Siap diAmbil") {
+      // Gunakan pop-up eks-Close (keterangan + ketentuan garansi pascaservis) untuk tahap akhir Siap Diambil
       const currentChecks = (order.unit_checks || {}) as Record<string, any>;
-      const parts = (currentChecks._used_spareparts || []) as TicketSparepart[];
-      const explicitLegacyLabor = Number(currentChecks._service_labor_cost || 0);
-      const actionNote = String(currentChecks._technician_action_note || "").trim();
-
-      const items: InvoiceItem[] = [];
-      parts
-        .filter((p) => p.status !== "cancelled")
-        .forEach((p) => {
-          items.push({
-            description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
-            amount: p.selling_price * p.quantity,
-          });
-        });
-
-      if (explicitLegacyLabor > 0 || (items.length === 0 && actionNote)) {
-        items.push({
-          description: actionNote ? `Jasa: ${actionNote}` : "Biaya Jasa Servis",
-          amount: explicitLegacyLabor,
-        });
-      } else if (items.length === 0) {
-        items.push({ description: "Biaya Jasa Servis", amount: 0 });
-      }
-
-      setInvoiceItems(items);
       const prevDur =
         typeof (order as any).warranty_duration === "number"
           ? (order as any).warranty_duration
-          : currentChecks._warranty_duration ?? 30;
+          : typeof currentChecks._warranty_duration === "number"
+            ? currentChecks._warranty_duration
+            : null;
+      setPendingStatus("Siap diAmbil");
       setWarrantyDuration(prevDur);
-      setWarrantyPreset([0, 7, 14, 30, 90].includes(prevDur) ? String(prevDur) : "kustom");
+      setWarrantyPreset(
+        prevDur === null
+          ? "manual"
+          : [7, 14, 30].includes(prevDur)
+            ? String(prevDur)
+            : "manual"
+      );
       setWarrantyUnit("hari");
       setWarrantyNotes((order as any).warranty_notes || currentChecks._warranty_notes || "");
-      setInvoiceOpen(true);
+      setStatusNote("");
+      setStatusDialogOpen(true);
       return;
     }
 
     if (order.status === "Siap diAmbil" && ns === "Close") {
-      if (isAdminOrOwner) {
-        setPendingStatus("Close");
-        setWarrantyDuration(null);
-        setWarrantyUnit("hari");
-        setWarrantyNotes("");
-        setStatusNote("");
-        setStatusDialogOpen(true);
-      } else {
-        handleDirectCloseNoWarranty();
-      }
       return;
     }
 
@@ -1926,32 +1917,103 @@ export function useOrderDetail() {
         toast.error("Durasi garansi wajib diisi (isi 0 jika tidak ada garansi)");
         return;
       }
-      const updateData: any = { status: pendingStatus as any };
+      const dur = Math.max(0, warrantyDuration);
       const expiryDate = new Date();
-      if (warrantyDuration > 0) {
+      if (dur > 0) {
         if (warrantyUnit === "bulan")
-          expiryDate.setMonth(expiryDate.getMonth() + warrantyDuration);
-        else expiryDate.setDate(expiryDate.getDate() + warrantyDuration);
+          expiryDate.setMonth(expiryDate.getMonth() + dur);
+        else expiryDate.setDate(expiryDate.getDate() + dur);
       }
-      updateData.warranty_duration = warrantyDuration;
-      updateData.warranty_unit = warrantyUnit;
-      updateData.warranty_notes = warrantyNotes || null;
-      updateData.warranty_expiry = expiryDate.toISOString();
+      const expiryIso = dur > 0 ? expiryDate.toISOString() : null;
+
+      const currentChecks = (order.unit_checks || {}) as Record<string, any>;
+      const existingItems = Array.isArray((order as any).invoice_items)
+        ? ((order as any).invoice_items as InvoiceItem[])
+        : [];
+      let resolvedItems: InvoiceItem[] = existingItems.filter(
+        (i) => i?.description && typeof i.amount === "number"
+      );
+
+      if (resolvedItems.length === 0) {
+        const parts = (currentChecks._used_spareparts || []) as TicketSparepart[];
+        const explicitLegacyLabor = Number(currentChecks._service_labor_cost || 0);
+        const actionNote = String(currentChecks._technician_action_note || "").trim();
+
+        parts
+          .filter((p) => p.status !== "cancelled")
+          .forEach((p) => {
+            resolvedItems.push({
+              description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+              amount: p.selling_price * p.quantity,
+            });
+          });
+
+        if (explicitLegacyLabor > 0 || (resolvedItems.length === 0 && actionNote)) {
+          resolvedItems.push({
+            description: actionNote ? `Jasa: ${actionNote}` : "Biaya Jasa Servis",
+            amount: explicitLegacyLabor,
+          });
+        } else if (resolvedItems.length === 0) {
+          resolvedItems.push({ description: "Biaya Jasa Servis", amount: 0 });
+        }
+      }
+
+      const resolvedTotal = resolvedItems.reduce(
+        (sum, item) => sum + Number(item.amount || 0),
+        0
+      );
+
+      const updatedChecks = {
+        ...currentChecks,
+        _warranty_duration: dur,
+        _warranty_unit: warrantyUnit,
+        _warranty_notes: warrantyNotes.trim() || null,
+        _warranty_expiry: expiryIso,
+        _ready_at: currentChecks._ready_at || new Date().toISOString(),
+      };
+
+      const targetFinalStatus = pendingStatus || "Siap diAmbil";
+      const updateData: any = {
+        status: targetFinalStatus as any,
+        warranty_duration: dur,
+        warranty_unit: warrantyUnit,
+        warranty_notes: warrantyNotes.trim() || null,
+        warranty_expiry: expiryIso,
+        unit_checks: updatedChecks as any,
+        invoice_items: resolvedItems as any,
+        final_cost:
+          typeof order.final_cost === "number" && order.final_cost > 0
+            ? order.final_cost
+            : resolvedTotal,
+      };
+
       const { error: updateError } = await supabase
         .from("service_orders")
         .update(updateData)
         .eq("id", order.id);
       if (updateError) {
-        handleSupabaseStatusError(updateError, "Gagal update status (Close)");
+        handleSupabaseStatusError(updateError, "Gagal menyimpan status akhir tiket");
         return;
       }
+
+      const warrantyLabel =
+        dur > 0 ? `Garansi: ${dur} ${warrantyUnit}` : "Tanpa Garansi";
+      const defaultDesc =
+        targetFinalStatus === "Siap diAmbil"
+          ? `Unit selesai diperbaiki dan siap diambil oleh pelanggan (${warrantyLabel}${warrantyNotes.trim() ? ` - ${warrantyNotes.trim()}` : ""})`
+          : "Unit telah diambil oleh pelanggan";
+
       await insertServiceUpdate({
         order_id: order.id,
-        status: pendingStatus as any,
-        description: statusNote.trim() || "Unit telah diambil oleh pelanggan",
+        status: targetFinalStatus as any,
+        description: statusNote.trim() || defaultDesc,
         updated_by: user!.id,
       });
-      toast.success(`Status diupdate ke ${pendingStatus}`);
+      toast.success(
+        targetFinalStatus === "Siap diAmbil"
+          ? "Status diperbarui ke Siap Diambil (Tahap Akhir)."
+          : `Status diupdate ke ${targetFinalStatus}`
+      );
       setStatusDialogOpen(false);
       setStatusNote("");
       setWarrantyDuration(null);

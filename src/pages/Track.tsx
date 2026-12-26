@@ -843,8 +843,14 @@ export default function TrackPage() {
             );
           }
 
-          // 2. Tiket sudah selesai & nota lunas dibuat oleh Finance (Status: "Close")
-          if (order.status === "Close") {
+          // 2. Tiket sudah pada tahap akhir (Siap diAmbil dengan garansi aktif, atau tiket lama Close/Closed/Diambil)
+          const isFinalCompletedTicket =
+            order.status === "Close" ||
+            order.status === "Closed" ||
+            order.status === "Diambil" ||
+            ((order.status === "Siap diAmbil" || order.status === "Siap Diambil") &&
+              (Boolean(rawExpiry) || rawDuration === 0));
+          if (isFinalCompletedTicket) {
             if (rawDuration === 0) {
               return (
                 <Card className="border-border/60">

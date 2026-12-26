@@ -297,8 +297,13 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
         </CardContent>
       </Card>
 
-      {/* Warranty Info (All Close tickets) */}
-      {order.status === "Close" &&
+      {/* Warranty Info (Final Siap diAmbil or legacy Close/Closed/Diambil tickets) */}
+      {(order.status === "Close" ||
+        order.status === "Closed" ||
+        order.status === "Diambil" ||
+        ((order.status === "Siap diAmbil" || order.status === "Siap Diambil") &&
+          (typeof (order as any).warranty_duration === "number" ||
+            typeof (order.unit_checks as any)?._warranty_duration === "number"))) &&
         (() => {
           const wChecks = (order.unit_checks || {}) as Record<string, any>;
           const currentWarrantyDays =

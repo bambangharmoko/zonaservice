@@ -336,38 +336,25 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                 </div>
               )}
 
-              {/* Action Buttons: Finance/Owner Close & Billing + Admin/Finance/Owner Cancel */}
+              {/* Action Buttons: Finance/Owner Billing on Final Ready + Admin/Finance/Owner Cancel */}
               {(isReadyForPickupStatus(order.status) && canCloseTicket) || canCancelOrder ? (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
                   {isReadyForPickupStatus(order.status) && canCloseTicket && (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={Boolean(pendingQuotationLock)}
-                        onClick={() => {
-                          if (triggerQuotationLockIfNeeded()) return;
-                          navigate(`/dashboard/finance/pos?ticketId=${order.id}`);
-                        }}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                      >
-                        <FileText className="h-4 w-4" />
-                        <span>Konversi ke Struk / Invoice</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={Boolean(pendingQuotationLock)}
-                        onClick={() => handleNextStatus("Close")}
-                        className="gap-1.5"
-                      >
-                        <CheckCircle className="h-4 w-4" />
-                        <span>Tutup Tiket (Close)</span>
-                      </Button>
-                    </>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={Boolean(pendingQuotationLock)}
+                      onClick={() => {
+                        if (triggerQuotationLockIfNeeded()) return;
+                        navigate(`/dashboard/finance/pos?ticketId=${order.id}`);
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                    >
+                      <FileText className="h-4 w-4" />
+                      <span>Konversi ke Struk / Invoice</span>
+                    </Button>
                   )}
-                  {canCancelOrder && (
+                  {canCancelOrder && !isReadyForPickupStatus(order.status) && (
                     <Button
                       type="button"
                       size="sm"
@@ -435,26 +422,31 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                 </Badge>
                 <Button
                   type="button"
-                  onClick={() => {
-                    if (triggerQuotationLockIfNeeded()) return;
-                    setCompleteRepairConfirmOpen(true);
-                  }}
-                  disabled={
-                    completingRepair ||
-                    Boolean(pendingQuotationLock) ||
-                    shouldLockStatusForDelayReason
-                  }
+                  onClick={() => handleNextStatus("Selesai")}
+                  disabled={Boolean(pendingQuotationLock) || shouldLockStatusForDelayReason}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 shadow-sm px-5"
                 >
-                  <span>
-                    {completingRepair ? "Memproses..." : "✅ Selesai Dikerjakan (Siap Diambil)"}
-                  </span>
+                  <span>🔍 Selesai Dikerjakan (Quality Control / QC)</span>
+                </Button>
+              </div>
+            ) : order.status === "Selesai" ? (
+              <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <Badge className="w-fit bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                  <span>✅ QC Selesai</span>
+                </Badge>
+                <Button
+                  type="button"
+                  onClick={() => handleNextStatus("Siap diAmbil")}
+                  disabled={Boolean(pendingQuotationLock) || shouldLockStatusForDelayReason}
+                  className="gradient-primary text-white font-semibold gap-2 shadow-sm px-5"
+                >
+                  <span>📦 Siap Diambil (Tahap Akhir)</span>
                 </Button>
               </div>
             ) : isReadyForPickupStatus(order.status) ? (
               <div className="w-full flex items-center">
-                <Badge className="w-fit bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
-                  <span>📦 Menunggu Pengambilan &amp; Penyelesaian Nota oleh Finance/Admin</span>
+                <Badge className="w-fit bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                  <span>✅ Tahap Akhir: Unit Siap Diambil</span>
                 </Badge>
               </div>
             ) : (
@@ -546,11 +538,15 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
           onFocusOutside={(e) => e.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>Update Status ke "{pendingStatus}"</DialogTitle>
+            <DialogTitle>
+              Update Status ke "{pendingStatus === "Siap diAmbil" ? "Siap Diambil" : pendingStatus}"
+            </DialogTitle>
             <DialogDescription>
               {pendingStatus === "Menunggu Persetujuan Pelanggan"
                 ? "Periksa rincian estimasi biaya yang telah diisi sebelumnya. Keterangan internal bersifat opsional."
-                : "Masukkan keterangan untuk perubahan status."}
+                : isClosingStatus
+                  ? "Lengkapi catatan penyelesaian dan ketentuan garansi pascaservis sebelum menetapkan tahap akhir Siap Diambil."
+                  : "Masukkan keterangan untuk perubahan status."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -670,7 +666,7 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
               </div>
             )}
 
-            {pendingStatus === "Close" && (
+            {isClosingStatus && (
               <div className="space-y-3 border-t pt-3">
                 <p className="text-sm font-medium">🛡️ Garansi Pascaservis</p>
                 <div className="space-y-1">
@@ -755,10 +751,14 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
             </Button>
             <Button
               onClick={confirmStatusUpdate}
-              disabled={uploadingDiagPhotos || (pendingStatus === "Close" && warrantyDuration === null)}
+              disabled={uploadingDiagPhotos || (isClosingStatus && warrantyDuration === null)}
               className="gradient-primary"
             >
-              {uploadingDiagPhotos ? "Mengupload..." : "Konfirmasi"}
+              {uploadingDiagPhotos
+                ? "Mengupload..."
+                : isClosingStatus
+                  ? "Simpan & Tetapkan Siap Diambil"
+                  : "Konfirmasi"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,20 +1,17 @@
 import { CheckCircle2, Circle, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-// Alur status normal (Cancelled disisipkan sebelum Close,
-// karena Close = unit sudah diambil/tidak ada di toko,
-// sedangkan Cancelled = tiket batal tapi unit bisa masih ada di toko)
+// Alur status normal berakhir di Siap Diambil (tahap akhir)
 const STATUS_ORDER = [
-  "Diterima",
-  "Diagnosa",
-  "Menunggu Persetujuan Pelanggan",
-  "Disetujui Pelanggan",
-  "Menunggu Sparepart",
-  "Perbaikan",
-  "Selesai",
-  "Siap diAmbil",
-  "Cancelled",
-  "Close",
+  { status: "Diterima", label: "Diterima" },
+  { status: "Diagnosa", label: "Diagnosa" },
+  { status: "Menunggu Persetujuan Pelanggan", label: "Menunggu Persetujuan Pelanggan" },
+  { status: "Disetujui Pelanggan", label: "Disetujui Pelanggan" },
+  { status: "Menunggu Sparepart", label: "Menunggu Sparepart" },
+  { status: "Perbaikan", label: "Perbaikan" },
+  { status: "Selesai", label: "Selesai" },
+  { status: "Siap diAmbil", label: "Siap Diambil" },
+  { status: "Cancelled", label: "Cancelled" },
 ];
 
 const isInstallServiceType = (serviceType?: string) => {
@@ -22,7 +19,6 @@ const isInstallServiceType = (serviceType?: string) => {
   return serviceType.includes("Install Software") || serviceType.includes("Install Hardware");
 };
 
-// Untuk Install: Cancelled juga disisipkan sebelum Close
 const INSTALL_STATUS_ORDER = [
   { status: "Diterima", label: "Diterima" },
   { status: "Perbaikan", label: "Sedang Dikerjakan" },
@@ -30,8 +26,9 @@ const INSTALL_STATUS_ORDER = [
   { status: "Selesai", label: "Selesai" },
   { status: "Siap diAmbil", label: "Siap Diambil" },
   { status: "Cancelled", label: "Cancelled", optional: true },
-  { status: "Close", label: "Close" },
 ];
+
+const LEGACY_CLOSED_STATUSES = new Set(["Close", "Closed", "Diambil"]);
 
 interface Update {
   status: string;
@@ -60,22 +57,35 @@ export function StatusTimeline({
   // - Untuk tiket install: saring step Pending & Cancelled yang tidak relevan
   // - Untuk tiket normal: tampilkan semua step, tapi sembunyikan "Cancelled"
   //   jika tiket tidak pernah di-cancel (tidak ada update Cancelled)
-  const timelineSteps = isInstallService
+  const baseSteps = isInstallService
     ? INSTALL_STATUS_ORDER.filter((step) => {
-      if (step.status === "Menunggu Sparepart") return latestUpdateByStatus[step.status] || currentStatus === "Menunggu Sparepart";
-      // Tampilkan Cancelled hanya jika tiket pernah di-cancel
-      if (step.status === "Cancelled") return isCancelled || !!latestUpdateByStatus["Cancelled"];
-      return true;
-    })
-    : STATUS_ORDER
-      .filter((status) => {
-        // Tampilkan step Cancelled hanya jika tiket pernah/sedang di-cancel
-        if (status === "Cancelled") return isCancelled || !!latestUpdateByStatus["Cancelled"];
+        if (step.status === "Menunggu Sparepart") {
+          return latestUpdateByStatus[step.status] || currentStatus === "Menunggu Sparepart";
+        }
+        if (step.status === "Cancelled") return isCancelled || !!latestUpdateByStatus["Cancelled"];
         return true;
       })
-      .map((status) => ({ status, label: status }));
+    : STATUS_ORDER.filter((step) => {
+        if (step.status === "Cancelled") return isCancelled || !!latestUpdateByStatus["Cancelled"];
+        return true;
+      });
 
-  const currentIndex = timelineSteps.findIndex((step) => step.status === currentStatus);
+  // Kompatibilitas tiket lama yang tersimpan dengan status Close / Closed / Diambil
+  const hasLegacyClosed =
+    LEGACY_CLOSED_STATUSES.has(currentStatus) || Boolean(latestUpdateByStatus["Close"]);
+  const timelineSteps = hasLegacyClosed
+    ? [
+        ...baseSteps,
+        {
+          status: LEGACY_CLOSED_STATUSES.has(currentStatus) ? currentStatus : "Close",
+          label: currentStatus === "Diambil" ? "Diambil" : "Close",
+        },
+      ]
+    : baseSteps;
+
+  const normalizedCurrentStatus =
+    currentStatus === "Siap Diambil" ? "Siap diAmbil" : currentStatus;
+  const currentIndex = timelineSteps.findIndex((step) => step.status === normalizedCurrentStatus);
 
   return (
     <div className="space-y-0">

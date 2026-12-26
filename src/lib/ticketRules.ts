@@ -8,7 +8,6 @@ export const STATUS_FLOW = [
   "Selesai",
   "Siap diAmbil",
   "Cancelled",
-  "Close",
 ] as const;
 
 export const INSTALL_STATUS_FLOW = [
@@ -17,7 +16,6 @@ export const INSTALL_STATUS_FLOW = [
   "Selesai",
   "Siap diAmbil",
   "Cancelled",
-  "Close",
 ] as const;
 
 export const POST_DIAGNOSIS_TARGET_STATUSES = [
@@ -53,6 +51,15 @@ export const NON_CANCELABLE_FOR_TECH = [
   "Cancelled",
 ] as const;
 
+export const FINAL_COMPLETED_STATUSES = [
+  "Siap diAmbil",
+  "Siap Diambil",
+  "siap_diambil",
+  "Close",
+  "Closed",
+  "Diambil",
+] as const;
+
 export function isInstallServiceType(serviceType?: string | null): boolean {
   if (!serviceType) return false;
   return (
@@ -68,6 +75,12 @@ export function isInRepairStatus(status?: string | null): boolean {
 export function isReadyForPickupStatus(status?: string | null): boolean {
   return Boolean(
     status && (READY_FOR_PICKUP_STATUSES as readonly string[]).includes(status)
+  );
+}
+
+export function isFinalTicketStatus(status?: string | null): boolean {
+  return Boolean(
+    status && (FINAL_COMPLETED_STATUSES as readonly string[]).includes(status)
   );
 }
 

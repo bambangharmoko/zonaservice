@@ -294,7 +294,13 @@ export default function OrdersPage() {
       case "under_warranty":
         return list.filter((o) => {
           const expiryMs = safeTimeMs(o.warranty_expiry);
-          return o.status === "Close" && expiryMs > 0 && expiryMs >= nowMs;
+          return (
+            ["Siap diAmbil", "Siap Diambil", "Close", "Closed", "Diambil"].includes(
+              safeFormatText(o.status)
+            ) &&
+            expiryMs > 0 &&
+            expiryMs >= nowMs
+          );
         });
       case "cancel":
         return list.filter((o) => o.status === "Cancelled" && !o.is_picked_up);
@@ -336,7 +342,21 @@ export default function OrdersPage() {
     .filter((o) => o.status === "Diterima" && !o.assigned_technician)
     .sort((a, b) => safeTimeMs(a.created_at) - safeTimeMs(b.created_at));
   const activeWorkStatuses = ["Diterima", "Diagnosa", "Menunggu Persetujuan Pelanggan", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"];
-  const finishedWorkStatuses = ["Selesai", "Siap diAmbil", "Close"];
+  const finishedWorkStatuses = [
+    "Selesai",
+    "Siap diAmbil",
+    "Siap Diambil",
+    "Close",
+    "Closed",
+    "Diambil",
+  ];
+  const staffTerminalStatuses = [
+    "Siap diAmbil",
+    "Siap Diambil",
+    "Close",
+    "Closed",
+    "Diambil",
+  ];
   const threeMonthsAgo = new Date();
   threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
   const myTickets = filtered
@@ -366,10 +386,10 @@ export default function OrdersPage() {
     });
 
   const staffActiveOrders = sortByCreatedAt(
-    filtered.filter((o) => o.status !== "Close")
+    filtered.filter((o) => !staffTerminalStatuses.includes(safeFormatText(o.status)))
   );
   const staffClosedOrders = sortByCreatedAt(
-    filtered.filter((o) => o.status === "Close")
+    filtered.filter((o) => staffTerminalStatuses.includes(safeFormatText(o.status)))
   );
 
   // Paginate helper

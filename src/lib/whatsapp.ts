@@ -278,14 +278,45 @@ export function buildServiceWhatsAppMessage(
     return lines.join("\n");
   }
 
-  // 7. Siap Diambil / Selesai
-  if (statusKey === "siap diambil" || statusKey === "selesai") {
+  // 7. Selesai (Perbaikan selesai & lolos Quality Control / QC, menuju Siap Diambil)
+  if (statusKey === "selesai") {
     const lines = [
-      `Halo *${customerName}*, kabar baik! Perbaikan unit Anda telah *selesai* dan kini *siap diambil* di *Zona Service Balikpapan*.`,
+      `Halo *${customerName}*, perbaikan unit Anda di *Zona Service Balikpapan* telah *selesai* dan dinyatakan lolos pemeriksaan *Quality Control (QC)*.`,
       "",
       `🧾 *Nomor Tiket:* ${ticketNo}`,
       `💻 *Unit:* ${unitName}`,
-      `📌 *Status Saat Ini:* ${statusRaw}`,
+      `📌 *Status Saat Ini:* ${statusRaw} (Lolos QC)`,
+    ];
+    if (partsSummary) {
+      lines.push("", `🛠️ *Rincian Perbaikan:*`, partsSummary);
+    } else if (actionNote) {
+      lines.push(`🛠️ *Ringkasan Tindakan:* ${actionNote}`);
+    }
+    lines.push(
+      "",
+      `Tim kami sedang menyelesaikan pengecekan akhir & ketentuan garansi agar unit segera masuk tahap *Siap Diambil*.`,
+      `🔍 *Pantau Status Servis:* ${trackUrl}`
+    );
+    return lines.join("\n");
+  }
+
+  // 8. Siap Diambil (Tahap Akhir — unit siap diambil / diserahkan)
+  if (statusKey === "siap diambil" || statusKey === "siap_diambil") {
+    const wDuration =
+      typeof order.warranty_duration === "number"
+        ? order.warranty_duration
+        : typeof checks._warranty_duration === "number"
+          ? checks._warranty_duration
+          : null;
+    const wUnit = order.warranty_unit || checks._warranty_unit || "hari";
+    const wExpiry = order.warranty_expiry || checks._warranty_expiry || null;
+
+    const lines = [
+      `Halo *${customerName}*, kabar baik! Unit Anda telah memasuki tahap akhir *Siap Diambil* di *Zona Service Balikpapan*.`,
+      "",
+      `🧾 *Nomor Tiket:* ${ticketNo}`,
+      `💻 *Unit:* ${unitName}`,
+      `📌 *Status Saat Ini:* Siap Diambil`,
     ];
     if (partsSummary) {
       lines.push("", `🛠️ *Rincian Perbaikan:*`, partsSummary);
@@ -295,7 +326,16 @@ export function buildServiceWhatsAppMessage(
     if (totalCost > 0) {
       lines.push(`💰 *Total Biaya Servis:* Rp ${totalCost.toLocaleString("id-ID")}`);
     }
-    lines.push("", `🔍 *Detail & Bukti Tiket:* ${trackUrl}`, `Kami tunggu kedatangannya! 🙏`);
+    if (wDuration !== null) {
+      lines.push(
+        wDuration > 0
+          ? `🛡️ *Garansi Servis:* ${wDuration} ${wUnit}${
+              wExpiry ? ` (berlaku s/d ${new Date(wExpiry).toLocaleDateString("id-ID")})` : ""
+            }`
+          : `🛡️ *Garansi Servis:* Tanpa Garansi`
+      );
+    }
+    lines.push("", `🔍 *Detail & Bukti Tiket:* ${trackUrl}`, `Unit sudah siap diambil, kami tunggu kedatangannya! 🙏`);
     return lines.join("\n");
   }
 
