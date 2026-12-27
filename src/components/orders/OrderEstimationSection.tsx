@@ -1,9 +1,15 @@
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Wrench, Plus, RotateCcw, XCircle, Trash2, Edit, Lock } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Wrench, Plus, RotateCcw, XCircle, Trash2, Edit, Lock, Save, Check } from "lucide-react";
 import { OrderDetailContextValue } from "@/hooks/useOrderDetail";
-import { isEstimationLockedForTechnician } from "@/lib/ticketRules";
+import {
+  canEditTicketEstimation,
+  isEstimationLockedForTechnician,
+} from "@/lib/ticketRules";
 
 interface OrderEstimationSectionProps {
   detail: OrderDetailContextValue;
@@ -16,6 +22,8 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
     estimateCardRef,
     estimateHighlight,
     isTechnician,
+    isMyTicket,
+    isOwner,
     canEditTechnicalProgress,
     ticketSpareparts,
     togglingPartId,
@@ -23,20 +31,39 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
     setNewPartModalOpen,
     handleToggleSparepartStatus,
     handleRemoveSparepart,
+    handleUpdateSparepartItem,
+    handleSaveTicketActionNote,
     openOwnerEditWarrantyModal,
   } = detail;
 
+  const [editingPartId, setEditingPartId] = useState<string | null>(null);
+  const [editQty, setEditQty] = useState<number>(1);
+  const [editPrice, setEditPrice] = useState<number>(0);
+  const [savingItemEdit, setSavingItemEdit] = useState(false);
+
+  const rawSavedActionNote = String(
+    (order?.unit_checks as any)?._technician_action_note || ""
+  );
+  const [actionNoteDraft, setActionNoteDraft] = useState(rawSavedActionNote);
+  const [savingActionNote, setSavingActionNote] = useState(false);
+
+  useEffect(() => {
+    setActionNoteDraft(String((order?.unit_checks as any)?._technician_action_note || ""));
+  }, [order?.id, (order?.unit_checks as any)?._technician_action_note]);
+
   if (!order) return null;
 
+  const resolvedIsOwner = Boolean(isOwner || hasRole?.("owner"));
   const isTechEstimationLocked = isEstimationLockedForTechnician(
-    Boolean(isTechnician),
+    Boolean(isTechnician) && !resolvedIsOwner,
     order.status
   );
-  const canModifyEstimation =
-    canEditTechnicalProgress &&
-    !isTechEstimationLocked &&
-    order.status !== "Close" &&
-    order.status !== "Cancelled";
+  const canModifyEstimation = canEditTicketEstimation({
+    status: order.status,
+    isOwner: resolvedIsOwner,
+    isTechnician: Boolean(isTechnician),
+    isMyTicket: Boolean(isMyTicket ?? canEditTechnicalProgress),
+  });
   const statusDisplayLabel =
     order.status === "Siap diAmbil" ? "Siap Diambil" : order.status;
 
@@ -171,7 +198,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                   return (
                     <div
                       key={p.id}
-                      className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs transition-colors ${
+                      className={`p-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 text-xs transition-colors ${
                         isCancelled ? "bg-rose-500/5 opacity-75" : ""
                       }`}
                     >
@@ -260,18 +287,99 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                             </Button>
                           )}
                           {canModifyEstimation && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleRemoveSparepart(p.id)}
-                              className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
-                              title="Hapus permanen dari tiket & kembalikan stok"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  if (editingPartId === p.id) {
+                                    setEditingPartId(null);
+                                  } else {
+                                    setEditingPartId(p.id);
+                                    setEditQty(Number(p.quantity || 1));
+                                    setEditPrice(Number(p.selling_price || 0));
+                                  }
+                                }}
+                                className="h-7 w-7 p-0 text-primary hover:bg-primary/10"
+                                title="Edit kuantitas atau harga satuan item"
+                              >
+                                <Edit className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRemoveSparepart(p.id)}
+                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                                title="Hapus permanen dari tiket & kembalikan stok"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
                           )}
                         </div>
                       </div>
+                      {canModifyEstimation && editingPartId === p.id && handleUpdateSparepartItem && (
+                        <div className="w-full pt-2 mt-1 border-t border-border/50 flex flex-wrap items-end gap-2">
+                          <div className="w-24">
+                            <span className="text-[10px] text-muted-foreground block mb-0.5">
+                              Qty
+                            </span>
+                            <Input
+                              type="number"
+                              min={1}
+                              value={editQty}
+                              onChange={(e) =>
+                                setEditQty(Math.max(1, Math.trunc(Number(e.target.value) || 1)))
+                              }
+                              className="h-7 text-xs"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-[120px]">
+                            <span className="text-[10px] text-muted-foreground block mb-0.5">
+                              Harga Satuan (Rp)
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={editPrice}
+                              onChange={(e) =>
+                                setEditPrice(Math.max(0, Number(e.target.value) || 0))
+                              }
+                              className="h-7 text-xs"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={savingItemEdit}
+                            onClick={async () => {
+                              setSavingItemEdit(true);
+                              try {
+                                await handleUpdateSparepartItem(p.id, {
+                                  quantity: editQty,
+                                  selling_price: editPrice,
+                                });
+                                setEditingPartId(null);
+                              } finally {
+                                setSavingItemEdit(false);
+                              }
+                            }}
+                            className="h-7 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                          >
+                            <Check className="h-3 w-3" />
+                            <span>{savingItemEdit ? "Menyimpan..." : "Simpan"}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setEditingPartId(null)}
+                            className="h-7 text-[11px]"
+                          >
+                            Batal
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -293,18 +401,50 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
             </div>
           )}
 
+          {/* Keterangan Tindakan Perbaikan & Catatan Estimasi */}
+          {canModifyEstimation && handleSaveTicketActionNote ? (
+            <div className="p-3 rounded-lg bg-muted/30 border space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-semibold text-foreground">
+                  Keterangan Tindakan Perbaikan / Catatan Estimasi
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={savingActionNote}
+                  onClick={async () => {
+                    setSavingActionNote(true);
+                    try {
+                      await handleSaveTicketActionNote(actionNoteDraft);
+                    } finally {
+                      setSavingActionNote(false);
+                    }
+                  }}
+                  className="h-7 text-[11px] gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                >
+                  <Save className="h-3 w-3" />
+                  <span>{savingActionNote ? "Menyimpan..." : "Simpan Keterangan"}</span>
+                </Button>
+              </div>
+              <Textarea
+                value={actionNoteDraft}
+                onChange={(e) => setActionNoteDraft(e.target.value)}
+                placeholder="Catatan tindakan teknis perbaikan atau rincian estimasi tambahan..."
+                className="min-h-[60px] text-xs bg-background"
+              />
+            </div>
+          ) : legacyActionNote ? (
+            <div className="p-3 rounded-lg bg-muted/30 border space-y-1 text-xs">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                Keterangan Tindakan Perbaikan:
+              </p>
+              <p className="text-foreground whitespace-pre-wrap">{legacyActionNote}</p>
+            </div>
+          ) : null}
+
           {/* Ringkasan Estimasi Total Biaya (Single Source of Truth) */}
           <div className="p-3.5 rounded-lg bg-muted/40 border space-y-2 text-xs">
-            {activeItems.length === 0 && (legacyActionNote || legacyLaborCost > 0) && (
-              <div className="pb-2 border-b border-border/60 space-y-1">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  Catatan Estimasi Lama:
-                </p>
-                {legacyActionNote && (
-                  <p className="text-foreground whitespace-pre-wrap">{legacyActionNote}</p>
-                )}
-              </div>
-            )}
             <div className="flex items-center justify-between">
               <span className="font-semibold text-foreground">
                 Estimasi Total Biaya ({activeItems.length} item aktif):

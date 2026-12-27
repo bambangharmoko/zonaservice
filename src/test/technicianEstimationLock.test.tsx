@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import {
+  canEditTicketEstimation,
   isEstimationLockedForTechnician,
   isInRepairStatus,
   isReadyForPickupStatus,
@@ -259,22 +262,120 @@ describe("Technician Estimation Section Lock (Selesai, Siap Diambil, Close)", ()
     ).toBeInTheDocument();
   });
 
-  it("leaves non-technician roles (Owner/Admin/Finance) unchanged on Selesai, Siap diAmbil, and Close", () => {
+  it("leaves Admin/Finance read-only while granting Owner full edit/add/delete/save on Selesai & Siap diAmbil (locked only on Close/Cancelled)", async () => {
+    // 1. Admin / Finance: unchanged read-only
     for (const status of ["Selesai", "Siap diAmbil", "Close"]) {
       const { unmount } = render(
         <OrderEstimationSection
           detail={createEstimationDetailMock({
             order: { id: "ord-1", status, unit_checks: {} },
             isTechnician: false,
-            isOwner: true,
-            hasRole: (r: string) => r === "owner",
+            isOwner: false,
+            hasRole: (r: string) => r === "admin" || r === "finance",
             canEditTechnicalProgress: false,
           })}
         />
       );
       expect(screen.queryByText("Terkunci")).toBeNull();
       expect(screen.getByText("SSD NVMe 512GB")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Pilih dari Stok/i })).toBeNull();
+      expect(
+        screen.queryByTitle("Edit kuantitas atau harga satuan item")
+      ).toBeNull();
       unmount();
     }
+
+    // 2. Helper matrix check
+    for (const st of ["Diterima", "Diagnosa", "Perbaikan", "Selesai", "Siap diAmbil"]) {
+      expect(
+        canEditTicketEstimation({ status: st, isOwner: true, isTechnician: false })
+      ).toBe(true);
+    }
+    for (const st of ["Close", "Closed", "Diambil", "Cancelled"]) {
+      expect(
+        canEditTicketEstimation({ status: st, isOwner: true, isTechnician: false })
+      ).toBe(false);
+    }
+    expect(
+      canEditTicketEstimation({
+        status: "Selesai",
+        isOwner: false,
+        isTechnician: true,
+        isMyTicket: true,
+      })
+    ).toBe(false);
+
+    // 3. Owner UI actions active on Siap diAmbil (inline Qty/Price edit & Action Note save)
+    const mockUpdateItem = vi.fn().mockResolvedValue(undefined);
+    const mockSaveNote = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <OrderEstimationSection
+        detail={createEstimationDetailMock({
+          order: {
+            id: "ord-1",
+            status: "Siap diAmbil",
+            unit_checks: { _technician_action_note: "Ganti SSD" },
+          },
+          isTechnician: false,
+          isOwner: true,
+          hasRole: (r: string) => r === "owner",
+          canEditTechnicalProgress: false,
+          handleUpdateSparepartItem: mockUpdateItem,
+          handleSaveTicketActionNote: mockSaveNote,
+        })}
+      />
+    );
+
+    expect(screen.queryByText("Terkunci")).toBeNull();
+    expect(screen.getByRole("button", { name: /Pilih dari Stok/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /\+ Input Barang \/ Jasa Baru/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle("Hapus permanen dari tiket & kembalikan stok")
+    ).toBeInTheDocument();
+
+    // Edit inline item Qty/Price
+    fireEvent.click(screen.getByTitle("Edit kuantitas atau harga satuan item"));
+    const saveItemBtn = screen.getByRole("button", { name: /^Simpan$/i });
+    fireEvent.click(saveItemBtn);
+    await waitFor(() => {
+      expect(mockUpdateItem).toHaveBeenCalledWith("part-1", {
+        quantity: 1,
+        selling_price: 650000,
+      });
+    });
+
+    // Save action note
+    fireEvent.click(screen.getByRole("button", { name: /Simpan Keterangan/i }));
+    await waitFor(() => {
+      expect(mockSaveNote).toHaveBeenCalledWith("Ganti SSD");
+    });
+
+    // 4. Owner locked when ticket is Close
+    rerender(
+      <OrderEstimationSection
+        detail={createEstimationDetailMock({
+          order: { id: "ord-1", status: "Close", unit_checks: {} },
+          isTechnician: false,
+          isOwner: true,
+          hasRole: (r: string) => r === "owner",
+          canEditTechnicalProgress: false,
+        })}
+      />
+    );
+    expect(screen.queryByRole("button", { name: /Pilih dari Stok/i })).toBeNull();
+    expect(
+      screen.queryByTitle("Edit kuantitas atau harga satuan item")
+    ).toBeNull();
+
+    // 5. Verify SQL migration grants Owner full estimation updates on active tickets
+    const sqlPath = path.resolve(
+      process.cwd(),
+      "supabase/migrations/20261227110000_allow_owner_estimation_and_sparepart_actions.sql"
+    );
+    const sql = fs.readFileSync(sqlPath, "utf8");
+    expect(sql).toMatch(/IF v_is_owner_override/i);
+    expect(sql).toMatch(/OLD\.status NOT IN \('Close', 'Closed', 'Diambil', 'Cancelled'/i);
   });
 });

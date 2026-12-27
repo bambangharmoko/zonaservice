@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
 import {
-  assertCurrentUserIsTechnician,
+  assertCurrentUserCanEditTicketEstimation,
   buildDocumentPrefix,
   DEFAULT_FINANCE_SETTINGS,
   DEFAULT_PRODUCTS,
@@ -536,12 +536,12 @@ export const inventoryService = {
   },
 
   async addSparepartToTicket(
-    order: { id: string; ticket_number: string; unit_checks?: any; estimated_cost?: number | null },
+    order: { id: string; ticket_number: string; status?: string; unit_checks?: any; estimated_cost?: number | null },
     product: FinanceProduct,
     quantity: number,
     userId?: string
   ): Promise<TicketSparepart[]> {
-    await assertCurrentUserIsTechnician();
+    await assertCurrentUserCanEditTicketEstimation();
     if (quantity <= 0) throw new Error("Jumlah kuantitas harus minimal 1");
 
     const isServiceItem = Boolean(product.is_service || product.category === "Jasa");
@@ -599,32 +599,46 @@ export const inventoryService = {
       .filter((p) => p.status !== "cancelled")
       .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
     const laborCost = Number(currentChecks._service_labor_cost ?? 0);
+    const nextTotal = approvedPartsTotal + laborCost;
 
     const updatedChecks = {
       ...currentChecks,
       _used_spareparts: updatedParts,
     };
 
-    try {
-      await supabase
-        .from("service_orders")
-        .update({
-          unit_checks: updatedChecks as any,
-          estimated_cost: approvedPartsTotal + laborCost,
-        })
-        .eq("id", order.id);
-    } catch (err) {
-      console.warn("Failed to persist sparepart to service_orders in Supabase:", err);
+    const isReadyPickup = ["siap diambil", "siap_diambil"].includes(
+      String(order.status || "").trim().toLowerCase()
+    );
+    const updatePayload: Record<string, any> = {
+      unit_checks: updatedChecks as any,
+      estimated_cost: nextTotal,
+    };
+    if (isReadyPickup) {
+      updatePayload.final_cost = nextTotal;
+      updatePayload.invoice_items = updatedParts
+        .filter((p) => p.status !== "cancelled")
+        .map((p) => ({
+          description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+          amount: Number(p.selling_price || 0) * Number(p.quantity || 1),
+        }));
+    }
+
+    const { error: orderErr } = await supabase
+      .from("service_orders")
+      .update(updatePayload as any)
+      .eq("id", order.id);
+    if (orderErr) {
+      throw new Error(orderErr.message || "Gagal menyimpan item estimasi ke database.");
     }
 
     return updatedParts;
   },
 
   async removeSparepartFromTicket(
-    order: { id: string; ticket_number: string; unit_checks?: any },
+    order: { id: string; ticket_number: string; status?: string; unit_checks?: any },
     sparepartId: string
   ): Promise<TicketSparepart[]> {
-    await assertCurrentUserIsTechnician();
+    await assertCurrentUserCanEditTicketEstimation();
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
     const partToRemove = currentParts.find((p) => p.id === sparepartId);
@@ -654,24 +668,168 @@ export const inventoryService = {
       .filter((p) => p.status !== "cancelled")
       .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
     const laborCost = Number(currentChecks._service_labor_cost ?? 0);
+    const nextTotal = approvedPartsTotal + laborCost;
     const updatedChecks = {
       ...currentChecks,
       _used_spareparts: updatedParts,
     };
 
-    try {
-      await supabase
-        .from("service_orders")
-        .update({
-          unit_checks: updatedChecks as any,
-          estimated_cost: approvedPartsTotal + laborCost,
-        })
-        .eq("id", order.id);
-    } catch (err) {
-      console.warn("Failed to update spareparts on service_orders:", err);
+    const isReadyPickup = ["siap diambil", "siap_diambil"].includes(
+      String(order.status || "").trim().toLowerCase()
+    );
+    const updatePayload: Record<string, any> = {
+      unit_checks: updatedChecks as any,
+      estimated_cost: nextTotal,
+    };
+    if (isReadyPickup) {
+      updatePayload.final_cost = nextTotal;
+      updatePayload.invoice_items = updatedParts
+        .filter((p) => p.status !== "cancelled")
+        .map((p) => ({
+          description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+          amount: Number(p.selling_price || 0) * Number(p.quantity || 1),
+        }));
+    }
+
+    const { error: orderErr } = await supabase
+      .from("service_orders")
+      .update(updatePayload as any)
+      .eq("id", order.id);
+    if (orderErr) {
+      throw new Error(orderErr.message || "Gagal memperbarui estimasi setelah penghapusan item.");
     }
 
     return updatedParts;
+  },
+
+  async updateTicketSparepartItem(
+    order: { id: string; ticket_number: string; status?: string; unit_checks?: any },
+    sparepartId: string,
+    updates: { quantity: number; selling_price: number }
+  ): Promise<TicketSparepart[]> {
+    await assertCurrentUserCanEditTicketEstimation();
+    const newQty = Math.max(1, Math.trunc(Number(updates.quantity) || 1));
+    const newPrice = Math.max(0, Number(updates.selling_price) || 0);
+
+    const currentChecks = (order.unit_checks || {}) as Record<string, any>;
+    const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
+    const target = currentParts.find((p) => p.id === sparepartId);
+    if (!target) {
+      throw new Error("Item tidak ditemukan pada daftar estimasi tiket.");
+    }
+
+    const oldQty = Math.max(1, Math.trunc(Number(target.quantity) || 1));
+    const isActive = target.status !== "cancelled";
+    const isPhysicalTracked = Boolean(target.product_id && !target.is_service);
+    let nextDeducted = Boolean(target.stock_deducted);
+    let nextDeductedQty =
+      target.stock_deducted_qty !== undefined
+        ? Number(target.stock_deducted_qty) || 0
+        : target.stock_deducted === false || target.is_service
+        ? 0
+        : oldQty;
+
+    if (isActive && isPhysicalTracked && target.product_id && newQty !== oldQty) {
+      const qtyDelta = newQty - oldQty;
+      if (qtyDelta > 0) {
+        const products = await this.getProducts().catch(() => [] as FinanceProduct[]);
+        const prod = products.find((p) => p.id === target.product_id);
+        const available = Math.max(0, Number(prod?.stock) || 0);
+        const extraDeduct = Math.min(available, qtyDelta);
+        if (extraDeduct > 0) {
+          await this.adjustStock(
+            target.product_id,
+            -extraDeduct,
+            "out",
+            `Update Qty (+${extraDeduct}) item ${target.product_name} pada Tiket #${order.ticket_number}`
+          );
+          nextDeductedQty += extraDeduct;
+          nextDeducted = nextDeductedQty > 0;
+        }
+      } else {
+        const returnQty = Math.min(nextDeductedQty, Math.abs(qtyDelta));
+        if (returnQty > 0) {
+          await this.adjustStock(
+            target.product_id,
+            returnQty,
+            "in",
+            `Pengembalian stok (-${returnQty}) item ${target.product_name} pada Tiket #${order.ticket_number}`
+          );
+          nextDeductedQty = Math.max(0, nextDeductedQty - returnQty);
+          nextDeducted = nextDeductedQty > 0;
+        }
+      }
+    }
+
+    const updatedParts = currentParts.map((p) =>
+      p.id === sparepartId
+        ? {
+            ...p,
+            quantity: newQty,
+            selling_price: newPrice,
+            stock_deducted: nextDeducted,
+            stock_deducted_qty: nextDeductedQty,
+          }
+        : p
+    );
+
+    const approvedPartsTotal = updatedParts
+      .filter((p) => p.status !== "cancelled")
+      .reduce((sum, p) => sum + (Number(p.selling_price) || 0) * (Number(p.quantity) || 1), 0);
+    const laborCost = Number(currentChecks._service_labor_cost ?? 0);
+    const nextTotal = approvedPartsTotal + laborCost;
+
+    const updatedChecks = {
+      ...currentChecks,
+      _used_spareparts: updatedParts,
+    };
+
+    const isReadyPickup = ["siap diambil", "siap_diambil"].includes(
+      String(order.status || "").trim().toLowerCase()
+    );
+    const updatePayload: Record<string, any> = {
+      unit_checks: updatedChecks as any,
+      estimated_cost: nextTotal,
+    };
+    if (isReadyPickup) {
+      updatePayload.final_cost = nextTotal;
+      updatePayload.invoice_items = updatedParts
+        .filter((p) => p.status !== "cancelled")
+        .map((p) => ({
+          description: `${p.product_name}${p.quantity > 1 ? ` (x${p.quantity})` : ""}`,
+          amount: Number(p.selling_price || 0) * Number(p.quantity || 1),
+        }));
+    }
+
+    const { error: orderErr } = await supabase
+      .from("service_orders")
+      .update(updatePayload as any)
+      .eq("id", order.id);
+    if (orderErr) {
+      throw new Error(orderErr.message || "Gagal menyimpan perubahan item ke database.");
+    }
+
+    return updatedParts;
+  },
+
+  async saveTicketActionNote(
+    order: { id: string; unit_checks?: any },
+    actionNote: string
+  ): Promise<Record<string, any>> {
+    await assertCurrentUserCanEditTicketEstimation();
+    const currentChecks = (order.unit_checks || {}) as Record<string, any>;
+    const updatedChecks = {
+      ...currentChecks,
+      _technician_action_note: actionNote.trim() || null,
+    };
+    const { error } = await supabase
+      .from("service_orders")
+      .update({ unit_checks: updatedChecks as any } as any)
+      .eq("id", order.id);
+    if (error) {
+      throw new Error(error.message || "Gagal menyimpan keterangan tindakan perbaikan.");
+    }
+    return updatedChecks;
   },
 
   async toggleTicketSparepartStatus(
@@ -681,7 +839,7 @@ export const inventoryService = {
     options?: { fromFinanceQuotation?: boolean }
   ): Promise<{ updatedParts: TicketSparepart[]; estimatedCost: number }> {
     if (!options?.fromFinanceQuotation) {
-      await assertCurrentUserIsTechnician();
+      await assertCurrentUserCanEditTicketEstimation();
     }
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const currentParts = (currentChecks._used_spareparts || []) as TicketSparepart[];
@@ -794,7 +952,7 @@ export const inventoryService = {
     laborCost: number,
     isPureService?: boolean
   ): Promise<Record<string, any>> {
-    await assertCurrentUserIsTechnician();
+    await assertCurrentUserCanEditTicketEstimation();
     const currentChecks = (order.unit_checks || {}) as Record<string, any>;
     const updatedChecks = {
       ...currentChecks,

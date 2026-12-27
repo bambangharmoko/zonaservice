@@ -143,6 +143,21 @@ export function isEstimationLockedForTechnician(
   );
 }
 
+export function canEditTicketEstimation(params: {
+  status?: string | null;
+  isOwner?: boolean;
+  isTechnician?: boolean;
+  isMyTicket?: boolean;
+}): boolean {
+  const { status, isOwner = false, isTechnician = false, isMyTicket = false } = params;
+  if (!status || isClosedOrCancelledStatus(status)) return false;
+  if (isOwner) return true;
+  if (isTechnician) {
+    return isMyTicket && !isEstimationLockedForTechnician(true, status);
+  }
+  return false;
+}
+
 export function isInstallServiceType(serviceType?: string | null): boolean {
   if (!serviceType) return false;
   return (

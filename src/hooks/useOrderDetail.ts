@@ -21,6 +21,7 @@ import {
   POST_DIAGNOSIS_TARGET_STATUSES,
   isInstallServiceType,
   canCancelTicketForRole,
+  canEditTicketEstimation,
   isEstimationLockedForTechnician,
   isInRepairStatus,
   isReadyForPickupStatus,
@@ -416,6 +417,12 @@ export function useOrderDetail() {
     isTechnician,
     order?.status
   );
+  const canEditEstimation = canEditTicketEstimation({
+    status: order?.status,
+    isOwner,
+    isTechnician,
+    isMyTicket,
+  });
 
   const assertTechnicianProgressAccess = (): boolean => {
     if (!canEditTechnicalProgress) {
@@ -428,6 +435,15 @@ export function useOrderDetail() {
   };
 
   const assertTechnicianEstimationMutable = (): boolean => {
+    if (isOwner) {
+      if (!canEditEstimation) {
+        toast.error(
+          "Akses Ditolak: Data tindakan & estimasi sudah dikunci pada status final tiket."
+        );
+        return false;
+      }
+      return true;
+    }
     if (!assertTechnicianProgressAccess()) return false;
     if (isTechEstimationLocked) {
       toast.error(
@@ -1087,6 +1103,57 @@ export function useOrderDetail() {
       ...prev,
       unit_checks: { ...(prev?.unit_checks || {}), _used_spareparts: updated },
     }));
+  };
+
+  const handleUpdateSparepartItem = async (
+    sparepartId: string,
+    updates: { quantity: number; selling_price: number }
+  ) => {
+    if (!assertTechnicianEstimationMutable()) return;
+    if (!order) return;
+    try {
+      const updated = await financeService.updateTicketSparepartItem(
+        order,
+        sparepartId,
+        updates
+      );
+      const nextTotal =
+        updated
+          .filter((p) => p.status !== "cancelled")
+          .reduce(
+            (sum, p) => sum + Number(p.selling_price || 0) * Number(p.quantity || 1),
+            0
+          ) + Number((order.unit_checks as any)?._service_labor_cost || 0);
+      setTicketSpareparts(updated);
+      setOrder((prev: any) => ({
+        ...prev,
+        estimated_cost: nextTotal,
+        unit_checks: { ...(prev?.unit_checks || {}), _used_spareparts: updated },
+      }));
+      toast.success("Item estimasi berhasil diperbarui");
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal memperbarui item estimasi");
+      throw err;
+    }
+  };
+
+  const handleSaveTicketActionNote = async (actionNote: string) => {
+    if (!assertTechnicianEstimationMutable()) return;
+    if (!order) return;
+    try {
+      const updatedChecks = await financeService.saveTicketActionNote(
+        order,
+        actionNote
+      );
+      setOrder((prev: any) => ({
+        ...prev,
+        unit_checks: updatedChecks,
+      }));
+      toast.success("Keterangan tindakan perbaikan berhasil disimpan");
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menyimpan keterangan tindakan perbaikan");
+      throw err;
+    }
   };
 
   // Locks & Error Handling
@@ -2835,6 +2902,7 @@ export function useOrderDetail() {
     canEdit,
     isLinkedCustomer,
     canEditTechnicalProgress,
+    canEditEstimation,
     canCloseTicket,
     isTechStatusBlocked,
     canReactivate,
@@ -2853,6 +2921,8 @@ export function useOrderDetail() {
     handleToggleSparepartStatus,
     handleRemoveSparepart,
     handleAddNewCreatedProductToTicket,
+    handleUpdateSparepartItem,
+    handleSaveTicketActionNote,
     handleDismissAccAnnouncement,
     triggerQuotationLockIfNeeded,
     handleStartServiceClick,

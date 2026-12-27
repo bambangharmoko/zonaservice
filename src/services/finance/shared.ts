@@ -31,6 +31,43 @@ export async function assertCurrentUserIsTechnician(): Promise<void> {
   }
 }
 
+export async function assertCurrentUserCanEditTicketEstimation(): Promise<{
+  isOwner: boolean;
+  isTechnician: boolean;
+}> {
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData?.user?.id;
+  if (!uid) {
+    throw new Error(
+      "Akses Ditolak: Sesi tidak valid. Silakan login kembali."
+    );
+  }
+  const { data: roleRows, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", uid);
+  if (error) {
+    throw new Error("Akses Ditolak: Gagal memverifikasi role akun Anda.");
+  }
+  const userRoles = (roleRows || []).map((r: any) =>
+    String(r.role || "").toLowerCase()
+  );
+  if (userRoles.includes("owner")) {
+    return { isOwner: true, isTechnician: false };
+  }
+  const isStrictTech =
+    userRoles.includes("technician") &&
+    !userRoles.includes("admin") &&
+    !userRoles.includes("owner") &&
+    !userRoles.includes("finance");
+  if (isStrictTech) {
+    return { isOwner: false, isTechnician: true };
+  }
+  throw new Error(
+    "Akses Ditolak: Hanya role Teknisi atau Owner yang diizinkan mengubah tindakan perbaikan & estimasi tiket servis."
+  );
+}
+
 export const STANDARD_INVENTORY_CATEGORIES = [
   "Sparepart",
   "Jasa",
