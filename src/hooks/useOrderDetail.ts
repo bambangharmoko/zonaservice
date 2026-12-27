@@ -21,6 +21,7 @@ import {
   POST_DIAGNOSIS_TARGET_STATUSES,
   isInstallServiceType,
   canCancelTicketForRole,
+  isEstimationLockedForTechnician,
   isInRepairStatus,
   isReadyForPickupStatus,
   validateDiagnosisItems,
@@ -411,10 +412,28 @@ export function useOrderDetail() {
     });
   }, [availableProducts, stockSearchQuery]);
 
+  const isTechEstimationLocked = isEstimationLockedForTechnician(
+    isTechnician,
+    order?.status
+  );
+
   const assertTechnicianProgressAccess = (): boolean => {
     if (!canEditTechnicalProgress) {
       toast.error(
         "Akses Ditolak: Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const assertTechnicianEstimationMutable = (): boolean => {
+    if (!assertTechnicianProgressAccess()) return false;
+    if (isTechEstimationLocked) {
+      toast.error(
+        `Data tindakan & estimasi sudah dikunci pada status ${
+          order?.status === "Siap diAmbil" ? "Siap Diambil" : order?.status
+        } dan tidak dapat diubah lagi oleh Teknisi.`
       );
       return false;
     }
@@ -958,7 +977,7 @@ export function useOrderDetail() {
 
   // Spareparts & Inventory Handlers
   const handleOpenAddPart = async () => {
-    if (!assertTechnicianProgressAccess()) return;
+    if (!assertTechnicianEstimationMutable()) return;
     try {
       const prods = await financeService.getProducts();
       setAvailableProducts(prods);
@@ -971,7 +990,7 @@ export function useOrderDetail() {
   };
 
   const handlePickStockProduct = async (prod: FinanceProduct) => {
-    if (!assertTechnicianProgressAccess()) return;
+    if (!assertTechnicianEstimationMutable()) return;
     if (!order || addingPartLoading) return;
     const isServiceItem = Boolean(prod.is_service || prod.category === "Jasa");
     const stockAvailable = Math.max(0, Number(prod.stock) || 0);
@@ -1008,7 +1027,7 @@ export function useOrderDetail() {
     sparepartId: string,
     nextStatus: "approved" | "cancelled"
   ) => {
-    if (!assertTechnicianProgressAccess()) return;
+    if (!assertTechnicianEstimationMutable()) return;
     if (!order) return;
     setTogglingPartId(sparepartId);
     try {
@@ -1033,7 +1052,7 @@ export function useOrderDetail() {
   };
 
   const handleRemoveSparepart = async (sparepartId: string) => {
-    if (!assertTechnicianProgressAccess()) return;
+    if (!assertTechnicianEstimationMutable()) return;
     if (!order) return;
     try {
       const updated = await financeService.removeSparepartFromTicket(order, sparepartId);
@@ -1056,7 +1075,7 @@ export function useOrderDetail() {
       createdProd,
       ...prev.filter((p) => p.id !== createdProd.id),
     ]);
-    if (!order) return;
+    if (!order || !assertTechnicianEstimationMutable()) return;
     const updated = await financeService.addSparepartToTicket(
       order,
       createdProd,
@@ -2768,7 +2787,11 @@ export function useOrderDetail() {
     addPartModalOpen,
     setAddPartModalOpen,
     newPartModalOpen,
-    setNewPartModalOpen,
+    setNewPartModalOpen: (open: boolean) => {
+      if (open && !assertTechnicianEstimationMutable()) return;
+      setNewPartModalOpen(open);
+    },
+    isTechEstimationLocked,
     stockSearchQuery,
     setStockSearchQuery,
     stockSearchInputRef,

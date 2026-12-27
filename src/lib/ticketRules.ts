@@ -127,6 +127,22 @@ export const FINAL_COMPLETED_STATUSES = [
   "Diambil",
 ] as const;
 
+export const ESTIMATION_LOCKED_FOR_TECH_STATUSES = [
+  "Selesai",
+  ...FINAL_COMPLETED_STATUSES,
+] as const;
+
+export function isEstimationLockedForTechnician(
+  isTechnician: boolean,
+  status?: string | null
+): boolean {
+  if (!isTechnician || !status) return false;
+  const norm = status.trim().toLowerCase();
+  return (ESTIMATION_LOCKED_FOR_TECH_STATUSES as readonly string[]).some(
+    (s) => s.toLowerCase() === norm
+  );
+}
+
 export function isInstallServiceType(serviceType?: string | null): boolean {
   if (!serviceType) return false;
   return (

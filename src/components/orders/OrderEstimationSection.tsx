@@ -1,8 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Wrench, Plus, RotateCcw, XCircle, Trash2, Edit } from "lucide-react";
+import { Wrench, Plus, RotateCcw, XCircle, Trash2, Edit, Lock } from "lucide-react";
 import { OrderDetailContextValue } from "@/hooks/useOrderDetail";
+import { isEstimationLockedForTechnician } from "@/lib/ticketRules";
 
 interface OrderEstimationSectionProps {
   detail: OrderDetailContextValue;
@@ -14,6 +15,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
     hasRole,
     estimateCardRef,
     estimateHighlight,
+    isTechnician,
     canEditTechnicalProgress,
     ticketSpareparts,
     togglingPartId,
@@ -25,6 +27,18 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
   } = detail;
 
   if (!order) return null;
+
+  const isTechEstimationLocked = isEstimationLockedForTechnician(
+    Boolean(isTechnician),
+    order.status
+  );
+  const canModifyEstimation =
+    canEditTechnicalProgress &&
+    !isTechEstimationLocked &&
+    order.status !== "Close" &&
+    order.status !== "Cancelled";
+  const statusDisplayLabel =
+    order.status === "Siap diAmbil" ? "Siap Diambil" : order.status;
 
   const activeItems = ticketSpareparts.filter((p) => p.status !== "cancelled");
   const activeItemsTotal = activeItems.reduce(
@@ -61,6 +75,14 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                 >
                   Wajib min. 1 item sebelum keluar dari Diagnosa
                 </Badge>
+              ) : isTechEstimationLocked ? (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-semibold border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400 gap-1"
+                >
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span>Terkunci</span>
+                </Badge>
               ) : (
                 <Badge
                   variant="outline"
@@ -71,34 +93,34 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
               )}
             </CardTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {order.status === "Diagnosa"
-                ? 'Tambahkan minimal 1 item melalui "Pilih dari Stok" atau "+ Input Barang / Jasa Baru" sebelum keluar dari status Diagnosa.'
-                : "Daftar item barang/sparepart & jasa perbaikan yang tercatat sebagai dasar estimasi, Penawaran, Invoice A4, dan Struk A6."}
+              {isTechEstimationLocked
+                ? `Data tindakan & estimasi sudah dikunci pada status ${statusDisplayLabel} dan hanya bersifat baca untuk Teknisi.`
+                : order.status === "Diagnosa"
+                  ? 'Tambahkan minimal 1 item melalui "Pilih dari Stok" atau "+ Input Barang / Jasa Baru" sebelum keluar dari status Diagnosa.'
+                  : "Daftar item barang/sparepart & jasa perbaikan yang tercatat sebagai dasar estimasi, Penawaran, Invoice A4, dan Struk A6."}
             </p>
           </div>
-          {canEditTechnicalProgress &&
-            order.status !== "Close" &&
-            order.status !== "Cancelled" && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleOpenAddPart}
-                  className="text-xs h-8 gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Pilih dari Stok</span>
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => setNewPartModalOpen(true)}
-                  className="text-xs h-8 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>+ Input Barang / Jasa Baru</span>
-                </Button>
-              </div>
-            )}
+          {canModifyEstimation && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleOpenAddPart}
+                className="text-xs h-8 gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Pilih dari Stok</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setNewPartModalOpen(true)}
+                className="text-xs h-8 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ Input Barang / Jasa Baru</span>
+              </Button>
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-4 pt-1">
@@ -110,7 +132,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                   : "border-border/80 bg-muted/20 text-muted-foreground"
               }`}
             >
-              {canEditTechnicalProgress ? (
+              {canModifyEstimation ? (
                 <>
                   <p>Belum ada item estimasi/tindakan perbaikan yang ditambahkan.</p>
                   <p>
@@ -143,7 +165,7 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                 {ticketSpareparts.map((p) => {
                   const isCancelled = p.status === "cancelled";
                   const canPartialCancel =
-                    canEditTechnicalProgress &&
+                    canModifyEstimation &&
                     (order.status === "Diagnosa" ||
                       order.status === "Menunggu Persetujuan Pelanggan");
                   return (
@@ -237,19 +259,17 @@ export function OrderEstimationSection({ detail }: OrderEstimationSectionProps) 
                               )}
                             </Button>
                           )}
-                          {canEditTechnicalProgress &&
-                            order.status !== "Close" &&
-                            order.status !== "Cancelled" && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleRemoveSparepart(p.id)}
-                                className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
-                                title="Hapus permanen dari tiket & kembalikan stok"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
+                          {canModifyEstimation && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRemoveSparepart(p.id)}
+                              className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                              title="Hapus permanen dari tiket & kembalikan stok"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </div>
