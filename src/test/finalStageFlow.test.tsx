@@ -256,7 +256,8 @@ describe("Final Stage Ticket Flow (Perbaikan -> Selesai [QC] -> Siap Diambil)", 
       </MemoryRouter>
     );
     expect(screen.queryByRole("button", { name: /Tutup Tiket \(Close\)/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /Konversi ke Struk \/ Invoice/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cetak Struk/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cetak Invoice/i })).toBeInTheDocument();
   });
 
   it("renders StatusTimeline ending at Siap Diambil and stays compatible with legacy Close tickets", () => {

@@ -37,6 +37,7 @@ import {
   CheckCircle,
   MessageCircle,
   FileText,
+  Receipt,
   Lock,
   Users,
   XCircle,
@@ -338,23 +339,38 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                 </div>
               )}
 
-              {/* Action Buttons: Finance/Owner Billing on Final Ready + Role-Based Cancel */}
+              {/* Action Buttons: Direct Cetak Struk & Cetak Invoice on Siap Diambil (Finance/Owner Only) + Role-Based Cancel */}
               {(isReadyForPickupStatus(order.status) && canCloseTicket) || canCancelOrder ? (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
                   {isReadyForPickupStatus(order.status) && canCloseTicket && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={Boolean(pendingQuotationLock)}
-                      onClick={() => {
-                        if (triggerQuotationLockIfNeeded()) return;
-                        navigate(`/dashboard/finance/pos?ticketId=${order.id}`);
-                      }}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                    >
-                      <FileText className="h-4 w-4" />
-                      <span>Konversi ke Struk / Invoice</span>
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={Boolean(pendingQuotationLock)}
+                        onClick={() => {
+                          if (triggerQuotationLockIfNeeded()) return;
+                          navigate(`/dashboard/finance/pos?tab=struk&orderId=${order.id}`);
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                      >
+                        <Receipt className="h-4 w-4" />
+                        <span>Cetak Struk</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={Boolean(pendingQuotationLock)}
+                        onClick={() => {
+                          if (triggerQuotationLockIfNeeded()) return;
+                          navigate(`/dashboard/finance/pos?tab=invoice&orderId=${order.id}`);
+                        }}
+                        className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+                      >
+                        <FileText className="h-4 w-4" />
+                        <span>Cetak Invoice</span>
+                      </Button>
+                    </>
                   )}
                   {canCancelOrder && (
                     <Button

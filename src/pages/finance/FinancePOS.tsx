@@ -86,9 +86,15 @@ export default function FinancePOS() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryInvoiceId = searchParams.get("invoiceId");
   const queryTab = searchParams.get("tab");
+  const queryOrderId = searchParams.get("orderId");
   const queryTicketId = searchParams.get("ticketId");
   const queryQuotationId = searchParams.get("quotationId");
   const querySjSourceId = searchParams.get("sjSourceId");
+  const prefillOrderId =
+    queryOrderId ||
+    ((queryTab === "struk" || queryTab === "pos" || queryTab === "invoice") && queryTicketId
+      ? queryTicketId
+      : null);
 
   type PosEntryTab = "struk" | "invoice" | "surat_jalan" | "quotation";
 
@@ -97,7 +103,8 @@ export default function FinancePOS() {
       return "surat_jalan";
     }
     if (queryTab === "invoice") return "invoice";
-    if (queryTab === "quotation" || queryTicketId) return "quotation";
+    if (queryTab === "struk" || queryTab === "pos") return "struk";
+    if (queryTab === "quotation" || (queryTicketId && !prefillOrderId)) return "quotation";
     return "struk";
   });
 
@@ -125,6 +132,7 @@ export default function FinancePOS() {
   const [selectedQuotation, setSelectedQuotation] = useState<FinanceQuotation | null>(null);
   const [manualTxCategory, setManualTxCategory] = useState<InvoiceTransactionType>("penjualan");
   const loadedQuotationRef = useRef<string | null>(null);
+  const loadedPrefillOrderRef = useRef<string | null>(null);
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [quotationModalOpen, setQuotationModalOpen] = useState(false);
   const [quotationSearch, setQuotationSearch] = useState("");
@@ -216,20 +224,20 @@ export default function FinancePOS() {
     }
   );
 
-  // React to URL query tab/ticketId/quotationId switches
+  // React to URL query tab/orderId/ticketId/quotationId switches
   useEffect(() => {
     if (queryTab === "surat_jalan" || queryTab === "sj" || querySjSourceId) {
       setEntryTab("surat_jalan");
     } else if (queryTab === "invoice") {
       setEntryTab("invoice");
-    } else if (queryQuotationId) {
-      setEntryTab((prev) => (prev === "invoice" ? "invoice" : "struk"));
-    } else if (queryTab === "quotation" || queryTicketId) {
-      setEntryTab("quotation");
     } else if (queryTab === "pos" || queryTab === "struk") {
       setEntryTab("struk");
+    } else if (queryQuotationId) {
+      setEntryTab((prev) => (prev === "invoice" ? "invoice" : "struk"));
+    } else if (queryTab === "quotation" || (queryTicketId && !prefillOrderId)) {
+      setEntryTab("quotation");
     }
-  }, [queryTab, queryTicketId, queryQuotationId, querySjSourceId]);
+  }, [queryTab, queryTicketId, prefillOrderId, queryQuotationId, querySjSourceId]);
 
   const applyQuotationToCart = useCallback(
     async (
@@ -502,105 +510,177 @@ export default function FinancePOS() {
     }
   };
 
-  // Select a service ticket to bill
-  const handleSelectTicket = (order: any) => {
-    setSelectedQuotation(null);
-    setSelectedTicket(order);
-    setManualTxCategory("jasa");
-    setTicketModalOpen(false);
+  // Select a service ticket to bill (used by both modal picker and direct ?orderId=... links)
+  const handleSelectTicket = useCallback(
+    (order: any) => {
+      setSelectedQuotation(null);
+      setSelectedTicket(order);
+      setManualTxCategory("jasa");
+      setTicketModalOpen(false);
 
-    // Auto-fill customer info
-    const checks = (order.unit_checks || {}) as Record<string, any>;
-    if (order.customer_name) setCustomerName(order.customer_name);
-    setCustomerCompany(checks._customer_company || "");
-    if (order.customer_phone) setCustomerPhone(order.customer_phone);
-    const normTicketPhone = normalizePhoneForMatch(order.customer_phone);
-    const matchedTicketCust =
-      (order.saved_customer_id
-        ? savedCustomers.find((c) => c.id === order.saved_customer_id)
-        : undefined) ||
-      savedCustomers.find(
-        (c) =>
-          normTicketPhone &&
-          normalizePhoneForMatch(c.customer_phone) === normTicketPhone
+      // Auto-fill customer info
+      const checks = (order.unit_checks || {}) as Record<string, any>;
+      if (order.customer_name) setCustomerName(order.customer_name);
+      setCustomerCompany(checks._customer_company || "");
+      if (order.customer_phone) setCustomerPhone(order.customer_phone);
+      const normTicketPhone = normalizePhoneForMatch(order.customer_phone);
+      const matchedTicketCust =
+        (order.saved_customer_id
+          ? savedCustomers.find((c) => c.id === order.saved_customer_id)
+          : undefined) ||
+        savedCustomers.find(
+          (c) =>
+            normTicketPhone &&
+            normalizePhoneForMatch(c.customer_phone) === normTicketPhone
+        );
+      setSelectedCustomerId(
+        order.saved_customer_id || matchedTicketCust?.id || null
       );
-    setSelectedCustomerId(
-      order.saved_customer_id || matchedTicketCust?.id || null
-    );
-    if (matchedTicketCust?.customer_address) {
-      setCustomerAddress(matchedTicketCust.customer_address);
-    }
+      if (checks._customer_address || matchedTicketCust?.customer_address) {
+        setCustomerAddress(
+          checks._customer_address || matchedTicketCust?.customer_address || ""
+        );
+      }
 
-    const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
-      (p) => p.status !== "cancelled"
-    );
-    const techActionNote = String(checks._technician_action_note || "").trim();
-    const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
-    const deviceName = [order.device_type, order.device_brand, order.device_model]
-      .filter(Boolean)
-      .join(" ");
+      const parts = ((checks._used_spareparts || []) as TicketSparepart[]).filter(
+        (p) => p.status !== "cancelled"
+      );
+      const techActionNote = String(checks._technician_action_note || "").trim();
+      const explicitLegacyLabor = Number(checks._service_labor_cost || 0);
+      const deviceName = [order.device_type, order.device_brand, order.device_model]
+        .filter(Boolean)
+        .join(" ");
 
-    // Simpan masa garansi tiket yang ditentukan teknisi
-    const dur = typeof order.warranty_duration === "number"
-      ? order.warranty_duration
-      : Number(checks._warranty_duration ?? 0);
-    const wNotes = order.warranty_notes || checks._warranty_notes || "";
-    setSelectedTicketWarranty({ duration: dur, notes: wNotes });
-    setTechInputWarrantyDuration(dur);
+      // Simpan masa garansi tiket yang ditentukan teknisi
+      const dur = typeof order.warranty_duration === "number"
+        ? order.warranty_duration
+        : Number(checks._warranty_duration ?? 0);
+      const wNotes = order.warranty_notes || checks._warranty_notes || "";
+      setSelectedTicketWarranty({ duration: dur, notes: wNotes });
+      setTechInputWarrantyDuration(dur);
 
-    const newTicketItems: CartItem[] = [];
+      const newTicketItems: CartItem[] = [];
 
-    // 1. Item barang/sparepart & jasa yang diinput teknisi pada tiket (Single Source of Truth)
-    parts.forEach((p) => {
-      const isServiceItem = Boolean(p.is_service || p.category === "Jasa");
-      newTicketItems.push({
-        id: `part-${p.id}`,
-        product_id: p.product_id,
-        product_name: p.product_name,
-        sku: p.sku,
-        purchase_price: isServiceItem ? 0 : p.purchase_price,
-        selling_price: p.selling_price,
-        quantity: p.quantity,
-        is_from_ticket: !isServiceItem,
-        is_service_labor: isServiceItem,
+      // 1. Item barang/sparepart & jasa yang diinput teknisi pada tiket (Single Source of Truth)
+      parts.forEach((p) => {
+        const isServiceItem = Boolean(p.is_service || p.category === "Jasa");
+        newTicketItems.push({
+          id: `part-${p.id}`,
+          product_id: p.product_id,
+          product_name: p.product_name,
+          sku: p.sku,
+          purchase_price: isServiceItem ? 0 : p.purchase_price,
+          selling_price: p.selling_price,
+          quantity: p.quantity,
+          is_from_ticket: !isServiceItem,
+          is_service_labor: isServiceItem,
+        });
       });
-    });
 
-    // 2. Fallback untuk tiket lama yang masih memakai _service_labor_cost terpisah atau belum memiliki item
-    if (explicitLegacyLabor > 0 || newTicketItems.length === 0) {
-      const fallbackCost =
-        explicitLegacyLabor > 0
-          ? explicitLegacyLabor
-          : newTicketItems.length === 0
-            ? Number(order.final_cost ?? order.estimated_cost ?? 0)
-            : 0;
-      const laborTitle = techActionNote
-        ? `Jasa Servis: ${techActionNote}`
-        : `Jasa Servis - Tiket #${order.ticket_number}${deviceName ? ` (${deviceName})` : ""}`;
+      // 2. Fallback untuk tiket lama yang masih memakai _service_labor_cost terpisah atau belum memiliki item
+      if (explicitLegacyLabor > 0 || newTicketItems.length === 0) {
+        const fallbackCost =
+          explicitLegacyLabor > 0
+            ? explicitLegacyLabor
+            : newTicketItems.length === 0
+              ? Number(order.final_cost ?? order.estimated_cost ?? 0)
+              : 0;
+        const laborTitle = techActionNote
+          ? `Jasa Servis: ${techActionNote}`
+          : `Jasa Servis - Tiket #${order.ticket_number}${deviceName ? ` (${deviceName})` : ""}`;
 
-      newTicketItems.push({
-        id: `labor-${order.id}`,
-        product_name: laborTitle,
-        purchase_price: 0,
-        selling_price: fallbackCost > 0 ? fallbackCost : 0,
-        quantity: 1,
-        is_service_labor: true,
-      });
-    }
+        newTicketItems.push({
+          id: `labor-${order.id}`,
+          product_name: laborTitle,
+          purchase_price: 0,
+          selling_price: fallbackCost > 0 ? fallbackCost : 0,
+          quantity: 1,
+          is_service_labor: true,
+        });
+      }
 
-    // Keep retail items if already present in cart
-    const existingRetailItems = cart.filter((item) => !item.is_service_labor && !item.is_from_ticket);
-    setCart([...newTicketItems, ...existingRetailItems]);
+      // Keep retail items if already present in cart
+      setCart((prevCart) => [
+        ...newTicketItems,
+        ...prevCart.filter((item) => !item.is_service_labor && !item.is_from_ticket),
+      ]);
 
-    toast.success(`Tiket #${order.ticket_number} berhasil dimuat ke kasir!`);
-  };
+      toast.success(`Tiket #${order.ticket_number} berhasil dimuat ke kasir!`);
+    },
+    [savedCustomers]
+  );
+
+  // Auto-prefill when launched directly from OrderDetail via ?tab=struk&orderId=... or ?tab=invoice&orderId=...
+  useEffect(() => {
+    if (!prefillOrderId) return;
+    if (entryTab !== "struk" && entryTab !== "invoice") return;
+    if (loadedPrefillOrderRef.current === prefillOrderId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const unbilled = await financeService.getUnbilledServiceOrders().catch(() => []);
+        if (cancelled) return;
+
+        let matched = unbilled.find(
+          (o: any) => o.id === prefillOrderId || o.ticket_number === prefillOrderId
+        );
+
+        if (!matched) {
+          const isUuid =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              prefillOrderId
+            );
+          const { data: rowData } = await supabase
+            .from("service_orders")
+            .select("*")
+            .eq(isUuid ? "id" : "ticket_number", isUuid ? prefillOrderId : prefillOrderId.toUpperCase())
+            .maybeSingle();
+          matched = rowData || undefined;
+        }
+
+        if (cancelled) return;
+        loadedPrefillOrderRef.current = prefillOrderId;
+
+        if (!matched) {
+          toast.error("Data tiket servis tidak ditemukan untuk dimuat otomatis.");
+          return;
+        }
+
+        const checks = (matched.unit_checks || {}) as Record<string, any>;
+        if (matched.status === "Close" || checks._invoice_status === "invoiced") {
+          toast.info(
+            `Tiket #${matched.ticket_number} sudah diterbitkan Struk/Invoice sebelumnya.`
+          );
+          return;
+        }
+
+        handleSelectTicket(matched);
+      } catch (err) {
+        console.error("Failed to auto-prefill ticket in FinancePOS:", err);
+        toast.error("Gagal memuat otomatis data tiket ke form transaksi.");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [prefillOrderId, entryTab, handleSelectTicket]);
 
   // Detach selected ticket
   const handleDetachTicket = () => {
     setSelectedTicket(null);
     setSelectedTicketWarranty({ duration: 0, notes: "" });
     setTechInputWarrantyDuration(null);
-    setCart(cart.filter((item) => !item.is_service_labor && !item.is_from_ticket));
+    setCart((prev) => prev.filter((item) => !item.is_service_labor && !item.is_from_ticket));
+    if (searchParams.has("orderId") || ((queryTab === "struk" || queryTab === "invoice") && searchParams.has("ticketId"))) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("orderId");
+      if (queryTab === "struk" || queryTab === "invoice") {
+        nextParams.delete("ticketId");
+      }
+      setSearchParams(nextParams, { replace: true });
+    }
     toast.info("Tiket servis dilepas dari kasir");
   };
 
