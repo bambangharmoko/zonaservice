@@ -38,12 +38,20 @@ vi.mock("@/lib/resilientFetch", () => ({
   withRetry: async (fn: () => Promise<any>) => fn(),
 }));
 
+import ExcelJS from "exceljs";
 import { inventoryService } from "@/services/finance/inventoryService";
 import { invoiceService } from "@/services/finance/invoiceService";
 import { OrderEstimationSection } from "@/components/orders/OrderEstimationSection";
 import { PrintInvoiceA4 } from "@/components/finance/print/PrintInvoiceA4";
 import { PrintStrukA6 } from "@/components/finance/print/PrintStrukA6";
-import { DEFAULT_FINANCE_SETTINGS, STORAGE_KEYS, type FinanceInvoice } from "@/services/finance/shared";
+import {
+  DEFAULT_FINANCE_SETTINGS,
+  STORAGE_KEYS,
+  generateNextSkuForCategory,
+  getCategorySkuPrefix,
+  type FinanceInvoice,
+} from "@/services/finance/shared";
+import { buildInventoryTemplateBuffer } from "@/lib/excelImport";
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -447,5 +455,185 @@ describe("Inventory Cloud Sync & Warranty Lifecycle", () => {
     expect(sql).toMatch(/Staff can insert finance_stock_logs/i);
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS warranty_start_date/i);
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS warranty_end_date/i);
+  });
+
+  it("generates standardized 4-digit sequential SKUs starting at 0001 across all categories and safely rolls over past 9999", () => {
+    expect(getCategorySkuPrefix("Sparepart")).toBe("SRP");
+    expect(getCategorySkuPrefix("Aksesoris")).toBe("AKS");
+    expect(getCategorySkuPrefix("Jasa")).toBe("JSA");
+    expect(getCategorySkuPrefix("Produk")).toBe("PRD");
+    expect(getCategorySkuPrefix("Konsumabel")).toBe("KSM");
+    expect(getCategorySkuPrefix("")).toBe("BRG");
+
+    expect(generateNextSkuForCategory("Sparepart", [])).toBe("SRP-0001");
+    expect(generateNextSkuForCategory("Aksesoris", [])).toBe("AKS-0001");
+    expect(generateNextSkuForCategory("Jasa", [])).toBe("JSA-0001");
+    expect(generateNextSkuForCategory("Produk", [])).toBe("PRD-0001");
+
+    expect(
+      generateNextSkuForCategory("Aksesoris", [
+        { sku: "AKS-0001", category: "Aksesoris" },
+        { sku: "AKS-0002", category: "Aksesoris" },
+      ])
+    ).toBe("AKS-0003");
+
+    expect(
+      generateNextSkuForCategory("Sparepart", [
+        { sku: "SRP-9999", category: "Sparepart" },
+      ])
+    ).toBe("SRP-10000");
+  });
+
+  it("retries with incremented sequential SKU on concurrent 23505 collision and assigns relay SKUs in bulkImportProducts", async () => {
+    const existingRows = [
+      { id: "p-1", sku: "SRP-0001", category: "Sparepart", name: "RAM 8GB" },
+    ];
+    let insertAttempt = 0;
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "finance_products") {
+        return {
+          select: () => ({
+            order: () => Promise.resolve({ data: existingRows, error: null }),
+          }),
+          insert: (rows: any[]) => {
+            insertAttempt += 1;
+            const row = rows[0];
+            if (insertAttempt === 1 && row.sku === "SRP-0002") {
+              // Simulate another user winning the race for SRP-0002
+              existingRows.push({
+                id: "p-race",
+                sku: "SRP-0002",
+                category: "Sparepart",
+                name: "SSD Race Winner",
+              });
+              return {
+                select: () => ({
+                  single: () =>
+                    Promise.resolve({
+                      data: null,
+                      error: { code: "23505", message: "duplicate key value violates unique constraint" },
+                    }),
+                }),
+              };
+            }
+            return {
+              select: () => ({
+                single: () =>
+                  Promise.resolve({
+                    data: {
+                      id: "22222222-3333-4444-8555-666666666666",
+                      ...row,
+                      created_at: "2026-12-27T01:00:00.000Z",
+                    },
+                    error: null,
+                  }),
+              }),
+            };
+          },
+        };
+      }
+      if (table === "finance_stock_logs") {
+        return {
+          insert: () => ({
+            select: () => ({
+              single: () => Promise.resolve({ data: { id: "log-1" }, error: null }),
+            }),
+          }),
+        };
+      }
+      return { select: () => Promise.resolve({ data: [], error: null }) };
+    });
+
+    const createdAfterRetry = await inventoryService.createProduct({
+      sku: "",
+      name: "Keyboard ThinkPad T480",
+      category: "Sparepart",
+      purchase_price: 200000,
+      selling_price: 350000,
+      stock: 0,
+      min_stock: 1,
+      unit: "Pcs",
+      is_service: false,
+    });
+
+    expect(insertAttempt).toBe(2);
+    expect(createdAfterRetry.sku).toBe("SRP-0003");
+
+    // Verify bulkImportProducts generates relay SKUs for rows with empty SKUs
+    const importedChunks: any[] = [];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "finance_products") {
+        return {
+          select: () => ({
+            order: () => Promise.resolve({ data: existingRows, error: null }),
+          }),
+          insert: (rows: any[]) => {
+            importedChunks.push(...rows);
+            return {
+              select: () =>
+                Promise.resolve({
+                  data: rows.map((r, i) => ({
+                    id: `imp-${i}`,
+                    ...r,
+                    created_at: "2026-12-27T01:05:00.000Z",
+                  })),
+                  error: null,
+                }),
+            };
+          },
+        };
+      }
+      return { select: () => Promise.resolve({ data: [], error: null }) };
+    });
+
+    const imported = await inventoryService.bulkImportProducts([
+      {
+        sku: null,
+        name: "Baterai Lenovo",
+        category: "Sparepart",
+        purchase_price: 300000,
+        selling_price: 450000,
+        stock: 0,
+        min_stock: 1,
+        unit: "Pcs",
+        is_service: false,
+      },
+      {
+        sku: null,
+        name: "RJ45 Cat6",
+        category: "Aksesoris",
+        purchase_price: 50000,
+        selling_price: 90000,
+        stock: 0,
+        min_stock: 2,
+        unit: "Box",
+        is_service: false,
+      },
+      {
+        sku: null,
+        name: "Installasi OS",
+        category: "Jasa",
+        purchase_price: 0,
+        selling_price: 150000,
+        stock: 0,
+        min_stock: 0,
+        unit: "Jasa",
+        is_service: true,
+      },
+    ]);
+
+    expect(imported.map((i) => i.sku)).toEqual(["SRP-0003", "AKS-0001", "JSA-0001"]);
+  });
+
+  it("embeds official sequential SKU format examples (SRP-0001 / JSA-0001) in Inventory Excel template", async () => {
+    const buffer = await buildInventoryTemplateBuffer([]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    const wsData = wb.getWorksheet("Data_Stok")!;
+    expect(String(wsData.getCell(2, 1).value)).toBe("SRP-0001");
+    expect(String(wsData.getCell(3, 1).value)).toBe("JSA-0001");
+    const wsGuide = wb.getWorksheet("Panduan_Pengisian")!;
+    expect(String(wsGuide.getCell(3, 3).value)).toMatch(/SRP-0001.*AKS-0001.*JSA-0001/i);
   });
 });

@@ -84,11 +84,11 @@ export const inventoryService = {
     }
     const resolvedCategory = payload.category?.trim() || (payload.is_service ? "Jasa" : "Sparepart");
     const isService = Boolean(payload.is_service || resolvedCategory.toLowerCase() === "jasa");
-    const existingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
+    let workingProducts = await this.getProducts().catch(() => [] as FinanceProduct[]);
 
     const manualSku = payload.sku?.trim() || "";
     if (manualSku) {
-      const duplicate = existingProducts.find(
+      const duplicate = workingProducts.find(
         (p) => (p.sku || "").trim().toLowerCase() === manualSku.toLowerCase()
       );
       if (duplicate) {
@@ -98,14 +98,11 @@ export const inventoryService = {
       }
     }
 
-    const generatedSku =
-      manualSku || generateNextSkuForCategory(resolvedCategory, existingProducts);
-
-    const normalizedPayload: Omit<FinanceProduct, "id" | "created_at" | "updated_at"> = {
+    const basePayload: Omit<FinanceProduct, "id" | "created_at" | "updated_at"> = {
       ...payload,
       name: trimmedName,
       category: resolvedCategory,
-      sku: generatedSku,
+      sku: manualSku,
       purchase_price: isService ? 0 : Math.max(0, Number(payload.purchase_price) || 0),
       selling_price: Math.max(0, Number(payload.selling_price) || 0),
       stock: isService ? 0 : Math.max(0, Number(payload.stock) || 0),
@@ -115,23 +112,54 @@ export const inventoryService = {
       description: payload.description?.trim() || null,
     };
 
-    const insertRow: any = { ...normalizedPayload, updated_at: now };
-    let { data, error } = await supabase
-      .from("finance_products" as any)
-      .insert([insertRow])
-      .select()
-      .single();
+    const maxAttempts = manualSku ? 1 : 5;
+    let data: any = null;
+    let error: any = null;
+    let finalSkuUsed = manualSku;
 
-    if (error && /is_service|description/i.test(error.message || "")) {
-      if (/is_service/i.test(error.message || "")) delete insertRow.is_service;
-      if (/description/i.test(error.message || "")) delete insertRow.description;
-      const retry = await supabase
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      finalSkuUsed =
+        manualSku || generateNextSkuForCategory(resolvedCategory, workingProducts);
+
+      const insertRow: any = {
+        ...basePayload,
+        sku: finalSkuUsed,
+        updated_at: now,
+      };
+
+      const res = await supabase
         .from("finance_products" as any)
         .insert([insertRow])
         .select()
         .single();
-      data = retry.data;
-      error = retry.error;
+      data = res.data;
+      error = res.error;
+
+      if (error && /is_service|description/i.test(error.message || "")) {
+        if (/is_service/i.test(error.message || "")) delete insertRow.is_service;
+        if (/description/i.test(error.message || "")) delete insertRow.description;
+        const retry = await supabase
+          .from("finance_products" as any)
+          .insert([insertRow])
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (!error) break;
+
+      const isDuplicateKey =
+        error.code === "23505" || /duplicate key/i.test(error.message || "");
+      if (!manualSku && isDuplicateKey && attempt < maxAttempts) {
+        const refreshed = await this.getProducts().catch(() => workingProducts);
+        workingProducts = [
+          ...refreshed,
+          { sku: finalSkuUsed, category: resolvedCategory } as FinanceProduct,
+        ];
+        continue;
+      }
+      break;
     }
 
     if (error) {
@@ -142,7 +170,7 @@ export const inventoryService = {
       }
       if (error.code === "23505" || /duplicate key/i.test(error.message || "")) {
         throw new Error(
-          `Kode / SKU "${generatedSku}" sudah terdaftar di Master Stok Barang. Gunakan kode yang berbeda.`
+          `Kode / SKU "${finalSkuUsed}" sudah terdaftar di Master Stok Barang. Gunakan kode yang berbeda.`
         );
       }
       throw new Error(error.message || "Gagal menyimpan barang/jasa ke database cloud.");
@@ -155,21 +183,21 @@ export const inventoryService = {
     const created: FinanceProduct = {
       ...(data as unknown as FinanceProduct),
       is_service: isService,
-      unit: (data as any).unit || normalizedPayload.unit,
-      description: (data as any).description ?? normalizedPayload.description ?? null,
+      unit: (data as any).unit || basePayload.unit,
+      description: (data as any).description ?? basePayload.description ?? null,
     };
 
     const local = getLocal<FinanceProduct[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
     setLocal(STORAGE_KEYS.PRODUCTS, [created, ...local.filter((p) => p.id !== created.id)]);
 
     // Create initial stock log if physical and stock > 0
-    if (!isService && normalizedPayload.stock > 0) {
+    if (!isService && basePayload.stock > 0) {
       await this.logStockMovement({
         product_id: created.id,
         product_name: created.name,
         type: "in",
-        quantity: normalizedPayload.stock,
-        current_stock: normalizedPayload.stock,
+        quantity: basePayload.stock,
+        current_stock: basePayload.stock,
         notes: "Stok awal produk baru",
       });
     }

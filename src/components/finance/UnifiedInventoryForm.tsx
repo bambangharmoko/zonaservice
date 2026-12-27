@@ -187,7 +187,6 @@ export function UnifiedInventoryForm({
     let parsedStock = 0;
     let parsedMinStock = 0;
     let finalUnit = "Jasa";
-    const finalSku: string | null = sku.trim() || autoCategorySku;
 
     if (!isServiceCategory) {
       parsedBuy = Number(purchasePrice || 0);
@@ -201,13 +200,18 @@ export function UnifiedInventoryForm({
     }
 
     const parsedQty = Math.max(1, Number(quantity) || 1);
+    const submitSku: string = isEditing
+      ? sku.trim() || autoCategorySku
+      : isSkuManuallyEdited && sku.trim()
+        ? sku.trim()
+        : "";
 
     setSaving(true);
     try {
       let result: FinanceProduct;
       if (isEditing && editingProduct) {
         result = await financeService.updateProduct(editingProduct.id, {
-          sku: finalSku,
+          sku: submitSku,
           name: trimmedName,
           category: finalCategory,
           purchase_price: parsedBuy,
@@ -221,7 +225,7 @@ export function UnifiedInventoryForm({
         toast.success(`Item "${result.name}" berhasil diperbarui`);
       } else {
         result = await financeService.createProduct({
-          sku: finalSku,
+          sku: submitSku,
           name: trimmedName,
           category: finalCategory,
           purchase_price: parsedBuy,
@@ -392,7 +396,20 @@ export function UnifiedInventoryForm({
                   title={`Generate ulang SKU otomatis untuk kategori ${effectiveCategory}`}
                   onClick={() => {
                     setIsSkuManuallyEdited(false);
-                    setSku(autoCategorySku);
+                    financeService
+                      .getProducts()
+                      .then((list) => {
+                        setExistingProducts(list);
+                        setSku(
+                          generateNextSkuForCategory(
+                            effectiveCategory,
+                            editingProduct
+                              ? list.filter((p) => p.id !== editingProduct.id)
+                              : list
+                          )
+                        );
+                      })
+                      .catch(() => setSku(autoCategorySku));
                   }}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />

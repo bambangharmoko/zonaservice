@@ -8,6 +8,7 @@ import {
   INVENTORY_ITEM_TYPES,
   STANDARD_INVENTORY_CATEGORIES,
   STANDARD_UNIT_OPTIONS,
+  generateNextSkuForCategory,
 } from "@/services/financeService";
 
 export interface ExcelValidationRow<T> {
@@ -426,7 +427,7 @@ export async function buildInventoryTemplateBuffer(
 
   const headerRow = wsData.addRow([...INVENTORY_HEADERS]);
   styleHeaderRow(headerRow, {
-    1: "Opsional & unik. Kosongkan agar sistem membuat kode SKU otomatis sesuai kategori. Jangan sama dengan SKU yang sudah ada.",
+    1: "Opsional & unik. Kosongkan agar sistem membuat kode SKU berurutan otomatis mulai 0001 sesuai kategori (SRP-0001, AKS-0001, JSA-0001).",
     2: "Wajib diisi. Nama barang atau layanan jasa harus unik.",
     3: "Wajib dipilih dari dropdown Kategori resmi sistem.",
     4: "Wajib dipilih dari dropdown Tipe_Item (Barang, Produk Penjualan, Sparepart, atau Jasa).",
@@ -438,10 +439,17 @@ export async function buildInventoryTemplateBuffer(
     10: "Opsional. Catatan atau spesifikasi singkat item.",
   });
 
+  const sampleCat1 = categoryOptions[0] || "Sparepart";
+  const sampleSku1 = generateNextSkuForCategory(sampleCat1, existingProducts);
+  const sampleSku2 = generateNextSkuForCategory("Jasa", [
+    ...existingProducts,
+    { sku: sampleSku1, category: sampleCat1 },
+  ]);
+
   const exRow1 = wsData.addRow([
-    "CONTOH-01",
+    sampleSku1,
     "[CONTOH] SSD NVMe 512GB Kingston",
-    categoryOptions[0] || "Sparepart",
+    sampleCat1,
     "Barang",
     10,
     "Pcs",
@@ -453,7 +461,7 @@ export async function buildInventoryTemplateBuffer(
   styleExampleRow(exRow1);
 
   const exRow2 = wsData.addRow([
-    "CONTOH-02",
+    sampleSku2,
     "[CONTOH] Jasa Instalasi Windows & Driver",
     "Jasa",
     "Jasa",
@@ -485,8 +493,8 @@ export async function buildInventoryTemplateBuffer(
     [
       "Kode_SKU (Opsional)",
       "Opsional",
-      "Kosongkan agar ZONTRA men-generate kode SKU otomatis sesuai prefix kategori (SRP-xxxx, JSA-xxxx, LCS-xxxx, AKS-xxxx, BHP-xxxx). Jika diisi manual, wajib unik dan belum terdaftar di Master Stok.",
-      "SRP-0099 (atau kosongkan)",
+      "Kosongkan agar ZONTRA mengisi kode SKU berurutan otomatis mulai 0001 sesuai prefix kategori (SRP-0001, AKS-0001, JSA-0001, LCS-0001, BHP-0001, BRG-0001). Jika diisi manual, wajib unik dan belum terdaftar di Master Stok.",
+      "SRP-0001 / AKS-0001 / JSA-0001 (atau kosongkan)",
     ],
     [
       "Nama_Barang (Wajib)",
@@ -770,6 +778,8 @@ export function parseAndValidateInventoryExcel(
 
   const fileSkus = new Map<string, number>();
   const fileNames = new Map<string, number>();
+  const previewWorkingList: Array<{ sku?: string | null; category?: string | null }> =
+    existingProducts.map((p) => ({ sku: p.sku, category: p.category }));
 
   const rows: ExcelValidationRow<InventoryImportPayload>[] = [];
   const validItems: InventoryImportPayload[] = [];
@@ -895,6 +905,17 @@ export function parseAndValidateInventoryExcel(
       fileSkus.set(rawSku.toLowerCase(), rowNumber);
     }
 
+    let previewAutoSku = "(Auto)";
+    if (!rawSku && canonicalCategory) {
+      const nextPreviewSku = generateNextSkuForCategory(canonicalCategory, previewWorkingList);
+      previewAutoSku = `${nextPreviewSku} (Auto)`;
+      if (parsed) {
+        previewWorkingList.push({ sku: nextPreviewSku, category: canonicalCategory });
+      }
+    } else if (rawSku && parsed) {
+      previewWorkingList.push({ sku: rawSku, category: canonicalCategory || "" });
+    }
+
     if (parsed) {
       validItems.push(parsed);
     }
@@ -902,7 +923,7 @@ export function parseAndValidateInventoryExcel(
     rows.push({
       rowNumber,
       rawPreview: {
-        sku: rawSku || "(Auto)",
+        sku: rawSku || previewAutoSku,
         name: rawName || "-",
         category: canonicalCategory || rawCategory || "-",
         type: isService ? "Jasa" : rawType || "Barang",

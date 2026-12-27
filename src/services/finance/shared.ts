@@ -47,12 +47,15 @@ export const CATEGORY_SKU_PREFIX_MAP: Record<string, string> = {
   lisensi: "LCS",
   aksesoris: "AKS",
   "barang habis pakai": "BHP",
+  konsumabel: "KSM",
+  produk: "PRD",
+  unit: "PRD",
 };
 
 export function getCategorySkuPrefix(category?: string | null): string {
   const raw = (category || "").trim();
   const lower = raw.toLowerCase();
-  if (!lower) return "ITM";
+  if (!lower) return "BRG";
   if (CATEGORY_SKU_PREFIX_MAP[lower]) return CATEGORY_SKU_PREFIX_MAP[lower];
 
   const words = raw
