@@ -20,6 +20,7 @@ import {
   INSTALL_STATUS_FLOW,
   POST_DIAGNOSIS_TARGET_STATUSES,
   isInstallServiceType,
+  canCancelTicketForRole,
   isInRepairStatus,
   isReadyForPickupStatus,
   validateDiagnosisItems,
@@ -293,14 +294,15 @@ export function useOrderDetail() {
   const isAdminOrOwner = hasRole("admin") || isOwner;
   const isFinanceOrOwner = isFinance || isOwner;
   const isFinanceOrAdmin = isFinance || isAdminOrOwner;
-  const isNonTechStaff = !isTechnician && (hasRole("admin") || isFinance || isOwner);
-  const canCancelOrder = Boolean(
-    order &&
-      isNonTechStaff &&
-      !["Siap diAmbil", "Siap Diambil", "Close", "Closed", "Diambil", "Cancelled"].includes(
-        order.status
-      )
-  );
+  const canCancelOrder = canCancelTicketForRole({
+    status: order?.status,
+    isOwner,
+    isAdmin: hasRole("admin"),
+    isFinance,
+    isTechnician,
+    assignedTechnicianId: order?.assigned_technician,
+    currentUserId: user?.id,
+  });
   const canOwnerFullOverride = Boolean(order && isOwner && order.status !== "Cancelled");
   const rollbackNeedsReassign = ownerRollbackTarget === "Diagnosa";
   const canEdit = Boolean(order && !isTechnician && order.status !== "Close");
@@ -1603,6 +1605,13 @@ export function useOrderDetail() {
     }
 
     if (ownerRollbackTarget === "Cancelled") {
+      if (!canCancelOrder) {
+        toast.error(
+          "Akses Ditolak: Tiket yang sudah berstatus Close tidak dapat dibatalkan."
+        );
+        setOwnerRollbackOpen(false);
+        return;
+      }
       const nowIso = new Date().toISOString();
       const prevChecks = (order.unit_checks || {}) as Record<string, any>;
       const hasLatestQuote =
@@ -1613,6 +1622,10 @@ export function useOrderDetail() {
         _is_quotation_locked: false,
         _show_acc_popup: false,
         _cancellation_reason: ownerRollbackNote.trim(),
+        _warranty_duration: 0,
+        _warranty_start_date: null,
+        _warranty_expiry: null,
+        _warranty_notes: null,
         ...(hasLatestQuote
           ? {
               _latest_quotation: {
@@ -1631,6 +1644,10 @@ export function useOrderDetail() {
           status: "Cancelled" as any,
           is_locked: false,
           show_acc_popup: false,
+          warranty_duration: 0,
+          warranty_expiry: null,
+          warranty_notes: null,
+          invoice_items: null,
           unit_checks: cancelChecks as any,
         } as any)
         .eq("id", order.id);
@@ -1641,7 +1658,9 @@ export function useOrderDetail() {
       }
 
       try {
-        await financeService.restoreCancelledTicketSpareparts(order);
+        await financeService.restoreCancelledTicketSpareparts(order, {
+          skipOrderUpdate: true,
+        });
       } catch (err) {
         console.warn("Gagal mengembalikan stok sparepart pembatalan:", err);
       }
@@ -2070,7 +2089,7 @@ export function useOrderDetail() {
   const confirmCancel = async () => {
     if (!canCancelOrder) {
       toast.error(
-        "Akses Ditolak: Hanya role Admin, Finance, atau Owner yang diizinkan membatalkan tiket servis."
+        "Akses Ditolak: Anda tidak memiliki izin untuk membatalkan tiket pada status ini."
       );
       setCancelDialogOpen(false);
       return;
@@ -2090,6 +2109,10 @@ export function useOrderDetail() {
       _is_quotation_locked: false,
       _show_acc_popup: false,
       _cancellation_reason: cancelReason.trim(),
+      _warranty_duration: 0,
+      _warranty_start_date: null,
+      _warranty_expiry: null,
+      _warranty_notes: null,
       ...(hasLatestQuote
         ? {
             _latest_quotation: {
@@ -2113,6 +2136,10 @@ export function useOrderDetail() {
         status: "Cancelled",
         is_locked: false,
         show_acc_popup: false,
+        warranty_duration: 0,
+        warranty_expiry: null,
+        warranty_notes: null,
+        invoice_items: null,
         unit_checks: cancelChecks as any,
         ...exitCustomerApprovalReset,
       } as any)
@@ -2124,7 +2151,13 @@ export function useOrderDetail() {
     ) {
       const retry = await supabase
         .from("service_orders")
-        .update({ status: "Cancelled", unit_checks: cancelChecks as any } as any)
+        .update({
+          status: "Cancelled",
+          warranty_duration: 0,
+          warranty_expiry: null,
+          warranty_notes: null,
+          unit_checks: cancelChecks as any,
+        } as any)
         .eq("id", order.id);
       cancelErr = retry.error;
     }
@@ -2135,7 +2168,9 @@ export function useOrderDetail() {
     }
 
     try {
-      await financeService.restoreCancelledTicketSpareparts(order);
+      await financeService.restoreCancelledTicketSpareparts(order, {
+        skipOrderUpdate: true,
+      });
     } catch (err) {
       console.warn("Gagal mengembalikan stok sparepart pembatalan:", err);
     }

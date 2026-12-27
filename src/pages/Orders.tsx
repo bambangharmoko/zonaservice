@@ -21,17 +21,22 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogFooter, AlertDialogAction, AlertDialogCancel, AlertDialogDescription,
 } from "@/components/ui/alert-dialog";
-import { Search, Plus, MessageCircle, Eye, Hand, X, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock, CheckCircle, ArrowUpDown } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Search, Plus, MessageCircle, Eye, Hand, X, XCircle, ChevronLeft, ChevronRight, RefreshCw, ClipboardList, PackageCheck, AlertTriangle, QrCode, Wrench, Lock, CheckCircle, ArrowUpDown } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { buildServiceWhatsAppMessage, openDirectWhatsApp } from "@/lib/whatsapp";
 import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { canCancelTicketForRole } from "@/lib/ticketRules";
+import { financeService } from "@/services/financeService";
 
 interface Order {
   id: string;
@@ -161,6 +166,10 @@ export default function OrdersPage() {
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [claimConfirmOpen, setClaimConfirmOpen] = useState(false);
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
+  const [cancelType, setCancelType] = useState("Cancel by Customer");
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingOrder, setCancellingOrder] = useState(false);
   const activeFilter = searchParams.get("filter") || "";
   const hasLoadedRef = useRef(false);
   const fetchOrders = useCallback(async () => {
@@ -485,11 +494,162 @@ export default function OrdersPage() {
     fetchOrders();
   };
 
+  const confirmQuickCancel = async () => {
+    if (!cancelTargetOrder || !user) return;
+    const allowed = canCancelTicketForRole({
+      status: safeFormatText(cancelTargetOrder.status),
+      isOwner: hasRole("owner"),
+      isAdmin: hasRole("admin"),
+      isFinance: hasRole("finance"),
+      isTechnician,
+      assignedTechnicianId: cancelTargetOrder.assigned_technician,
+      currentUserId: user.id,
+    });
+    if (!allowed) {
+      toast.error("Akses Ditolak: Anda tidak memiliki izin membatalkan tiket pada status ini.");
+      setCancelTargetOrder(null);
+      return;
+    }
+    if (!cancelReason.trim()) {
+      toast.error("Alasan pembatalan wajib diisi!");
+      return;
+    }
+
+    setCancellingOrder(true);
+    try {
+      const { data: fullOrder, error: fetchFullErr } = await supabase
+        .from("service_orders")
+        .select("*")
+        .eq("id", cancelTargetOrder.id)
+        .single();
+      if (fetchFullErr || !fullOrder) {
+        toast.error(fetchFullErr?.message || "Gagal memuat detail tiket sebelum pembatalan.");
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const prevChecks =
+        fullOrder.unit_checks && typeof fullOrder.unit_checks === "object"
+          ? (fullOrder.unit_checks as Record<string, any>)
+          : {};
+      const hasLatestQuote =
+        prevChecks._latest_quotation && typeof prevChecks._latest_quotation === "object";
+      const cancelChecks: Record<string, any> = {
+        ...prevChecks,
+        _used_spareparts: [],
+        _is_quotation_locked: false,
+        _show_acc_popup: false,
+        _cancellation_reason: cancelReason.trim(),
+        _warranty_duration: 0,
+        _warranty_start_date: null,
+        _warranty_expiry: null,
+        _warranty_notes: null,
+        ...(hasLatestQuote
+          ? {
+              _latest_quotation: {
+                ...prevChecks._latest_quotation,
+                status: "rejected",
+                approval_source: "ticket_cancel",
+                rejected_at: nowIso,
+              },
+            }
+          : {}),
+      };
+
+      const exitCustomerApprovalReset =
+        fullOrder.status === "Menunggu Persetujuan Pelanggan"
+          ? { update_delay_reason: null, updated_at: nowIso }
+          : { updated_at: nowIso };
+
+      let { error: cancelErr } = await supabase
+        .from("service_orders")
+        .update({
+          status: "Cancelled" as any,
+          is_locked: false,
+          show_acc_popup: false,
+          warranty_duration: 0,
+          warranty_expiry: null,
+          warranty_notes: null,
+          invoice_items: null,
+          unit_checks: cancelChecks as any,
+          ...exitCustomerApprovalReset,
+        } as any)
+        .eq("id", fullOrder.id);
+
+      if (
+        cancelErr &&
+        /is_locked|show_acc_popup|update_delay_reason/i.test(cancelErr.message || "")
+      ) {
+        const retry = await supabase
+          .from("service_orders")
+          .update({
+            status: "Cancelled" as any,
+            warranty_duration: 0,
+            warranty_expiry: null,
+            warranty_notes: null,
+            unit_checks: cancelChecks as any,
+          } as any)
+          .eq("id", fullOrder.id);
+        cancelErr = retry.error;
+      }
+
+      if (cancelErr) {
+        toast.error("Gagal membatalkan tiket: " + cancelErr.message);
+        return;
+      }
+
+      try {
+        await financeService.restoreCancelledTicketSpareparts(fullOrder, {
+          skipOrderUpdate: true,
+        });
+      } catch (err) {
+        console.warn("Gagal mengembalikan stok sparepart pembatalan:", err);
+      }
+
+      const rejectedCount = await financeService.rejectQuotationsOnTicketCancel(
+        fullOrder.id,
+        fullOrder.ticket_number,
+        cancelReason.trim()
+      );
+
+      const quoteCancelDesc =
+        rejectedCount > 0 ? " | Penawaran terkait otomatis berstatus Ditolak." : "";
+
+      await supabase.from("service_updates").insert({
+        order_id: fullOrder.id,
+        status: "Cancelled" as any,
+        description: `${cancelReason.trim()}${quoteCancelDesc}`,
+        cancel_type: cancelType,
+        updated_by: user.id,
+      } as any);
+
+      toast.success(
+        rejectedCount > 0
+          ? "Tiket dibatalkan & Surat Penawaran terkait otomatis Ditolak"
+          : "Tiket dibatalkan & stok sparepart (jika ada) dikembalikan"
+      );
+      setCancelTargetOrder(null);
+      setCancelReason("");
+      fetchOrders();
+    } finally {
+      setCancellingOrder(false);
+    }
+  };
+
   const renderOrderCard = (o: Order, showCheckbox = false) => {
     const safeStatus = safeFormatText(o.status);
     const safeTicketNo = safeFormatText(o.ticket_number) || "-";
     const warrantyDaysLeft = activeFilter === "under_warranty" ? getWarrantyDaysLeft(o.warranty_expiry) : null;
     const showCancelPickupAction = activeFilter === "cancel" && safeStatus === "Cancelled" && !o.is_picked_up;
+    const showQuickCancel = canCancelTicketForRole({
+      status: safeStatus,
+      isOwner: hasRole("owner"),
+      isAdmin: hasRole("admin"),
+      isFinance: hasRole("finance"),
+      isTechnician,
+      assignedTechnicianId: o.assigned_technician,
+      currentUserId: user?.id,
+    });
     const isWaitingCustomerApproval = safeStatus === "Menunggu Persetujuan Pelanggan";
     const showUpdateAge = isTechnician && o.assigned_technician === user?.id && ["Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"].includes(safeStatus);
     const slaLimitMs = safeStatus === "Menunggu Sparepart" ? 72 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
@@ -583,6 +743,20 @@ export default function OrdersPage() {
             <Button variant="ghost" size="sm" onClick={() => sendWhatsApp(o)}>
               <MessageCircle className="h-3 w-3" />
             </Button>
+            {showQuickCancel && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive border-destructive/40 hover:bg-destructive/10"
+                onClick={() => {
+                  setCancelTargetOrder(o);
+                  setCancelType("Cancel by Customer");
+                  setCancelReason("");
+                }}
+              >
+                <XCircle className="h-3 w-3 mr-1" /> Cancel
+              </Button>
+            )}
             {showCancelPickupAction && (
               <Button variant="secondary" size="sm" onClick={() => markCancelledOrderPickedUp(o.id)}>
                 <PackageCheck className="h-3 w-3 mr-1" /> Sudah Diambil
@@ -872,6 +1046,65 @@ export default function OrdersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Quick Cancel Confirmation Dialog */}
+      <Dialog
+        open={Boolean(cancelTargetOrder)}
+        onOpenChange={(open) => {
+          if (!open && !cancellingOrder) {
+            setCancelTargetOrder(null);
+            setCancelReason("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Batalkan Tiket #{safeFormatText(cancelTargetOrder?.ticket_number) || "-"}
+            </DialogTitle>
+            <DialogDescription>
+              Pilih jenis pembatalan dan wajib isi alasan pembatalan. Stok sparepart yang terpakai
+              akan dikembalikan otomatis dan garansi (jika ada) dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <RadioGroup value={cancelType} onValueChange={setCancelType}>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="Cancel by Customer" id="orders-cc" />
+                <Label htmlFor="orders-cc">Cancel by Customer</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="Cancel by Zona Service" id="orders-cs" />
+                <Label htmlFor="orders-cs">Cancel by Zona Service</Label>
+              </div>
+            </RadioGroup>
+            <div className="space-y-2">
+              <Label>Alasan Pembatalan *</Label>
+              <Textarea
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Masukkan alasan pembatalan..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={cancellingOrder}
+              onClick={() => setCancelTargetOrder(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!cancelReason.trim() || cancellingOrder}
+              onClick={confirmQuickCancel}
+            >
+              {cancellingOrder ? "Memproses..." : "Konfirmasi Cancel"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </DashboardLayout>
   );
 }

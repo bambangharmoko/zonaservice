@@ -820,34 +820,39 @@ export const inventoryService = {
     return updatedChecks;
   },
 
-  async restoreCancelledTicketSpareparts(order: any): Promise<void> {
+  async restoreCancelledTicketSpareparts(
+    order: any,
+    options?: { skipOrderUpdate?: boolean }
+  ): Promise<void> {
     if (!order) return;
     const checks = (order.unit_checks || {}) as Record<string, any>;
     const parts = (checks._used_spareparts || []) as TicketSparepart[];
-    if (!parts || parts.length === 0) return;
-
-    for (const part of parts) {
-      const restoreQty =
-        part.status === "cancelled"
-          ? 0
-          : part.stock_deducted_qty !== undefined
-          ? Number(part.stock_deducted_qty) || 0
-          : part.stock_deducted === false || part.is_service
-          ? 0
-          : Number(part.quantity) || 0;
-      if (part.product_id && restoreQty > 0) {
-        try {
-          await this.adjustStock(
-            part.product_id,
-            restoreQty,
-            "in",
-            `Pengembalian stok pembatalan tiket servis #${order.ticket_number} (${restoreQty} ${part.product_name})`
-          );
-        } catch (err) {
-          console.warn(`Failed to return stock for cancelled ticket item ${part.product_id}:`, err);
+    if (parts && parts.length > 0) {
+      for (const part of parts) {
+        const restoreQty =
+          part.status === "cancelled"
+            ? 0
+            : part.stock_deducted_qty !== undefined
+            ? Number(part.stock_deducted_qty) || 0
+            : part.stock_deducted === false || part.is_service
+            ? 0
+            : Number(part.quantity) || 0;
+        if (part.product_id && restoreQty > 0) {
+          try {
+            await this.adjustStock(
+              part.product_id,
+              restoreQty,
+              "in",
+              `Pengembalian stok pembatalan tiket servis #${order.ticket_number} (${restoreQty} ${part.product_name})`
+            );
+          } catch (err) {
+            console.warn(`Failed to return stock for cancelled ticket item ${part.product_id}:`, err);
+          }
         }
       }
     }
+
+    if (options?.skipOrderUpdate) return;
 
     const updatedChecks = {
       ...checks,

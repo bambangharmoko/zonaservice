@@ -45,11 +45,78 @@ export const READY_FOR_PICKUP_STATUSES = [
 ] as const;
 
 export const NON_CANCELABLE_FOR_TECH = [
-  "Selesai",
   "Siap diAmbil",
+  "Siap Diambil",
+  "siap_diambil",
   "Close",
+  "Closed",
+  "Diambil",
   "Cancelled",
+  "Cancel",
+  "Dibatalkan",
 ] as const;
+
+export const CLOSED_OR_CANCELLED_STATUSES = [
+  "Close",
+  "Closed",
+  "Diambil",
+  "Cancelled",
+  "Cancel",
+  "Dibatalkan",
+] as const;
+
+export function isClosedOrCancelledStatus(status?: string | null): boolean {
+  const norm = (status || "").trim().toLowerCase();
+  return (CLOSED_OR_CANCELLED_STATUSES as readonly string[]).some(
+    (s) => s.toLowerCase() === norm
+  );
+}
+
+export function canCancelTicketForRole(params: {
+  status?: string | null;
+  isOwner?: boolean;
+  isAdmin?: boolean;
+  isFinance?: boolean;
+  isTechnician?: boolean;
+  assignedTechnicianId?: string | null;
+  currentUserId?: string | null;
+}): boolean {
+  const {
+    status,
+    isOwner = false,
+    isAdmin = false,
+    isFinance = false,
+    isTechnician = false,
+    assignedTechnicianId = null,
+    currentUserId = null,
+  } = params;
+
+  if (!status || isClosedOrCancelledStatus(status)) {
+    return false;
+  }
+
+  // Owner boleh Cancel di seluruh status (termasuk Siap diAmbil), kecuali Close & Cancelled
+  if (isOwner) {
+    return true;
+  }
+
+  // Admin, Finance, dan Teknisi diblokir saat status Siap diAmbil
+  if (isReadyForPickupStatus(status)) {
+    return false;
+  }
+
+  if (isAdmin || isFinance) {
+    return true;
+  }
+
+  // Teknisi boleh Cancel pada tiket yang belum diambil (Diterima) atau miliknya sendiri (Diterima..Selesai)
+  if (isTechnician) {
+    if (!assignedTechnicianId) return true;
+    return Boolean(currentUserId && assignedTechnicianId === currentUserId);
+  }
+
+  return false;
+}
 
 export const FINAL_COMPLETED_STATUSES = [
   "Siap diAmbil",

@@ -328,15 +328,17 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                             {s}
                           </SelectItem>
                         ))}
-                      <SelectItem value="Cancelled" className="text-destructive font-semibold">
-                        ✕ Cancel / Dibatalkan
-                      </SelectItem>
+                      {canCancelOrder && (
+                        <SelectItem value="Cancelled" className="text-destructive font-semibold">
+                          ✕ Cancel / Dibatalkan
+                        </SelectItem>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
               )}
 
-              {/* Action Buttons: Finance/Owner Billing on Final Ready + Admin/Finance/Owner Cancel */}
+              {/* Action Buttons: Finance/Owner Billing on Final Ready + Role-Based Cancel */}
               {(isReadyForPickupStatus(order.status) && canCloseTicket) || canCancelOrder ? (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
                   {isReadyForPickupStatus(order.status) && canCloseTicket && (
@@ -354,7 +356,7 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                       <span>Konversi ke Struk / Invoice</span>
                     </Button>
                   )}
-                  {canCancelOrder && !isReadyForPickupStatus(order.status) && (
+                  {canCancelOrder && (
                     <Button
                       type="button"
                       size="sm"
@@ -482,6 +484,41 @@ export function OrderStatusActionBar({ detail }: OrderStatusActionBarProps) {
                 Update status terkunci sampai alasan terlambat disimpan.
               </p>
             )}
+            {canCancelOrder && (
+              <div className="w-full flex items-center justify-end pt-2 border-t border-border/60">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setCancelDialogOpen(true)}
+                  className="gap-1.5"
+                >
+                  <XCircle className="h-4 w-4" />
+                  <span>Batalkan Tiket (Cancel)</span>
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Technician Cancel Card for unassigned Diterima tickets (allowed on active pre-Siap diAmbil statuses) */}
+      {isTechnician && canCancelOrder && !canEditTechnicalProgress && (
+        <Card className="print:hidden border-destructive/30">
+          <CardContent className="p-4 flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs text-muted-foreground">
+              Tiket belum diambil. Anda dapat membatalkan tiket ini jika diperlukan.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={() => setCancelDialogOpen(true)}
+              className="gap-1.5"
+            >
+              <XCircle className="h-4 w-4" />
+              <span>Batalkan Tiket (Cancel)</span>
+            </Button>
           </CardContent>
         </Card>
       )}
