@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 const mockRpc = vi.fn();
 
@@ -63,17 +64,17 @@ describe("TrackingDetailDialog mobile bottom sheet", () => {
 
   it("renders ticket trajectory inside the bottom sheet drawer", async () => {
     render(
-      <TrackingDetailDialog
-        open
-        ticketNumber="G26099"
-        onOpenChange={vi.fn()}
-      />
+      <MemoryRouter>
+        <TrackingDetailDialog open ticketNumber="G26099" onOpenChange={vi.fn()} />
+      </MemoryRouter>
     );
 
     expect(await screen.findByText("Detail Progres Servis")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText("Riwayat Perjalanan Servis")).toBeInTheDocument();
       expect(screen.getByText("Sedang dikerjakan")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Bagikan Progres/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Lihat Detail/i })).toBeInTheDocument();
     });
   });
 });

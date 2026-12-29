@@ -286,6 +286,23 @@ describe("Final Stage Ticket Flow (Perbaikan -> Selesai [QC] -> Siap Diambil)", 
     expect(screen.getByText("Close")).toBeInTheDocument();
   });
 
+  it("marks skipped earlier statuses as completed when the ticket has advanced past them", () => {
+    const { container } = render(
+      <StatusTimeline
+        currentStatus="Disetujui Pelanggan"
+        updates={[
+          { status: "Diterima", description: "Unit diterima", created_at: "2026-12-29T13:57:06Z" },
+          { status: "Menunggu Persetujuan Pelanggan", description: "Rollback Owner", created_at: "2026-12-29T13:59:50Z" },
+          { status: "Disetujui Pelanggan", description: "Disetujui mandiri", created_at: "2026-12-29T15:09:14Z" },
+        ]}
+      />
+    );
+    expect(container.querySelector('[data-status="Diagnosa"]')?.getAttribute("data-state")).toBe("completed");
+    expect(container.querySelector('[data-status="Menunggu Persetujuan Pelanggan"]')?.getAttribute("data-state")).toBe("completed");
+    expect(container.querySelector('[data-status="Disetujui Pelanggan"]')?.getAttribute("data-state")).toBe("current");
+    expect(container.querySelector('[data-status="Menunggu Sparepart"]')?.getAttribute("data-state")).toBe("pending");
+  });
+
   it("separates WhatsApp messages cleanly between Selesai (QC passed) and Siap Diambil (final + warranty)", () => {
     const selesaiMsg = buildServiceWhatsAppMessage({
       ticket_number: "L26001",

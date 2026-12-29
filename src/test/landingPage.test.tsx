@@ -30,9 +30,13 @@ vi.mock("@/hooks/useReconnectableChannel", () => ({
   useReconnectableChannel: vi.fn(),
 }));
 
-vi.mock("@/lib/appUrls", () => ({
-  redirectToAdmin: (...args: unknown[]) => mockRedirectToAdmin(...args),
-}));
+vi.mock("@/lib/appUrls", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/appUrls")>("@/lib/appUrls");
+  return {
+    ...actual,
+    redirectToAdmin: (...args: unknown[]) => mockRedirectToAdmin(...args),
+  };
+});
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => mockUseAuth(),
@@ -204,6 +208,22 @@ describe("IndexPage landing redesign", () => {
       expect(mockRpc).toHaveBeenCalledWith("get_public_updates_by_ticket", { _ticket: "G26099" });
     });
     expect(mockNavigate).not.toHaveBeenCalled();
+
+    const shareMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { configurable: true, writable: true, value: shareMock });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /Bagikan Progres/i }));
+      await waitFor(() => {
+        expect(shareMock).toHaveBeenCalledWith(
+          expect.objectContaining({ url: "http://localhost:8080/track/G26099" })
+        );
+      });
+    } finally {
+      Object.defineProperty(navigator, "share", { configurable: true, writable: true, value: undefined });
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /Lihat Detail/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/track/G26099");
   });
 
   it("ignores whitespace-only submissions without calling RPC or navigating", () => {

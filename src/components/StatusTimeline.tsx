@@ -91,13 +91,20 @@ export function StatusTimeline({
     <div className="space-y-0">
       {timelineSteps.map((step, index) => {
         const update = latestUpdateByStatus[step.status];
-        const isCurrent = step.status === currentStatus;
-        const isCompleted = !isCurrent && index < currentIndex && update !== undefined;
+        const isCurrent = step.status === normalizedCurrentStatus;
+        // Any step before the active status counts as passed, even if a status was
+        // skipped/overridden and has no service_updates row (e.g. Diagnosa skipped).
+        const isCompleted = !isCurrent && currentIndex >= 0 && index < currentIndex;
         const showDetails = isCurrent || isCompleted;
         const isCancelStep = step.status === "Cancelled";
 
         return (
-          <div key={step.status} className="flex gap-3">
+          <div
+            key={step.status}
+            className="flex gap-3"
+            data-status={step.status}
+            data-state={isCurrent ? "current" : isCompleted ? "completed" : "pending"}
+          >
             <div className="flex flex-col items-center">
               {isCurrent && isCancelStep ? (
                 // Step aktif Cancel: gunakan ikon X merah
@@ -119,9 +126,9 @@ export function StatusTimeline({
                 )} />
               )}
             </div>
-            <div className="pb-6 -mt-0.5">
+            <div className="min-w-0 flex-1 pb-6 -mt-0.5">
               <p className={cn(
-                "text-sm font-medium",
+                "break-words text-sm font-medium",
                 isCurrent && isCancelStep
                   ? "text-destructive"
                   : showDetails
@@ -136,7 +143,7 @@ export function StatusTimeline({
                     <p className="text-xs text-destructive/80 mt-0.5">{update.cancel_type}</p>
                   )}
                   {update.description && (
-                    <p className="text-xs text-muted-foreground mt-0.5">{update.description}</p>
+                    <p className="break-words text-xs text-muted-foreground mt-0.5">{update.description}</p>
                   )}
                   <p className="text-xs text-muted-foreground/60 mt-0.5">
                     {new Date(update.created_at).toLocaleString("id-ID")}

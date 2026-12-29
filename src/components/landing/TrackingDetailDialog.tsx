@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, Clock, ImageIcon, Loader2, RefreshCw, SearchX, Wrench } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Calendar, Clock, ExternalLink, ImageIcon, Loader2, RefreshCw, SearchX, Share2, Wrench } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/integrations/api/client";
+import { getPublicUrl } from "@/lib/appUrls";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusTimeline } from "@/components/StatusTimeline";
@@ -254,6 +257,7 @@ export function TrackingDetailDialog({
   onOpenChange,
 }: TrackingDetailDialogProps) {
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   const [order, setOrder] = useState<PublicOrderDetail | null>(null);
   const [updates, setUpdates] = useState<PublicUpdate[]>([]);
   const [photos, setPhotos] = useState<PublicPhoto[]>([]);
@@ -326,6 +330,39 @@ export function TrackingDetailDialog({
   const showLoading = loading || (open && Boolean(ticketNumber) && !order && !error);
   const description = ticketNumber ? `Tiket ${ticketNumber.toUpperCase()}` : "Rincian progres servis";
 
+  const actionTicket = order?.ticket_number || ticketNumber || "";
+  const showActions = Boolean(order && !showLoading && !error && actionTicket);
+
+  const handleShareProgress = async () => {
+    if (!actionTicket) return;
+    const normalizedTicket = actionTicket.toUpperCase();
+    const url = getPublicUrl(`/track/${encodeURIComponent(normalizedTicket)}`);
+    const title = `Progres Servis ${normalizedTicket}`;
+    const text = `Pantau progres servis ${normalizedTicket} di Zona Service Balikpapan.`;
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({ title, text, url });
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        toast.success("Tautan progres servis berhasil disalin.");
+        return;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      toast.error("Gagal membagikan tautan progres servis.");
+    }
+  };
+
+  const handleOpenDetail = () => {
+    if (!actionTicket) return;
+    const normalizedTicket = actionTicket.toUpperCase();
+    handleOpenChange(false);
+    navigate(`/track/${encodeURIComponent(normalizedTicket)}`);
+  };
+
   const body = (
     <DetailBody
       loading={showLoading}
@@ -338,6 +375,28 @@ export function TrackingDetailDialog({
     />
   );
 
+  const actions = showActions ? (
+    <div className="flex flex-col-reverse gap-2 border-t border-neutral-100 bg-white px-5 py-4 sm:flex-row sm:px-6">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => void handleShareProgress()}
+        className="h-10 flex-1 rounded-xl border-neutral-200 text-[#111111] hover:bg-neutral-50"
+      >
+        <Share2 className="mr-1.5 h-4 w-4" />
+        Bagikan Progres
+      </Button>
+      <Button
+        type="button"
+        onClick={handleOpenDetail}
+        className="h-10 flex-1 rounded-xl bg-[#EE543D] text-white hover:bg-[#D9442E]"
+      >
+        <ExternalLink className="mr-1.5 h-4 w-4" />
+        Lihat Detail
+      </Button>
+    </div>
+  ) : null;
+
   if (isMobile) {
     return (
       <Drawer open={open} onOpenChange={handleOpenChange}>
@@ -348,7 +407,8 @@ export function TrackingDetailDialog({
             </DrawerTitle>
             <DrawerDescription className="text-xs text-neutral-500">{description}</DrawerDescription>
           </DrawerHeader>
-          <div className="overflow-y-auto px-5 pb-6 pt-4">{body}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">{body}</div>
+          {actions}
         </DrawerContent>
       </Drawer>
     );
@@ -356,14 +416,15 @@ export function TrackingDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-2xl gap-0 overflow-hidden rounded-2xl p-0">
+      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
         <DialogHeader className="border-b border-neutral-100 bg-[#FAFAFA] px-6 py-5 pr-12 text-left">
           <DialogTitle className="text-base font-semibold text-[#111111]">
             Detail Progres Servis
           </DialogTitle>
           <DialogDescription className="text-xs text-neutral-500">{description}</DialogDescription>
         </DialogHeader>
-        <div className="max-h-[calc(88vh-80px)] overflow-y-auto px-6 py-5">{body}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{body}</div>
+        {actions}
       </DialogContent>
     </Dialog>
   );
