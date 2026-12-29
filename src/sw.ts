@@ -73,7 +73,9 @@ registerRoute(
         // Fallback offline di bawah
       }
       const precached = await matchPrecache("/index.html");
-      return precached || Response.error();
+      if (precached) return precached;
+      const offlinePage = await matchPrecache("/offline.html");
+      return offlinePage || Response.error();
     },
     {
       // Jangan intercept endpoint API, WebSocket, atau file aset statis

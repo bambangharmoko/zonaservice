@@ -6,6 +6,7 @@ import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import { StatusBadge } from "@/components/StatusBadge";
+import { OfflineInlineNotice } from "@/components/OfflineBanner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -559,7 +560,7 @@ export default function TrackPage() {
       </header>
 
       <div className="max-w-2xl mx-auto p-4 space-y-4 print:hidden">
-        {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Status akan diperbarui saat koneksi kembali.</div>}
+        {!isOnline && <OfflineInlineNotice message="Status akan diperbarui saat koneksi kembali." />}
 
         {/* Customer Self-Approval Flow via Unique Verification Token */}
         {decisionResultMsg ? (

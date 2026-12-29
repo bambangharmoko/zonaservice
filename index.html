@@ -10,7 +10,9 @@
   <link rel="manifest" href="/manifest.json" />
 
   <!-- ═══ Favicon ═══ -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="shortcut icon" href="/favicon.ico" />
 
   <!-- ═══ Preconnect: mempercepat koneksi ke resource eksternal ═══ -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,10 +28,10 @@
 
   <!-- ═══ Theme Color ═══ -->
   <!-- Chrome/Samsung Browser di Android — menentukan warna status bar & address bar -->
-  <meta name="theme-color" content="#111318" />
-  <!-- Dark mode override untuk browser yang mendukung -->
+  <meta name="theme-color" content="#ffffff" />
+  <!-- Light/Dark mode override untuk browser yang mendukung -->
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: light)" />
 
   <!-- ═══ Android / Chrome — Kunci utama WebAPK ═══ -->
   <!-- Mengizinkan mode web-app penuh (tanpa address bar Chrome) -->
@@ -40,8 +42,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <!-- Nama yang muncul di bawah ikon di Home Screen -->
   <meta name="apple-mobile-web-app-title" content="ZONTRA" />
-  <!-- Style status bar iOS: black-translucent agar immersive -->
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- Style status bar iOS: default agar teks terbaca jelas di latar putih editorial -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <!-- Ikon untuk Home Screen iOS -->
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
@@ -51,7 +53,7 @@
     href="/icon-512.png" />
 
   <!-- ═══ Windows / Microsoft ═══ -->
-  <meta name="msapplication-TileColor" content="#111318" />
+  <meta name="msapplication-TileColor" content="#EE543D" />
   <meta name="msapplication-TileImage" content="/icon-192.png" />
   <meta name="msapplication-config" content="none" />
 

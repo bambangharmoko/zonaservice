@@ -11,6 +11,7 @@ import { lazyWithRetry } from "@/lib/chunkRecovery";
 import { AppLoading } from "@/components/AppLoading";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { OpenInAppBanner } from "@/components/OpenInAppBanner";
+import { GlobalOfflineToast } from "@/components/OfflineBanner";
 import { BackButtonHandler } from "@/components/BackButtonHandler";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -59,6 +60,7 @@ const AdminApp = () => (
           <RealtimeProvider>
             {/* Banner "Buka di Aplikasi" — muncul jika PWA sudah terinstall tapi user buka di browser */}
             <OpenInAppBanner />
+            <GlobalOfflineToast />
             <BackButtonHandler />
             <ErrorBoundary>
               <Suspense fallback={<AppLoading />}>

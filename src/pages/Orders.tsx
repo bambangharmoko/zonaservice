@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { OfflineInlineNotice } from "@/components/OfflineBanner";
 import { api } from "@/integrations/api/client";
 import type { Enums } from "@/integrations/api/types";
 import { useAuth } from "@/contexts/AuthContext";
@@ -826,7 +827,7 @@ export default function OrdersPage() {
   return (
     <DashboardLayout>
       <div className="space-y-4">
-        {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Data akan dimuat ulang saat koneksi kembali.</div>}
+        {!isOnline && <OfflineInlineNotice message="Data akan dimuat ulang saat koneksi kembali." />}
         {fetchError && !loadingOrders && (
           <Card className="border-destructive/30 bg-destructive/5">
             <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">

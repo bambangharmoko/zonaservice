@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { ClipboardList, Wrench, CheckCircle, AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, XCircle, Bell } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { StaleTicketsAlert } from "@/components/StaleTicketsAlert";
+import { OfflineInlineNotice } from "@/components/OfflineBanner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -307,7 +308,7 @@ export default function DashboardHome() {
           </div>
         </div>
         <StaleTicketsAlert />
-        {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Data akan disinkronkan saat koneksi kembali.</div>}
+        {!isOnline && <OfflineInlineNotice message="Data akan disinkronkan saat koneksi kembali." />}
         {fetchError && !loading && (
           <Card className="border-destructive/30 bg-destructive/5">
             <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">

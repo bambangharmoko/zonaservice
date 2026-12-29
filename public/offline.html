@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mode Offline — Zona Service</title>
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at top, #fff5f3 0%, #ffffff 55%);
+      color: #111111;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border: 1px solid rgba(229, 229, 229, 0.9);
+      border-radius: 24px;
+      padding: 36px 28px;
+      text-align: center;
+      box-shadow: 0 16px 48px rgba(17, 19, 24, 0.08);
+    }
+    .logo-wrap {
+      width: 72px;
+      height: 72px;
+      margin: 0 auto 20px;
+      padding: 10px;
+      border-radius: 20px;
+      background: #F6F6F6;
+      border: 1px solid rgba(229, 229, 229, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 9999px;
+      background: rgba(238, 84, 61, 0.1);
+      color: #EE543D;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: #EE543D;
+    }
+    h1 {
+      margin: 16px 0 8px;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: #111111;
+    }
+    p {
+      margin: 0 0 24px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #737373;
+    }
+    button {
+      width: 100%;
+      height: 44px;
+      border: 0;
+      border-radius: 12px;
+      background: #EE543D;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: #D9442E; }
+    .brand {
+      margin-top: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #a3a3a3;
+    }
+    .brand span { color: #EE543D; }
+  </style>
+</head>
+
+<body>
+  <main class="card">
+    <div class="logo-wrap">
+      <svg viewBox="0 0 64 64" width="52" height="52" fill="none" role="img" aria-label="Zona Service">
+        <defs>
+          <linearGradient id="offline-grad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#EE543D" />
+            <stop offset="100%" stop-color="#D9442E" />
+          </linearGradient>
+        </defs>
+        <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#offline-grad)" />
+        <rect x="7" y="7" width="50" height="50" rx="13" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.5" />
+        <path d="M19 21H45L23 43H45" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="46" cy="21" r="3" fill="#FFE4DF" />
+      </svg>
+    </div>
+
+    <span class="badge"><span class="dot"></span>Mode Offline</span>
+    <h1>Koneksi Internet Terputus</h1>
+    <p>Halaman ini membutuhkan koneksi internet untuk memuat data tiket terbaru dari Zona Service Balikpapan. Periksa jaringan Anda lalu coba lagi.</p>
+    <button type="button" onclick="window.location.reload()">Coba Muat Ulang</button>
+    <div class="brand">Zona<span>Service</span> • ZONTRA</div>
+  </main>
+</body>
+
+</html>
