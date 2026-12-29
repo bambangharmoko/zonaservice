@@ -16,7 +16,6 @@ import {
   X,
   Menu,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppLogo } from "@/components/AppLogo";
@@ -324,26 +323,16 @@ export default function IndexPage() {
               </div>
 
               {/* Right Actions */}
-              <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openSupport("Halo Zona Service, saya butuh bantuan mengenai servis unit saya.")
-                  }
-                  className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-white/90 hover:text-white px-2.5 py-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                <a
+                  href={storeInfo.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-white text-[#111318] hover:bg-neutral-100 text-[11px] sm:text-xs font-semibold shadow-sm transition-all whitespace-nowrap"
                 >
-                  <Search className="h-3.5 w-3.5" />
-                  <span>Butuh bantuan?</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => redirectToAdmin("/login")}
-                  className="inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-4 rounded-full bg-white text-[#111318] hover:bg-neutral-100 text-[11px] sm:text-xs font-semibold shadow-sm transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <LogIn className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#EE543D]" />
-                  <span>Login Staff</span>
-                </button>
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span>Chat WhatsApp</span>
+                </a>
 
                 <button
                   type="button"
@@ -379,17 +368,16 @@ export default function IndexPage() {
                       {link.label}
                     </a>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      openSupport("Halo Zona Service, saya butuh bantuan mengenai servis unit saya.");
-                    }}
-                    className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#FF9B8C] hover:bg-white/10 transition-colors cursor-pointer text-left"
+                  <a
+                    href={storeInfo.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium text-emerald-300 hover:bg-white/10 transition-colors text-left"
                   >
-                    <Sparkles className="h-4 w-4" />
-                    <span>Tanya Admin via WhatsApp</span>
-                  </button>
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Chat WhatsApp</span>
+                  </a>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -593,7 +581,7 @@ export default function IndexPage() {
 
         {/* ═══ SECTION 3: FAQ & CONTACT ADMIN ═══ */}
         <FaqSection
-          onAskAi={openSupport}
+          onContactSupport={openSupport}
           items={faqs}
           heading={cmsSettings.faq_heading}
           subtitle={cmsSettings.faq_subtitle}
@@ -601,14 +589,14 @@ export default function IndexPage() {
 
         {/* ═══ SECTION 4: FEATURED SERVICES CAROUSEL ═══ */}
         <FeaturedServicesCarousel
-          onAskAi={openSupport}
+          onContactSupport={openSupport}
           items={featuredServices}
           heading={cmsSettings.services_heading}
         />
 
         {/* ═══ SECTION 5: COST & CARE GUIDES ═══ */}
         <CostGuidesSection
-          onAskAi={openSupport}
+          onContactSupport={openSupport}
           items={costGuides}
           heading={cmsSettings.cost_guides_heading}
         />
@@ -905,6 +893,18 @@ export default function IndexPage() {
                     </button>
                   </li>
                   <li>
+                    <a
+                      href="/blog"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate("/blog");
+                      }}
+                      className="hover:text-[#EE543D] transition-colors"
+                    >
+                      Blog &amp; Panduan
+                    </a>
+                  </li>
+                  <li>
                     <button
                       type="button"
                       onClick={() => openSupport("Halo Zona Service, saya ingin konsultasi kerusakan unit saya.")}
@@ -947,9 +947,11 @@ export default function IndexPage() {
                     <button
                       type="button"
                       onClick={() => redirectToAdmin("/login")}
-                      className="text-left hover:text-[#EE543D] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 text-left hover:text-[#EE543D] transition-colors cursor-pointer"
                     >
-                      Login Staff
+                      <LogIn className="h-3 w-3 opacity-70" />
+                      <span>Login Staff</span>
+                      <ExternalLink className="h-2.5 w-2.5 opacity-50" />
                     </button>
                   </li>
                 </ul>
@@ -988,8 +990,6 @@ export default function IndexPage() {
           </div>
         </div>
       </footer>
-
-      {/* Floating Chatbot Assistant */}
 
       {/* Pop-Up Iklan Publik (eksklusif pengunjung belum login) */}
       <PublicAdPopupModal />

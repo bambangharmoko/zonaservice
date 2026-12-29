@@ -221,8 +221,8 @@ export function ImageCropUploadDialog({
     >
       <DialogContent className="sm:max-w-2xl rounded-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-[#111111]">
-            <Crop className="h-4 w-4 text-[#EE543D]" />
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <Crop className="h-4 w-4 text-primary" />
             Upload, Crop &amp; Kompres Gambar
           </DialogTitle>
           <DialogDescription>
@@ -231,11 +231,11 @@ export function ImageCropUploadDialog({
         </DialogHeader>
 
         {!imageSrc ? (
-          <label className="flex flex-col items-center justify-center gap-3 h-56 rounded-2xl border-2 border-dashed border-neutral-300 bg-[#F6F6F6] hover:border-[#EE543D] hover:bg-[#EE543D]/5 transition-colors cursor-pointer">
-            <UploadCloud className="h-9 w-9 text-[#EE543D]" />
+          <label className="flex flex-col items-center justify-center gap-3 h-56 rounded-2xl border-2 border-dashed border-border bg-muted/60 hover:border-primary hover:bg-primary/5 transition-colors cursor-pointer">
+            <UploadCloud className="h-9 w-9 text-primary" />
             <div className="text-center px-4">
-              <p className="text-sm font-semibold text-[#111111]">Klik untuk pilih gambar</p>
-              <p className="text-xs text-[#737373] mt-1">JPG, PNG, atau WebP • Otomatis diubah ke WebP</p>
+              <p className="text-sm font-semibold text-foreground">Klik untuk pilih gambar</p>
+              <p className="text-xs text-muted-foreground mt-1">JPG, PNG, atau WebP • Otomatis diubah ke WebP</p>
             </div>
             <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFileChange} />
           </label>
@@ -262,8 +262,8 @@ export function ImageCropUploadDialog({
                     onClick={() => setAspectKey(preset.value)}
                     className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                       aspectKey === preset.value
-                        ? "bg-[#111318] text-white"
-                        : "bg-[#F6F6F6] text-[#555555] hover:bg-neutral-200"
+                        ? "bg-foreground text-background"
+                        : "bg-muted/60 text-muted-foreground hover:bg-neutral-200"
                     }`}
                   >
                     {preset.label}
@@ -271,7 +271,7 @@ export function ImageCropUploadDialog({
                 ))}
               </div>
               <div className="flex items-center gap-2 min-w-[160px]">
-                <span className="text-xs text-[#737373]">Zoom</span>
+                <span className="text-xs text-muted-foreground">Zoom</span>
                 <input
                   type="range"
                   min={1}
@@ -279,7 +279,7 @@ export function ImageCropUploadDialog({
                   step={0.05}
                   value={zoom}
                   onChange={(e) => setZoom(Number(e.target.value))}
-                  className="w-full accent-[#EE543D]"
+                  className="w-full accent-primary"
                 />
               </div>
             </div>
@@ -322,7 +322,7 @@ export function ImageCropUploadDialog({
             type="button"
             onClick={() => void handleUpload()}
             disabled={!imageSrc || uploading}
-            className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+            className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             {uploading ? (
               <>

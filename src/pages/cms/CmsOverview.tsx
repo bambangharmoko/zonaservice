@@ -58,7 +58,7 @@ export default function CmsOverview() {
       value: data?.landingCounts.published ?? 0,
       sub: `${data?.landingCounts.draft ?? 0} draft • ${data?.landingCounts.scheduled ?? 0} terjadwal`,
       icon: Globe,
-      accent: "bg-[#EE543D]/10 text-[#EE543D]",
+      accent: "bg-primary/10 text-primary",
     },
     {
       label: "Antrean Terjadwal",
@@ -72,7 +72,7 @@ export default function CmsOverview() {
       value: data?.mediaCount ?? 0,
       sub: "Gambar terkompresi siap pakai",
       icon: ImageIcon,
-      accent: "bg-[#111318]/10 text-[#111318]",
+      accent: "bg-secondary text-foreground",
     },
   ];
 
@@ -81,13 +81,13 @@ export default function CmsOverview() {
       <div className="max-w-[1200px] mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EE543D]/10 px-3 py-1 text-[11px] font-semibold text-[#EE543D]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary">
               <PenSquare className="h-3 w-3" /> ZONTRA CMS Studio
             </span>
-            <h1 className="text-2xl sm:text-[28px] font-semibold text-[#111111] tracking-[-0.02em] mt-2">
+            <h1 className="text-2xl sm:text-[28px] font-semibold text-foreground tracking-[-0.02em] mt-2">
               Kelola Landing Page &amp; Blog
             </h1>
-            <p className="text-xs sm:text-sm text-[#737373] mt-1">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
               Edit teks, gambar WebP, urutan item drag-and-drop, jadwal tayang, dan riwayat revisi tanpa mengubah kode.
             </p>
           </div>
@@ -106,7 +106,7 @@ export default function CmsOverview() {
             <Button
               size="sm"
               onClick={() => navigate("/dashboard/cms/blog/new")}
-              className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+              className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               <Plus className="h-4 w-4 mr-1.5" /> Artikel Baru
             </Button>
@@ -114,21 +114,21 @@ export default function CmsOverview() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center h-40 text-neutral-500">
+          <div className="flex items-center justify-center h-40 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat CMS Studio...
           </div>
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {statCards.map((card) => (
-                <Card key={card.label} className="rounded-2xl border-neutral-200/80 shadow-none">
+                <Card key={card.label} className="rounded-2xl border-border shadow-none">
                   <CardContent className="p-5 flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-medium text-[#737373]">{card.label}</p>
-                      <p className="text-3xl font-semibold text-[#111111] mt-1 tabular-nums">
+                      <p className="text-xs font-medium text-muted-foreground">{card.label}</p>
+                      <p className="text-3xl font-semibold text-foreground mt-1 tabular-nums">
                         {card.value}
                       </p>
-                      <p className="text-[11px] text-neutral-500 mt-1">{card.sub}</p>
+                      <p className="text-[11px] text-muted-foreground mt-1">{card.sub}</p>
                     </div>
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.accent}`}>
                       <card.icon className="h-5 w-5" />
@@ -139,7 +139,7 @@ export default function CmsOverview() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
                     <CalendarClock className="h-4 w-4 text-amber-600" />
@@ -148,7 +148,7 @@ export default function CmsOverview() {
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {!data?.upcomingScheduled.length ? (
-                    <p className="text-sm text-neutral-500 py-4 text-center rounded-xl bg-[#F6F6F6]">
+                    <p className="text-sm text-muted-foreground py-4 text-center rounded-xl bg-muted/60">
                       Belum ada konten yang dijadwalkan.
                     </p>
                   ) : (
@@ -163,11 +163,11 @@ export default function CmsOverview() {
                               : "/dashboard/cms/landing"
                           )
                         }
-                        className="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F6F6F6] hover:bg-neutral-200/70 transition-colors cursor-pointer"
+                        className="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/60 hover:bg-muted transition-colors cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-[#111111] truncate">{item.title}</p>
-                          <p className="text-[11px] text-neutral-500">
+                          <p className="text-sm font-medium text-foreground truncate">{item.title}</p>
+                          <p className="text-[11px] text-muted-foreground">
                             {item.entity_type === "blog_post" ? "Artikel Blog" : "Item Landing"} •{" "}
                             {new Date(item.published_at).toLocaleString("id-ID")}
                           </p>
@@ -181,34 +181,34 @@ export default function CmsOverview() {
                 </CardContent>
               </Card>
 
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <History className="h-4 w-4 text-[#EE543D]" />
+                    <History className="h-4 w-4 text-primary" />
                     Aktivitas &amp; Revisi Terbaru
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {!data?.recentRevisions.length ? (
-                    <p className="text-sm text-neutral-500 py-4 text-center rounded-xl bg-[#F6F6F6]">
+                    <p className="text-sm text-muted-foreground py-4 text-center rounded-xl bg-muted/60">
                       Belum ada riwayat perubahan CMS.
                     </p>
                   ) : (
                     data.recentRevisions.map((rev) => (
                       <div
                         key={rev.id}
-                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F6F6F6]"
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/60"
                       >
                         <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-medium text-[#111111] truncate">
+                          <p className="text-xs sm:text-sm font-medium text-foreground truncate">
                             {rev.change_summary || "Perubahan konten"}
                           </p>
-                          <p className="text-[11px] text-neutral-500">
+                          <p className="text-[11px] text-muted-foreground">
                             {rev.author_name || "Admin"} •{" "}
                             {new Date(rev.created_at).toLocaleString("id-ID")}
                           </p>
                         </div>
-                        <span className="inline-flex items-center rounded-full bg-[#111318] text-white px-2 py-0.5 text-[10px] font-semibold shrink-0">
+                        <span className="inline-flex items-center rounded-full bg-foreground text-background px-2 py-0.5 text-[10px] font-semibold shrink-0">
                           v{rev.version_number}
                         </span>
                       </div>

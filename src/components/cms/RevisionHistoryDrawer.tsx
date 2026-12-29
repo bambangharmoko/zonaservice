@@ -120,7 +120,7 @@ export function RevisionHistoryDrawer({
         <SheetContent className="w-full sm:max-w-xl flex flex-col">
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2">
-              <History className="h-4 w-4 text-[#EE543D]" />
+              <History className="h-4 w-4 text-primary" />
               {title}
             </SheetTitle>
             <SheetDescription>
@@ -130,11 +130,11 @@ export function RevisionHistoryDrawer({
 
           <div className="flex-1 overflow-y-auto mt-4 space-y-4 pr-1">
             {loading ? (
-              <div className="flex items-center justify-center h-40 text-neutral-500">
+              <div className="flex items-center justify-center h-40 text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat revisi...
               </div>
             ) : revisions.length === 0 ? (
-              <div className="rounded-2xl bg-[#F6F6F6] p-6 text-center text-sm text-neutral-500">
+              <div className="rounded-2xl bg-muted/60 p-6 text-center text-sm text-muted-foreground">
                 Belum ada riwayat revisi tersimpan.
               </div>
             ) : (
@@ -146,16 +146,16 @@ export function RevisionHistoryDrawer({
                       onClick={() => void loadSnapshot(rev)}
                       className={`rounded-xl border p-3 cursor-pointer transition-colors ${
                         selected?.id === rev.id
-                          ? "border-[#EE543D] bg-[#EE543D]/5"
-                          : "border-neutral-200 hover:bg-[#FAFAFA]"
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:bg-muted/30"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#111318] text-white shrink-0">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-foreground text-background shrink-0">
                             v{rev.version_number}
                           </span>
-                          <span className="text-xs font-medium text-[#111111] truncate">
+                          <span className="text-xs font-medium text-foreground truncate">
                             {rev.change_summary || "Perubahan konten"}
                           </span>
                         </div>
@@ -175,7 +175,7 @@ export function RevisionHistoryDrawer({
                           </Button>
                         )}
                       </div>
-                      <p className="text-[11px] text-neutral-500 mt-1">
+                      <p className="text-[11px] text-muted-foreground mt-1">
                         {new Date(rev.created_at).toLocaleString("id-ID")} •{" "}
                         {rev.author_name || "Admin"}
                       </p>
@@ -184,15 +184,15 @@ export function RevisionHistoryDrawer({
                 </div>
 
                 {selectedLoading ? (
-                  <div className="rounded-xl border border-neutral-200 bg-[#FAFAFA] p-3 flex items-center justify-center h-24 text-neutral-500 text-xs gap-2">
+                  <div className="rounded-xl border border-border bg-muted/30 p-3 flex items-center justify-center h-24 text-muted-foreground text-xs gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" /> Memuat snapshot revisi...
                   </div>
                 ) : selected ? (
-                  <div className="rounded-xl border border-neutral-200 bg-[#FAFAFA] p-3">
-                    <p className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-2">
+                  <div className="rounded-xl border border-border bg-muted/30 p-3">
+                    <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
                       Snapshot Versi #{selected.version_number}
                     </p>
-                    <pre className="text-[11px] font-mono text-neutral-700 whitespace-pre-wrap break-words max-h-64 overflow-auto">
+                    <pre className="text-[11px] font-mono text-foreground/80 whitespace-pre-wrap break-words max-h-64 overflow-auto">
                       {JSON.stringify(selected.snapshot, null, 2)}
                     </pre>
                   </div>
@@ -216,7 +216,7 @@ export function RevisionHistoryDrawer({
             <AlertDialogAction
               onClick={() => void handleRestore()}
               disabled={restoring}
-              className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+              className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {restoring ? "Memulihkan..." : "Ya, Pulihkan"}
             </AlertDialogAction>

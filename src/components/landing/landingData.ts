@@ -87,15 +87,15 @@ export const WORKFLOW_CARDS: WorkflowCardItem[] = [
     action: "scroll-guides",
   },
   {
-    id: "ai",
+    id: "whatsapp",
     title: "Konsultasi Cepat via WhatsApp",
     description:
-      "Tanyakan gejala kerusakan laptop/PC, ketersediaan sparepart, atau estimasi awal perbaikan kapan saja tanpa antre.",
-    pill: "Tanya Admin",
+      "Tanyakan gejala kerusakan laptop/PC, ketersediaan sparepart, atau estimasi awal perbaikan langsung dengan tim kami.",
+    pill: "Chat WhatsApp",
     image: "/images/landing/step-ai.jpg",
     imageAlt: "Ilustrasi konsultasi cepat via WhatsApp",
-    action: "open-ai",
-    aiPrompt: "Halo Zona Service, tolong jelaskan layanan apa saja yang tersedia.",
+    action: "external-link",
+    ctaUrl: "https://wa.me/6285117081297",
   },
 ];
 

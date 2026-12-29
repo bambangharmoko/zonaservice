@@ -246,53 +246,39 @@ export default function DashboardHome() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
-          {(hasRole("admin") || hasRole("owner")) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-2 border-destructive/20 text-destructive hover:bg-destructive/10"
-              onClick={() => window.dispatchEvent(new Event("open-stale-alert"))}
-            >
-              <AlertTriangle className="h-4 w-4" />
-              Cek Tiket Tertunda
-            </Button>
-          )}
-        </div>
-        <StaleTicketsAlert />
-        {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Data akan disinkronkan saat koneksi kembali.</div>}
-        {fetchError && !loading && (
-          <Card className="border-destructive/30 bg-destructive/5">
-            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2 text-sm text-destructive">
-                <AlertTriangle className="mt-0.5 h-4 w-4" />
-                <div>
-                  <p className="font-medium">Koneksi terputus atau sesi habis.</p>
-                  <p className="text-xs text-muted-foreground">{fetchError}</p>
-                </div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
+                {staleTechOrders.length > 0 && (
+                  <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
+                    {staleTechOrders.length}
+                  </span>
+                )}
               </div>
-              <Button variant="outline" size="sm" onClick={() => { setFetchError(null); setLoading(true); fetchData(); }}>
-                <RefreshCw className="h-3 w-3 mr-1" /> Muat Ulang Data
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-        <div className="sticky top-0 z-20 -mx-4 flex items-center justify-between bg-background/95 px-4 py-2 backdrop-blur lg:-mx-6 lg:px-6">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold">Dashboard</h1>
-            {staleTechOrders.length > 0 && (
-              <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
-                {staleTechOrders.length}
-              </span>
-            )}
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                Ringkasan status tiket servis dan aktivitas operasional bengkel.
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(hasRole("admin") || hasRole("owner")) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2 border-destructive/20 text-destructive hover:bg-destructive/10"
+                onClick={() => window.dispatchEvent(new Event("open-stale-alert"))}
+              >
+                <AlertTriangle className="h-4 w-4" />
+                Cek Tiket Tertunda
+              </Button>
+            )}
             {!isTechnician && stats.stale > 0 && (
               <Button
                 variant="destructive"
                 size="sm"
-                className="h-8 text-xs gap-1.5"
+                className="gap-1.5"
                 disabled={sendingAllReminders}
                 onClick={async () => {
                   setSendingAllReminders(true);
@@ -315,11 +301,29 @@ export default function DashboardHome() {
                 {sendingAllReminders ? "Mengirim..." : `Ingatkan Teknisi (${stats.stale})`}
               </Button>
             )}
-            <Button variant="ghost" size="icon" onClick={fetchData} title="Refresh">
+            <Button variant="outline" size="icon" className="h-9 w-9" onClick={fetchData} title="Refresh">
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
         </div>
+        <StaleTicketsAlert />
+        {!isOnline && <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">Mode offline. Data akan disinkronkan saat koneksi kembali.</div>}
+        {fetchError && !loading && (
+          <Card className="border-destructive/30 bg-destructive/5">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2 text-sm text-destructive">
+                <AlertTriangle className="mt-0.5 h-4 w-4" />
+                <div>
+                  <p className="font-medium">Koneksi terputus atau sesi habis.</p>
+                  <p className="text-xs text-muted-foreground">{fetchError}</p>
+                </div>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => { setFetchError(null); setLoading(true); fetchData(); }}>
+                <RefreshCw className="h-3 w-3 mr-1" /> Muat Ulang Data
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {isTechnician && approvedReadyOrders.length > 0 && (
           <Card className="border-emerald-500/50 bg-emerald-500/10 shadow-sm">

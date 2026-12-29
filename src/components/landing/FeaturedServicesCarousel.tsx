@@ -5,7 +5,7 @@ import { FEATURED_SERVICES, type FeaturedServiceItem } from "./landingData";
 import { sanitizeClientUrl } from "@/services/cms/cmsService";
 
 interface FeaturedServicesCarouselProps {
-  onAskAi: (prompt: string) => void;
+  onContactSupport: (prompt: string) => void;
   items?: FeaturedServiceItem[];
   heading?: string;
 }
@@ -30,7 +30,7 @@ function SwirlWatermark({ color }: { color: string }) {
 }
 
 export function FeaturedServicesCarousel({
-  onAskAi,
+  onContactSupport,
   items = FEATURED_SERVICES,
   heading = "Jaga Performa Perangkat\nTetap Optimal",
 }: FeaturedServicesCarouselProps) {
@@ -50,7 +50,7 @@ export function FeaturedServicesCarousel({
       window.open(safeUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    onAskAi(item.prompt);
+    onContactSupport(item.prompt);
   };
 
   const handleNext = () => {
@@ -69,7 +69,7 @@ export function FeaturedServicesCarousel({
           <button
             type="button"
             onClick={() =>
-              onAskAi("Halo Zona Service, layanan servis apa saja yang tersedia?")
+              onContactSupport("Halo Zona Service, layanan servis apa saja yang tersedia?")
             }
             aria-label="Tanya admin tentang layanan"
             className="inline-flex items-center gap-3 shrink-0 group cursor-pointer"

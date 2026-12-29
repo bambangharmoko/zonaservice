@@ -22,8 +22,11 @@ import {
   Tags,
   Image as ImageIcon,
   PenSquare,
+  PanelLeft,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { ProfileDialog } from "@/components/ProfileDialog";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -335,104 +338,42 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           sidebarOpen ? "md:pl-64" : "md:pl-0"
         )}
       >
-        <header className="sticky top-0 z-30 flex items-center gap-3 p-3 sm:p-4 border-b border-border bg-card/95 backdrop-blur print:hidden">
-          <button
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 px-4 sm:px-6 border-b border-border bg-card/95 backdrop-blur print:hidden">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="flex items-center gap-2.5 hover:bg-muted/50 p-1.5 pr-3 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-8 w-8 shrink-0"
             aria-label="Toggle Navigation"
           >
-            <AppLogo className="h-7 w-7 sm:h-8 sm:w-8" />
-            {!sidebarOpen && (
-              <h1 className="text-lg font-bold tracking-tight text-[#111111]">
-                Zona<span className="text-[#EE543D]">Service</span>
-              </h1>
-            )}
-          </button>
+            <PanelLeft className="h-4 w-4" />
+          </Button>
+          <Separator orientation="vertical" className="h-5" />
 
-          {/* Quick Top-Level Workspace switcher in topbar */}
-          {showWorkspaceSwitcher && (
-            <div className="flex items-center p-0.5 bg-[#F6F6F6] rounded-xl border border-neutral-200/80 text-xs">
-              {canAccessAdmin && (
-                <button
-                  type="button"
-                  onClick={() => navigate("/dashboard")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
-                    isAdminWorkspace
-                      ? "bg-[#111318] text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  title="Pindah ke Sub-Dashboard Admin"
-                >
-                  <Briefcase className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Admin</span>
-                </button>
-              )}
-              {canAccessFinance && (
-                <button
-                  type="button"
-                  onClick={() => navigate("/dashboard/finance")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
-                    isFinanceWorkspace
-                      ? "bg-emerald-600 text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  title="Pindah ke Sub-Dashboard Keuangan"
-                >
-                  <DollarSign className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Finance</span>
-                </button>
-              )}
-              {canAccessAds && (
-                <button
-                  type="button"
-                  onClick={() => navigate("/dashboard/ads")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
-                    isAdsWorkspace
-                      ? "bg-violet-600 text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  title="Pindah ke Manajemen Ads Publik"
-                >
-                  <Megaphone className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Ads</span>
-                </button>
-              )}
-              {canAccessCms && (
-                <button
-                  type="button"
-                  onClick={() => navigate("/dashboard/cms")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
-                    isCmsWorkspace
-                      ? "bg-[#EE543D] text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  title="Pindah ke ZONTRA CMS Studio"
-                >
-                  <PenSquare className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">CMS</span>
-                </button>
-              )}
+          {!sidebarOpen && (
+            <div className="flex items-center gap-2 shrink-0">
+              <AppLogo className="h-6 w-6 rounded-md" />
+              <span className="text-sm font-bold tracking-tight text-foreground hidden sm:inline">
+                Zona<span className="text-primary">Service</span>
+              </span>
             </div>
           )}
 
-          {isFinanceWorkspace && (
-            <Badge variant="outline" className="hidden lg:flex border-emerald-500/40 text-emerald-600 bg-emerald-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
-              <DollarSign className="h-3 w-3" /> Sub-Dashboard Finance
+          {isFinanceWorkspace ? (
+            <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
+              <DollarSign className="h-3 w-3" /> Keuangan
             </Badge>
-          )}
-          {isAdsWorkspace && (
-            <Badge variant="outline" className="hidden lg:flex border-violet-500/40 text-violet-600 bg-violet-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
-              <Megaphone className="h-3 w-3" /> Manajemen Ads Publik
+          ) : isAdsWorkspace ? (
+            <Badge variant="outline" className="border-violet-500/40 text-violet-600 bg-violet-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
+              <Megaphone className="h-3 w-3" /> Iklan Publik
             </Badge>
-          )}
-          {isCmsWorkspace && (
-            <Badge variant="outline" className="hidden lg:flex border-[#EE543D]/40 text-[#EE543D] bg-[#EE543D]/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
+          ) : isCmsWorkspace ? (
+            <Badge variant="outline" className="border-primary/40 text-primary bg-primary/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
               <PenSquare className="h-3 w-3" /> CMS Studio
             </Badge>
+          ) : (
+            <span className="text-sm font-medium text-muted-foreground truncate">Operasional</span>
           )}
 
           <div className="flex-1" />
@@ -473,7 +414,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           <NotificationBell />
         </header>
 
-        <main className="flex-1 overflow-auto px-3 py-4 sm:px-4 md:p-6 print:overflow-visible print:p-0 min-w-0">{children}</main>
+        <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8 print:overflow-visible print:p-0 min-w-0">{children}</main>
       </div>
     </div>
   );

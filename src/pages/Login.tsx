@@ -6,6 +6,10 @@ import { LogIn, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { AppLogo } from "@/components/AppLogo";
 import { ForgotPasswordDialog } from "@/components/ForgotPasswordDialog";
 import { getPublicUrl } from "@/lib/appUrls";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import {
   getRateLimitStatus,
   recordRateLimitFailure,
@@ -213,10 +217,8 @@ export default function LoginPage() {
             <form onSubmit={handleLogin} className="space-y-4">
               {/* Identifier */}
               <div className="space-y-1.5">
-                <label htmlFor="identifier" className="text-xs font-medium text-[#111111]">
-                  Email atau Username
-                </label>
-                <input
+                <Label htmlFor="identifier">Email atau Username</Label>
+                <Input
                   id="identifier"
                   type="text"
                   autoComplete="username"
@@ -225,17 +227,14 @@ export default function LoginPage() {
                   placeholder="Masukkan email atau username"
                   required
                   disabled={lockSeconds > 0}
-                  className="w-full h-11 px-4 rounded-xl border border-neutral-200 bg-[#FAFAFA] text-[#111111] placeholder:text-neutral-400 text-sm focus:outline-none focus:bg-white focus:border-[#EE543D] focus:ring-2 focus:ring-[#EE543D]/20 transition-all disabled:opacity-50"
                 />
               </div>
 
               {/* Password */}
               <div className="space-y-1.5">
-                <label htmlFor="password" className="text-xs font-medium text-[#111111]">
-                  Password
-                </label>
+                <Label htmlFor="password">Password</Label>
                 <div className="relative">
-                  <input
+                  <Input
                     id="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
@@ -244,32 +243,30 @@ export default function LoginPage() {
                     placeholder="Masukkan password"
                     required
                     disabled={lockSeconds > 0}
-                    className="w-full h-11 px-4 pr-11 rounded-xl border border-neutral-200 bg-[#FAFAFA] text-[#111111] placeholder:text-neutral-400 text-sm focus:outline-none focus:bg-white focus:border-[#EE543D] focus:ring-2 focus:ring-[#EE543D]/20 transition-all disabled:opacity-50"
+                    className="pr-10"
                   />
-                  <button
+                  <Button
                     type="button"
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-[#111111] transition-colors cursor-pointer"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 text-muted-foreground hover:text-foreground"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label="Tampilkan atau sembunyikan password"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {/* Submit */}
-              <button
-                type="submit"
-                disabled={loading || lockSeconds > 0}
-                className="w-full h-11 mt-2 rounded-xl bg-[#EE543D] hover:bg-[#D9442E] active:scale-[0.99] text-white text-sm font-semibold disabled:opacity-50 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
+              <Button type="submit" disabled={loading || lockSeconds > 0} className="w-full h-10">
                 <LogIn className="h-4 w-4" />
                 {lockSeconds > 0
                   ? `Tunggu ${lockSeconds}s...`
                   : loading
                   ? "Memproses..."
                   : "Login"}
-              </button>
+              </Button>
             </form>
 
             {/* Forgot password */}
@@ -277,8 +274,7 @@ export default function LoginPage() {
               <ForgotPasswordDialog />
             </div>
 
-            {/* Divider */}
-            <div className="my-5 border-t border-neutral-100" />
+            <Separator className="my-5" />
 
             {/* Links */}
             <div className="space-y-2.5 text-center text-xs">

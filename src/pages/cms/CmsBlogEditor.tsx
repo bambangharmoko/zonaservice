@@ -181,12 +181,12 @@ export default function CmsBlogEditor() {
             </Button>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-semibold text-[#111111] tracking-[-0.02em]">
+                <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-[-0.02em]">
                   {isNew ? "Tulis Artikel Baru" : "Edit Artikel Blog"}
                 </h1>
                 <CmsStatusBadge status={status} />
               </div>
-              <p className="text-xs text-[#737373] mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Editor dual-mode (Visual WYSIWYG ↔ Markdown) dengan auto-revisi &amp; penjadwalan.
               </p>
             </div>
@@ -215,7 +215,7 @@ export default function CmsBlogEditor() {
               size="sm"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+              className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {saving ? (
                 <>
@@ -231,14 +231,14 @@ export default function CmsBlogEditor() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center h-64 text-neutral-500">
+          <div className="flex items-center justify-center h-64 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat editor artikel...
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Main Column */}
             <div className="lg:col-span-8 space-y-4">
-              <div className="rounded-2xl border border-neutral-200/80 bg-white p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="blog-title">Judul Artikel</Label>
                   <Input
@@ -252,7 +252,7 @@ export default function CmsBlogEditor() {
                 <div className="space-y-1.5">
                   <Label htmlFor="blog-slug">Slug URL</Label>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-neutral-500 shrink-0">/blog/</span>
+                    <span className="text-xs text-muted-foreground shrink-0">/blog/</span>
                     <Input
                       id="blog-slug"
                       value={slug}
@@ -293,7 +293,7 @@ export default function CmsBlogEditor() {
             {/* Sidebar Column */}
             <div className="lg:col-span-4 space-y-4">
               {/* Publish Card */}
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold">Publikasi &amp; Jadwal</CardTitle>
                 </CardHeader>
@@ -338,13 +338,13 @@ export default function CmsBlogEditor() {
               </Card>
 
               {/* Cover Image */}
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold">Gambar Sampul (16:9 WebP)</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {coverUrl ? (
-                    <div className="relative overflow-hidden rounded-xl border border-neutral-200 aspect-[16/9] bg-[#F6F6F6]">
+                    <div className="relative overflow-hidden rounded-xl border border-border aspect-[16/9] bg-muted/60">
                       <img
                         src={resolveCmsAssetUrl(coverUrl)}
                         alt={coverAlt || title}
@@ -363,7 +363,7 @@ export default function CmsBlogEditor() {
                     <button
                       type="button"
                       onClick={() => setMediaOpen(true)}
-                      className="w-full h-32 rounded-xl border-2 border-dashed border-neutral-300 bg-[#F6F6F6] hover:border-[#EE543D] flex flex-col items-center justify-center gap-1.5 text-neutral-500 text-xs cursor-pointer transition-colors"
+                      className="w-full h-32 rounded-xl border-2 border-dashed border-border bg-muted/60 hover:border-primary flex flex-col items-center justify-center gap-1.5 text-muted-foreground text-xs cursor-pointer transition-colors"
                     >
                       <ImageIcon className="h-5 w-5" />
                       Pilih / Upload Cover WebP
@@ -388,7 +388,7 @@ export default function CmsBlogEditor() {
               </Card>
 
               {/* Taxonomy & Author */}
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold">Kategori, Penulis &amp; Tag</CardTitle>
                 </CardHeader>
@@ -430,7 +430,7 @@ export default function CmsBlogEditor() {
               </Card>
 
               {/* SEO */}
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold">SEO Meta</CardTitle>
                 </CardHeader>
@@ -438,7 +438,7 @@ export default function CmsBlogEditor() {
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-xs">
                       <Label>Meta Title</Label>
-                      <span className="text-neutral-400">{seoTitle.length}/60</span>
+                      <span className="text-muted-foreground">{seoTitle.length}/60</span>
                     </div>
                     <Input
                       value={seoTitle}
@@ -450,7 +450,7 @@ export default function CmsBlogEditor() {
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-xs">
                       <Label>Meta Description</Label>
-                      <span className="text-neutral-400">{seoDescription.length}/160</span>
+                      <span className="text-muted-foreground">{seoDescription.length}/160</span>
                     </div>
                     <Textarea
                       rows={2}
@@ -490,14 +490,14 @@ export default function CmsBlogEditor() {
                 className="w-full max-h-72 object-cover rounded-2xl"
               />
             )}
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111] tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">
               {title || "Judul Artikel"}
             </h1>
-            <p className="text-xs text-[#737373]">
+            <p className="text-xs text-muted-foreground">
               Oleh {authorName || "Tim Zona Service"} • /blog/{slug || "slug"}
             </p>
             <div
-              className="prose prose-neutral max-w-none prose-a:text-[#EE543D]"
+              className="prose prose-neutral max-w-none prose-a:text-primary"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(contentHtml || "") }}
             />
           </article>

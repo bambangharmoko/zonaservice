@@ -5,13 +5,13 @@ import { COST_GUIDES, type CostGuideItem } from "./landingData";
 import { sanitizeClientUrl } from "@/services/cms/cmsService";
 
 interface CostGuidesSectionProps {
-  onAskAi: (prompt: string) => void;
+  onContactSupport: (prompt: string) => void;
   items?: CostGuideItem[];
   heading?: string;
 }
 
 export function CostGuidesSection({
-  onAskAi,
+  onContactSupport,
   items = COST_GUIDES,
   heading = "Panduan Estimasi &\nPerawatan Perangkat",
 }: CostGuidesSectionProps) {
@@ -23,7 +23,7 @@ export function CostGuidesSection({
       window.open(safeUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    onAskAi(guide.prompt);
+    onContactSupport(guide.prompt);
   };
 
   return (
@@ -38,7 +38,7 @@ export function CostGuidesSection({
           <button
             type="button"
             onClick={() =>
-              onAskAi("Berapa estimasi biaya servis dan sparepart di Zona Service Balikpapan?")
+              onContactSupport("Berapa estimasi biaya servis dan sparepart di Zona Service Balikpapan?")
             }
             aria-label="Tanya estimasi biaya ke admin Zona Service"
             className="md:absolute md:right-0 md:top-1/2 md:-translate-y-1/2 shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#111318] text-white flex items-center justify-center hover:bg-[#EE543D] transition-colors shadow-sm cursor-pointer"

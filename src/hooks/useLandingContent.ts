@@ -29,7 +29,7 @@ export const DEFAULT_LANDING_SETTINGS: LandingSettings = {
   tracking_cta_label: "Lacak Service",
   workflow_heading: "Alur Servis di Zona Service",
   workflow_subtitle:
-    "Pantau perbaikan perangkat Anda dengan cepat — mulai dari pelacakan tiket real-time, transparansi garansi, hingga konsultasi AI.",
+    "Pantau perbaikan perangkat Anda dengan cepat — mulai dari pelacakan tiket real-time, transparansi garansi, hingga konsultasi langsung via WhatsApp.",
   workflow_cta_label: "Lacak Service Sekarang",
   faq_heading: "Ada Pertanyaan?\nKami Siap Bantu.",
   faq_subtitle:

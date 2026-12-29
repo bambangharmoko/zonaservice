@@ -62,7 +62,7 @@ export function MediaPickerDialog({
                 type="button"
                 size="sm"
                 onClick={() => setUploadOpen(true)}
-                className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+                className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 <ImagePlus className="h-4 w-4 mr-1.5" />
                 Upload WebP
@@ -75,7 +75,7 @@ export function MediaPickerDialog({
 
           <div className="flex flex-wrap items-center gap-2 py-1">
             <div className="relative flex-1 min-w-[180px]">
-              <Search className="h-4 w-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -90,8 +90,8 @@ export function MediaPickerDialog({
                 onClick={() => setFolder(f)}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize transition-colors cursor-pointer ${
                   folder === f
-                    ? "bg-[#111318] text-white"
-                    : "bg-[#F6F6F6] text-[#555555] hover:bg-neutral-200"
+                    ? "bg-foreground text-background"
+                    : "bg-muted/60 text-muted-foreground hover:bg-neutral-200"
                 }`}
               >
                 {f === "all" ? "Semua" : f}
@@ -101,11 +101,11 @@ export function MediaPickerDialog({
 
           <div className="flex-1 overflow-y-auto min-h-[260px] pr-1">
             {loading ? (
-              <div className="flex items-center justify-center h-48 text-neutral-500">
+              <div className="flex items-center justify-center h-48 text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat media...
               </div>
             ) : items.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 rounded-2xl bg-[#F6F6F6] text-neutral-500 text-sm gap-2">
+              <div className="flex flex-col items-center justify-center h-48 rounded-2xl bg-muted/60 text-muted-foreground text-sm gap-2">
                 <p>Belum ada gambar di folder ini.</p>
                 <Button type="button" size="sm" variant="outline" onClick={() => setUploadOpen(true)} className="rounded-xl">
                   Upload Gambar Pertama
@@ -121,22 +121,22 @@ export function MediaPickerDialog({
                       onSelect(item);
                       onOpenChange(false);
                     }}
-                    className="group text-left rounded-xl border border-neutral-200 overflow-hidden bg-white hover:border-[#EE543D] transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#EE543D]/30"
+                    className="group text-left rounded-xl border border-border overflow-hidden bg-card hover:border-primary transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/25"
                   >
-                    <div className="relative aspect-[4/3] bg-[#F6F6F6] overflow-hidden">
+                    <div className="relative aspect-[4/3] bg-muted/60 overflow-hidden">
                       <img
                         src={resolveCmsAssetUrl(item.thumb_path || item.storage_path)}
                         alt={item.alt_text || item.filename}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                       />
-                      <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-2 right-2 w-6 h-6 rounded-full bg-[#EE543D] text-white flex items-center justify-center shadow">
+                      <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-2 right-2 w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center shadow">
                         <Check className="h-3.5 w-3.5" />
                       </span>
                     </div>
                     <div className="p-2">
-                      <p className="text-[11px] font-medium text-[#111111] truncate">{item.filename}</p>
-                      <p className="text-[10px] text-neutral-400 truncate">
+                      <p className="text-[11px] font-medium text-foreground truncate">{item.filename}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
                         {item.width && item.height ? `${item.width}×${item.height}` : item.folder}
                       </p>
                     </div>

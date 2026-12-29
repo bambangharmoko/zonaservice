@@ -128,27 +128,27 @@ export default function CmsCategories() {
       <div className="max-w-[900px] mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-[#111111] tracking-[-0.02em]">
+            <h1 className="text-2xl font-semibold text-foreground tracking-[-0.02em]">
               Kategori Blog
             </h1>
-            <p className="text-xs sm:text-sm text-[#737373] mt-0.5">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
               Seret untuk mengubah urutan filter kategori di halaman Blog publik.
             </p>
           </div>
           <Button
             onClick={openCreate}
-            className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+            className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="h-4 w-4 mr-1.5" /> Tambah Kategori
           </Button>
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center h-40 text-neutral-500">
+          <div className="flex items-center justify-center h-40 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat kategori...
           </div>
         ) : categories.length === 0 ? (
-          <div className="rounded-2xl border border-neutral-200/80 bg-white p-10 text-center text-sm text-neutral-500">
+          <div className="rounded-2xl border border-border bg-card p-10 text-center text-sm text-muted-foreground">
             Belum ada kategori blog.
           </div>
         ) : (
@@ -156,16 +156,16 @@ export default function CmsCategories() {
             items={categories}
             onReorder={(ids, next) => void handleReorder(ids, next)}
             renderItem={(cat, dragHandle) => (
-              <div className="flex items-center gap-3 p-4 rounded-2xl border border-neutral-200/80 bg-white">
+              <div className="flex items-center gap-3 p-4 rounded-2xl border border-border bg-card">
                 {dragHandle}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-[#111111] truncate">{cat.name}</p>
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F6F6F6] text-neutral-600">
+                    <p className="text-sm font-semibold text-foreground truncate">{cat.name}</p>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted/60 text-muted-foreground">
                       {cat.post_count ?? 0} artikel
                     </span>
                   </div>
-                  <p className="text-xs text-neutral-500 truncate mt-0.5">
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">
                     /{cat.slug} {cat.description ? `• ${cat.description}` : ""}
                   </p>
                 </div>
@@ -232,7 +232,7 @@ export default function CmsCategories() {
             <Button
               disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+              className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {saving ? "Menyimpan..." : "Simpan"}
             </Button>

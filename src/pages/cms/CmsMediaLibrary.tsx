@@ -75,16 +75,16 @@ export default function CmsMediaLibrary() {
       <div className="max-w-[1200px] mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-[#111111] tracking-[-0.02em]">
+            <h1 className="text-2xl font-semibold text-foreground tracking-[-0.02em]">
               Media Library (WebP)
             </h1>
-            <p className="text-xs sm:text-sm text-[#737373] mt-0.5">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
               Unggah gambar dengan crop &amp; kompresi WebP langsung di browser untuk hemat RAM/CPU server.
             </p>
           </div>
           <Button
             onClick={() => setUploadOpen(true)}
-            className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+            className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <ImagePlus className="h-4 w-4 mr-1.5" /> Upload &amp; Crop WebP
           </Button>
@@ -92,12 +92,12 @@ export default function CmsMediaLibrary() {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="h-4 w-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama file atau alt text..."
-              className="pl-9 rounded-xl bg-white"
+              className="pl-9 rounded-xl bg-card"
             />
           </div>
           <div className="flex items-center gap-1.5">
@@ -108,8 +108,8 @@ export default function CmsMediaLibrary() {
                 onClick={() => setFolder(f)}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize transition-colors cursor-pointer ${
                   folder === f
-                    ? "bg-[#111318] text-white"
-                    : "bg-white border border-neutral-200 text-neutral-600 hover:bg-neutral-100"
+                    ? "bg-foreground text-background"
+                    : "bg-card border border-border text-muted-foreground hover:bg-muted"
                 }`}
               >
                 {f === "all" ? "Semua" : f}
@@ -119,11 +119,11 @@ export default function CmsMediaLibrary() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center h-48 text-neutral-500">
+          <div className="flex items-center justify-center h-48 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat media...
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-neutral-200/80 bg-white p-12 text-center text-sm text-neutral-500">
+          <div className="rounded-2xl border border-border bg-card p-12 text-center text-sm text-muted-foreground">
             Belum ada file media di folder ini.
           </div>
         ) : (
@@ -131,9 +131,9 @@ export default function CmsMediaLibrary() {
             {items.map((item) => (
               <div
                 key={item.id}
-                className="rounded-2xl border border-neutral-200/80 bg-white overflow-hidden flex flex-col"
+                className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
               >
-                <div className="aspect-[4/3] bg-[#F6F6F6] overflow-hidden">
+                <div className="aspect-[4/3] bg-muted/60 overflow-hidden">
                   <img
                     src={resolveCmsAssetUrl(item.thumb_path || item.storage_path)}
                     alt={item.alt_text || item.filename}
@@ -144,8 +144,8 @@ export default function CmsMediaLibrary() {
                 </div>
                 <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
                   <div className="space-y-1">
-                    <p className="text-xs font-semibold text-[#111111] truncate">{item.filename}</p>
-                    <p className="text-[11px] text-neutral-400">
+                    <p className="text-xs font-semibold text-foreground truncate">{item.filename}</p>
+                    <p className="text-[11px] text-muted-foreground">
                       {item.width && item.height ? `${item.width}×${item.height}px • ` : ""}
                       {formatBytes(item.size_bytes)} • {item.folder}
                     </p>

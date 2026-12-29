@@ -4,14 +4,14 @@ import { Plus, X } from "lucide-react";
 import { FAQ_ITEMS, type FaqItem } from "./landingData";
 
 interface FaqSectionProps {
-  onAskAi: (prompt: string) => void;
+  onContactSupport: (prompt: string) => void;
   items?: FaqItem[];
   heading?: string;
   subtitle?: string;
 }
 
 export function FaqSection({
-  onAskAi,
+  onContactSupport,
   items = FAQ_ITEMS,
   heading = "Ada Pertanyaan?\nKami Siap Bantu.",
   subtitle = "Temukan informasi lengkap seputar pelacakan servis, garansi toko, dan estimasi perbaikan laptop maupun PC desktop Anda.",
@@ -24,7 +24,7 @@ export function FaqSection({
     const trimmed = question.trim();
     const prompt =
       trimmed || "Halo Zona Service, saya punya pertanyaan seputar servis laptop/PC.";
-    onAskAi(prompt);
+    onContactSupport(prompt);
     setQuestion("");
   };
 

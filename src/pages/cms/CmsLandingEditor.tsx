@@ -281,17 +281,17 @@ export default function CmsLandingEditor() {
       <div className="max-w-[1200px] mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-[#111111] tracking-[-0.02em]">
+            <h1 className="text-2xl font-semibold text-foreground tracking-[-0.02em]">
               Studio Landing Page
             </h1>
-            <p className="text-xs sm:text-sm text-[#737373] mt-0.5">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
               Seret ikon pegangan (⋮⋮) untuk mengurutkan item, atur status Draft/Scheduled/Published, dan pantau riwayat revisi.
             </p>
           </div>
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center h-48 text-neutral-500">
+          <div className="flex items-center justify-center h-48 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin mr-2" /> Memuat konten landing page...
           </div>
         ) : (
@@ -308,7 +308,7 @@ export default function CmsLandingEditor() {
 
             {/* Tab: Hero & Headings */}
             <TabsContent value="settings">
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="flex flex-row items-center justify-between gap-3">
                   <CardTitle className="text-base">Hero, Heading Section &amp; Footer</CardTitle>
                   <div className="flex items-center gap-2">
@@ -331,7 +331,7 @@ export default function CmsLandingEditor() {
                       size="sm"
                       disabled={savingSettings}
                       onClick={() => void handleSaveSetting("landing_settings")}
-                      className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+                      className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
                     >
                       <Save className="h-4 w-4 mr-1.5" />
                       {savingSettings ? "Menyimpan..." : "Simpan"}
@@ -347,7 +347,7 @@ export default function CmsLandingEditor() {
                       placeholder="Servis Laptop & PC Balikpapan | Zona Service — Lacak Tiket Servis"
                       className="rounded-xl"
                     />
-                    <p className="text-[11px] text-neutral-500">Ideal 50–60 karakter untuk judul hasil pencarian Google.</p>
+                    <p className="text-[11px] text-muted-foreground">Ideal 50–60 karakter untuk judul hasil pencarian Google.</p>
                   </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <Label>SEO Meta Description (opsional)</Label>
@@ -358,7 +358,7 @@ export default function CmsLandingEditor() {
                       placeholder="Zona Service Balikpapan — layanan servis laptop, PC, dan printer terpercaya..."
                       className="rounded-xl"
                     />
-                    <p className="text-[11px] text-neutral-500">Ideal 140–160 karakter untuk deskripsi hasil pencarian Google.</p>
+                    <p className="text-[11px] text-muted-foreground">Ideal 140–160 karakter untuk deskripsi hasil pencarian Google.</p>
                   </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <Label>Judul Hero Utama</Label>
@@ -489,7 +489,7 @@ export default function CmsLandingEditor() {
 
             {/* Tab: Store Info */}
             <TabsContent value="store">
-              <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+              <Card className="rounded-2xl border-border shadow-none">
                 <CardHeader className="flex flex-row items-center justify-between gap-3">
                   <CardTitle className="text-base">Informasi Toko &amp; Google Maps</CardTitle>
                   <div className="flex items-center gap-2">
@@ -512,7 +512,7 @@ export default function CmsLandingEditor() {
                       size="sm"
                       disabled={savingSettings}
                       onClick={() => void handleSaveSetting("store_info")}
-                      className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+                      className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
                     >
                       <Save className="h-4 w-4 mr-1.5" /> Simpan
                     </Button>
@@ -566,25 +566,25 @@ export default function CmsLandingEditor() {
                 .sort((a, b) => a.sort_order - b.sort_order);
               return (
                 <TabsContent key={section} value={section}>
-                  <Card className="rounded-2xl border-neutral-200/80 shadow-none">
+                  <Card className="rounded-2xl border-border shadow-none">
                     <CardHeader className="flex flex-row items-center justify-between gap-3">
                       <div>
                         <CardTitle className="text-base">{label}</CardTitle>
-                        <p className="text-xs text-neutral-500 mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5">
                           {sectionItems.length} item • Seret untuk mengubah urutan tampilan
                         </p>
                       </div>
                       <Button
                         size="sm"
                         onClick={() => openCreateItem(section)}
-                        className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+                        className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
                       >
                         <Plus className="h-4 w-4 mr-1.5" /> Tambah {label}
                       </Button>
                     </CardHeader>
                     <CardContent>
                       {sectionItems.length === 0 ? (
-                        <div className="rounded-xl bg-[#F6F6F6] p-8 text-center text-sm text-neutral-500">
+                        <div className="rounded-xl bg-muted/60 p-8 text-center text-sm text-muted-foreground">
                           Belum ada item di section {label}.
                         </div>
                       ) : (
@@ -592,25 +592,25 @@ export default function CmsLandingEditor() {
                           items={sectionItems}
                           onReorder={(ids, next) => void handleReorder(section, ids, next)}
                           renderItem={(item, dragHandle) => (
-                            <div className="flex items-center gap-3 p-3 rounded-xl border border-neutral-200/80 bg-white">
+                            <div className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card">
                               {dragHandle}
                               {item.image_url && (
                                 <img
                                   src={resolveCmsAssetUrl(item.image_url)}
                                   alt={item.image_alt || item.title}
-                                  className="w-12 h-12 rounded-lg object-cover shrink-0 bg-[#F6F6F6]"
+                                  className="w-12 h-12 rounded-lg object-cover shrink-0 bg-muted/60"
                                   loading="lazy"
                                   decoding="async"
                                 />
                               )}
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <p className="text-sm font-medium text-[#111111] truncate">
+                                  <p className="text-sm font-medium text-foreground truncate">
                                     {item.title}
                                   </p>
                                   <CmsStatusBadge status={item.status} />
                                 </div>
-                                <p className="text-xs text-neutral-500 truncate mt-0.5">
+                                <p className="text-xs text-muted-foreground truncate mt-0.5">
                                   {section === "nav_link"
                                     ? String(item.meta?.href || "")
                                     : item.body || item.subtitle || item.slug}
@@ -631,7 +631,7 @@ export default function CmsLandingEditor() {
                                   }
                                   title="Riwayat revisi"
                                 >
-                                  <History className="h-4 w-4 text-neutral-500" />
+                                  <History className="h-4 w-4 text-muted-foreground" />
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -835,8 +835,8 @@ export default function CmsLandingEditor() {
                         }
                         className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs cursor-pointer ${
                           itemForm.meta.accentBg === sw.bg
-                            ? "border-[#111318] font-semibold"
-                            : "border-neutral-200"
+                            ? "border-foreground font-semibold"
+                            : "border-border"
                         }`}
                       >
                         <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: sw.bg }} />
@@ -855,7 +855,7 @@ export default function CmsLandingEditor() {
             <Button
               disabled={savingItem}
               onClick={() => void handleSaveItem()}
-              className="rounded-xl bg-[#EE543D] hover:bg-[#D9442E] text-white"
+              className="rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {savingItem ? "Menyimpan..." : "Simpan Item"}
             </Button>
