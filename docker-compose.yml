@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: docker.io/library/postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-zontra}
@@ -15,7 +15,7 @@ services:
       retries: 10
 
   migrate:
-    image: postgres:17-alpine
+    image: docker.io/library/postgres:17-alpine
     depends_on:
       db:
         condition: service_healthy

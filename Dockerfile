@@ -1,4 +1,4 @@
-FROM oven/bun:1.2 AS build
+FROM docker.io/oven/bun:1.2 AS build
 
 WORKDIR /app
 
@@ -9,7 +9,7 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM caddy:2-alpine
+FROM docker.io/library/caddy:2-alpine
 
 COPY --from=build /app/dist /srv
 COPY Caddyfile /etc/caddy/Caddyfile
