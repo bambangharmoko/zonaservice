@@ -9,6 +9,7 @@ import { OrderStatusActionBar } from "@/components/orders/OrderStatusActionBar";
 import { OrderTimelineCard } from "@/components/orders/OrderTimelineCard";
 import { OrderStockSearchModal } from "@/components/orders/OrderStockSearchModal";
 import { OrderUtilityModals } from "@/components/orders/OrderUtilityModals";
+import { TicketEmailLogCard } from "@/components/orders/TicketEmailLogCard";
 
 export default function OrderDetailPage() {
   const detail = useOrderDetail();
@@ -50,6 +51,7 @@ export default function OrderDetailPage() {
         <OrderEstimationSection detail={detail} />
         <OrderStatusActionBar detail={detail} />
         <OrderTimelineCard detail={detail} />
+        <TicketEmailLogCard orderId={detail.order.id} />
       </div>
 
       <OrderStockSearchModal detail={detail} />

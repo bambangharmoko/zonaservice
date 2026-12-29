@@ -95,6 +95,14 @@ Public read endpoints include `Cache-Control: public, max-age=60, stale-while-re
 |---|---|---|---|
 | GET | `/api/v1/audit-logs` | owner | Query `page` (1–10000, default 1), `limit` (1–100, default 25), `method` (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `q`/`path` (max 200 chars), `user_id` (UUID), `status` (100–599), `spam` (`true`/`false`), `from`, `to` (ISO timestamps; `from <= to`). Invalid values return `400` (`BAD_REQUEST` from handler, `VALIDATION_ERROR` from Elysia schema). Returns `{ data: { items, total, page, limit }, error: null }`, newest first (tie-breaker `id DESC`); items include sanitized `query`, `params`, `request_body` and `spam`/`request_count` metadata. Admin UI: **Audit Logs** (`/dashboard/audit-logs`, Owner only). |
 
+### Email Logs (`/api/v1/email-logs`)
+Customer ticket-progress emails are enqueued automatically by DB trigger on every `service_orders.status` change. If `customer_email` is empty the log is marked `skipped`; failed/skipped deliveries can be retried from the ticket detail page (retry resolves the current `service_orders.customer_email` when recipient was empty). Old email logs are purged hourly beyond `EMAIL_LOG_RETENTION_DAYS` (default 180).
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/api/v1/email-logs` | approved staff | Query `order_id` (UUID, optional), `limit` (1–100, default 50). Returns `{ data: { items }, error: null }` newest first with recipient, status key, subject, status (`pending/sending/sent/failed/skipped`), provider, attempts, last_error, timestamps. |
+| POST | `/api/v1/email-logs/:id/retry` | approved staff | Re-sends a failed/skipped log via configured SMTP/Resend; returns updated log. `409 EMAIL_NOT_RETRYABLE` if pending/sending/sent; `404` if not found. |
+
 ### Ops
 `GET /api/v1/health` → `{ ok, service, timestamp }`.
 `GET /sitemap.xml` → public XML sitemap generated from landing `/`, `/blog`, and all published/due-scheduled CMS blog posts using `PUBLIC_SITE_URL`.

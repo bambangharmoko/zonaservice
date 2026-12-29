@@ -31,7 +31,7 @@ export function ForgotPasswordDialog() {
 
       setOtpCode("");
       setStep("verify");
-      toast.success("OTP reset password dikirim ke email otorisasi Owner.");
+      toast.success("OTP reset password dikirim ke email otorisasi Owner. Cek Inbox atau folder Spam.");
     } catch (error) {
       console.error("request reset OTP error:", error);
       toast.error(error instanceof Error ? error.message : "Gagal mengirim email OTP");
@@ -130,6 +130,10 @@ export function ForgotPasswordDialog() {
 
           {step === "verify" && (
             <>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+                Email OTP sudah dikirim ke email otorisasi Owner. Jika belum terlihat di Inbox, cek folder{" "}
+                <strong>Spam / Junk</strong>.
+              </div>
               <p className="text-sm text-muted-foreground">
                 Masukkan kode OTP yang diberikan oleh Owner. Hubungi Owner via WhatsApp atau langsung untuk mendapatkan kode otorisasi.
               </p>

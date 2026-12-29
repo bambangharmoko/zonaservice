@@ -919,6 +919,46 @@ async function listAuditLogs(
   }
 }
 
+async function listEmailLogs(
+  params: { order_id?: string; limit?: number } = {},
+  options?: { signal?: AbortSignal }
+) {
+  try {
+    const qs = new URLSearchParams();
+    if (params.order_id) qs.set("order_id", params.order_id);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    const res = await apiFetch(`/api/v1/email-logs${query ? `?${query}` : ""}`, {
+      signal: options?.signal,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.error) {
+      return { data: null, error: toApiError(json, res.status, "Gagal memuat log email") };
+    }
+    return { data: json?.data ?? null, error: null as ApiError | null };
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      return { data: null, error: { message: "Aborted", name: "AbortError" } as any };
+    }
+    return { data: null, error: { message: err?.message || "Failed to fetch", code: "NETWORK" } as ApiError };
+  }
+}
+
+async function retryEmailLog(id: string) {
+  try {
+    const res = await apiFetch(`/api/v1/email-logs/${encodeURIComponent(id)}/retry`, {
+      method: "POST",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.error) {
+      return { data: null, error: toApiError(json, res.status, "Gagal mengirim ulang email") };
+    }
+    return { data: json?.data ?? null, error: null as ApiError | null };
+  } catch (err: any) {
+    return { data: null, error: { message: err?.message || "Failed to fetch", code: "NETWORK" } as ApiError };
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Public client object                                                */
 /* ------------------------------------------------------------------ */
@@ -927,6 +967,10 @@ export const api = {
   auth,
   auditLogs: {
     list: listAuditLogs,
+  },
+  emailLogs: {
+    list: listEmailLogs,
+    retry: retryEmailLog,
   },
   from(table: string) {
     return new QueryBuilder(table);

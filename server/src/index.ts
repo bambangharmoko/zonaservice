@@ -12,6 +12,8 @@ import { functionRoutes, runStaleReminder } from "./routes/functions";
 import { cmsRoutes, promoteDueScheduledCms } from "./routes/cms";
 import { seoRoutes } from "./routes/seo";
 import { auditRoutes } from "./routes/audit";
+import { emailLogRoutes } from "./routes/emailLogs";
+import { processEmailQueue, purgeOldEmailLogs } from "./emailNotifications";
 import { auditHooks, purgeOldAuditLogs } from "./audit";
 import {
   handleClientMessage,
@@ -54,6 +56,7 @@ const app = new Elysia()
           { name: "Functions" },
           { name: "CMS" },
           { name: "Audit" },
+          { name: "Email" },
           { name: "Ops" },
         ],
       },
@@ -85,6 +88,7 @@ const app = new Elysia()
   .use(cmsRoutes)
   .use(seoRoutes)
   .use(auditRoutes)
+  .use(emailLogRoutes)
   .get("/uploads/:bucket/*", ({ params, set }: any) => {
     return serveUpload(String(params.bucket || ""), String(params["*"] || ""), set);
   })
@@ -116,11 +120,13 @@ await startDbListener();
 let schedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let cmsSchedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let auditSchedulerTimer: ReturnType<typeof setTimeout> | null = null;
+let emailSchedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let schedulerStopped = false;
 if (process.env.ENABLE_SCHEDULER !== "false") {
   const STALE_INTERVAL_MS = 15 * 60 * 1000;
   const CMS_INTERVAL_MS = 60 * 1000;
   const AUDIT_PURGE_INTERVAL_MS = 60 * 60 * 1000;
+  const EMAIL_QUEUE_INTERVAL_MS = 15 * 1000;
   const runWithLock = async () => {
     try {
       await sql.begin(async (tx) => {
@@ -158,7 +164,15 @@ if (process.env.ENABLE_SCHEDULER !== "false") {
           deleted += count;
           if (count < 5000) break;
         }
-        if (deleted > 0) console.info("[Scheduler] Audit retention purge:", { deleted });
+        let emailDeleted = 0;
+        for (let i = 0; i < 10; i += 1) {
+          const count = await purgeOldEmailLogs(tx as unknown as Db, config.emailLogRetentionDays, 5000);
+          emailDeleted += count;
+          if (count < 5000) break;
+        }
+        if (deleted > 0 || emailDeleted > 0) {
+          console.info("[Scheduler] Retention purge:", { audit_logs: deleted, email_logs: emailDeleted });
+        }
       });
     } catch (err) {
       console.error("[Scheduler] Audit retention purge failed:", err);
@@ -185,9 +199,25 @@ if (process.env.ENABLE_SCHEDULER !== "false") {
       if (!schedulerStopped) scheduleAuditPurge(AUDIT_PURGE_INTERVAL_MS);
     }, delayMs);
   };
+  const runEmailQueue = async () => {
+    try {
+      const res = await processEmailQueue(10);
+      if (res.processed > 0) console.info("[Scheduler] Email queue:", res);
+    } catch (err) {
+      console.error("[Scheduler] Email queue failed:", err);
+    }
+  };
+  const scheduleEmailQueue = (delayMs: number) => {
+    emailSchedulerTimer = setTimeout(async () => {
+      if (schedulerStopped) return;
+      await runEmailQueue();
+      if (!schedulerStopped) scheduleEmailQueue(EMAIL_QUEUE_INTERVAL_MS);
+    }, delayMs);
+  };
   scheduleStale(STALE_INTERVAL_MS);
   scheduleCms(CMS_INTERVAL_MS);
   scheduleAuditPurge(AUDIT_PURGE_INTERVAL_MS);
+  scheduleEmailQueue(5_000);
 }
 
 const server = app.listen({ port: config.port, maxRequestBodySize: config.maxRequestBodySize });
@@ -198,6 +228,7 @@ const shutdown = async () => {
   if (schedulerTimer) clearTimeout(schedulerTimer);
   if (cmsSchedulerTimer) clearTimeout(cmsSchedulerTimer);
   if (auditSchedulerTimer) clearTimeout(auditSchedulerTimer);
+  if (emailSchedulerTimer) clearTimeout(emailSchedulerTimer);
   await server.stop();
   await closeDb();
   process.exit(0);

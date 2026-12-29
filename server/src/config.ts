@@ -26,6 +26,7 @@ export const config = {
   maxRequestBodySize: Number(process.env.MAX_REQUEST_BODY_BYTES || 12 * 1024 * 1024),
   publicSiteUrl: (process.env.PUBLIC_SITE_URL || "https://zonaservice.id").replace(/\/+$/, ""),
   auditRetentionDays: Math.max(1, Math.floor(Number(process.env.AUDIT_RETENTION_DAYS) || 180)),
+  emailLogRetentionDays: Math.max(1, Math.floor(Number(process.env.EMAIL_LOG_RETENTION_DAYS) || 180)),
   allowLegacyRefreshBody: process.env.ALLOW_LEGACY_REFRESH_BODY === "true",
 };
 
