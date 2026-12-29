@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 import {
   assertCurrentUserIsTechnician,
   buildDocumentPrefix,
@@ -48,16 +48,16 @@ export const invoiceService = {
   // ─── Invoices (POS) ───
   async getInvoices(): Promise<FinanceInvoice[]> {
     try {
-      const invoices = await runSupabaseQuery(async () =>
-        supabase
+      const invoices = await runApiQuery(async () =>
+        api
           .from("finance_invoices" as any)
           .select("*")
           .order("created_at", { ascending: false })
       );
 
       if (invoices && invoices.length > 0) {
-        const items = await runSupabaseQuery(async () =>
-          supabase.from("finance_invoice_items" as any).select("*")
+        const items = await runApiQuery(async () =>
+          api.from("finance_invoice_items" as any).select("*")
         ).catch(() => [] as any[]);
 
         const itemsMap = (items || []).reduce((acc: any, it: any) => {
@@ -175,7 +175,7 @@ export const invoiceService = {
     const codes: Array<string | null | undefined> = [];
 
     try {
-      const { data } = await supabase
+      const { data } = await api
         .from("finance_invoices" as any)
         .select("invoice_number")
         .ilike("invoice_number", `${prefix}%`);
@@ -290,7 +290,7 @@ export const invoiceService = {
     let resolvedCreatorId = payload.created_by || null;
     if (!resolvedCreatorId) {
       try {
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         resolvedCreatorId = authData?.user?.id || null;
       } catch {}
     }
@@ -372,7 +372,7 @@ export const invoiceService = {
     let prefetchedOrderData: any = null;
     if (payload.ticket_id) {
       try {
-        const { data: orderData } = await supabase
+        const { data: orderData } = await api
           .from("service_orders")
           .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
           .eq("id", payload.ticket_id)
@@ -477,7 +477,7 @@ export const invoiceService = {
 
     invoiceRecord.items = invoiceItems;
 
-    // 3. Persist to Supabase if available
+    // 3. Persist to server if available
     try {
       const insertInvoicePayload: Record<string, any> = {
         invoice_number,
@@ -521,7 +521,7 @@ export const invoiceService = {
         author_name: invoiceRecord.author_name,
       };
 
-      let { data: dbInv, error: invErr } = await supabase
+      let { data: dbInv, error: invErr } = await api
         .from("finance_invoices" as any)
         .insert([insertInvoicePayload])
         .select()
@@ -553,7 +553,7 @@ export const invoiceService = {
         if (/warranty_notes/i.test(invErr.message || "")) {
           delete fallbackPayload.warranty_notes;
         }
-        const retryCat = await supabase
+        const retryCat = await api
           .from("finance_invoices" as any)
           .insert([fallbackPayload])
           .select()
@@ -581,7 +581,7 @@ export const invoiceService = {
           notes: invoiceRecord.notes,
           created_by: resolvedCreatorId,
         };
-        const retry = await supabase
+        const retry = await api
           .from("finance_invoices" as any)
           .insert([legacyPayload])
           .select()
@@ -605,7 +605,7 @@ export const invoiceService = {
           quantity: it.quantity,
           subtotal: it.subtotal,
         }));
-        const { error: itemInsertErr } = await supabase
+        const { error: itemInsertErr } = await api
           .from("finance_invoice_items" as any)
           .insert(fullItemsToInsert);
         if (itemInsertErr) {
@@ -618,7 +618,7 @@ export const invoiceService = {
             quantity: it.quantity,
             subtotal: it.subtotal,
           }));
-          await supabase.from("finance_invoice_items" as any).insert(legacyItems);
+          await api.from("finance_invoice_items" as any).insert(legacyItems);
         }
       }
     } catch {
@@ -649,7 +649,7 @@ export const invoiceService = {
         const orderData =
           prefetchedOrderData ||
           (
-            await supabase
+            await api
               .from("service_orders")
               .select("id, ticket_number, status, unit_checks, warranty_duration, warranty_notes, created_by")
               .eq("id", payload.ticket_id)
@@ -680,7 +680,7 @@ export const invoiceService = {
         };
 
         // Otomatis ubah status tiket ke "Close" dan simpan masa garansi
-        await supabase
+        await api
           .from("service_orders")
           .update({
             status: "Close" as any,
@@ -694,11 +694,11 @@ export const invoiceService = {
           .eq("id", payload.ticket_id);
 
         // Catat riwayat status di service_updates
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         const actorId = authData?.user?.id || orderData?.created_by;
         const expiryFormatted = warrantyExpiry ? new Date(warrantyExpiry).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "";
         if (actorId) {
-          await supabase.from("service_updates").insert({
+          await api.from("service_updates").insert({
             order_id: payload.ticket_id,
             status: "Close" as any,
             description: `Nota lunas diterbitkan oleh Finance (No. Nota: ${invoiceRecord.invoice_number}). Unit telah diambil & status ditutup. ${
@@ -710,7 +710,7 @@ export const invoiceService = {
           });
         }
       } catch (err) {
-        console.warn("Failed to mark service order as invoiced & Close in Supabase:", err);
+        console.warn("Failed to mark service order as invoiced & Close in server:", err);
       }
 
       // Also mark local ticket cache
@@ -732,7 +732,7 @@ export const invoiceService = {
     if (payload.quotation_id) {
       const invoicedAt = now.toISOString();
       try {
-        const { error: qErr } = await supabase
+        const { error: qErr } = await api
           .from("finance_quotations" as any)
           .update({
             status: "invoiced",
@@ -746,7 +746,7 @@ export const invoiceService = {
           .eq("id", payload.quotation_id);
 
         if (qErr && /is_converted|is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(qErr.message || "")) {
-          const { error: qErrFallback } = await supabase
+          const { error: qErrFallback } = await api
             .from("finance_quotations" as any)
             .update({
               status: "invoiced",
@@ -758,7 +758,7 @@ export const invoiceService = {
             })
             .eq("id", payload.quotation_id);
           if (qErrFallback) {
-            await supabase
+            await api
               .from("finance_quotations" as any)
               .update({
                 status: "invoiced",
@@ -768,7 +768,7 @@ export const invoiceService = {
           }
         }
       } catch (err) {
-        console.warn("Failed to mark quotation as invoiced in Supabase:", err);
+        console.warn("Failed to mark quotation as invoiced in server:", err);
       }
 
       const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
@@ -796,7 +796,7 @@ export const invoiceService = {
     setLocal(STORAGE_KEYS.INVOICES, [invoiceRecord, ...localInvoices]);
 
     // 8. Broadcast push notification for Struk / Invoice issuance
-    void supabase.functions
+    void api.functions
       .invoke("notify-staff-update", {
         body: {
           action: "finance_event",
@@ -838,7 +838,7 @@ export const invoiceService = {
     let actorId: string | null = userId || null;
     if (!actorId) {
       try {
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         actorId = authData?.user?.id || null;
       } catch {
         actorId = null;
@@ -866,7 +866,7 @@ export const invoiceService = {
     // 2. If invoice was from a ticket, restore ticket status back to "Siap diAmbil" and reset warranty countdown
     if (invoice.ticket_id) {
       try {
-        const { data: orderData } = await supabase
+        const { data: orderData } = await api
           .from("service_orders")
           .select("id, unit_checks, created_by")
           .eq("id", invoice.ticket_id)
@@ -883,7 +883,7 @@ export const invoiceService = {
           _warranty_expiry: null,
         };
 
-        await supabase
+        await api
           .from("service_orders")
           .update({
             status: "Siap diAmbil" as any,
@@ -892,10 +892,10 @@ export const invoiceService = {
           })
           .eq("id", invoice.ticket_id);
 
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         const actorId = authData?.user?.id || orderData?.created_by;
         if (actorId) {
-          await supabase.from("service_updates").insert({
+          await api.from("service_updates").insert({
             order_id: invoice.ticket_id,
             status: "Siap diAmbil" as any,
             description: `Nota pembayaran ${invoice.invoice_number} dibatalkan (Void) oleh Finance. Status tiket dikembalikan ke Siap diAmbil dan hitung mundur garansi di-reset.`,
@@ -903,7 +903,7 @@ export const invoiceService = {
           });
         }
       } catch (err) {
-        console.warn("Failed to unmark ticket invoice status in Supabase:", err);
+        console.warn("Failed to unmark ticket invoice status in server:", err);
       }
 
       // Also revert local ticket cache
@@ -925,7 +925,7 @@ export const invoiceService = {
         const matchField = targetQuoteId ? "id" : "quotation_number";
         const matchVal = targetQuoteId || targetQuoteNo;
         if (matchVal) {
-          const { error: revErr } = await supabase
+          const { error: revErr } = await api
             .from("finance_quotations" as any)
             .update({
               status: "approved",
@@ -939,7 +939,7 @@ export const invoiceService = {
             .eq(matchField, matchVal);
 
           if (revErr && /is_converted|is_invoiced|invoice_id|invoice_number|invoiced_at/i.test(revErr.message || "")) {
-            await supabase
+            await api
               .from("finance_quotations" as any)
               .update({ status: "approved", updated_at: now })
               .eq(matchField, matchVal);
@@ -970,9 +970,9 @@ export const invoiceService = {
       );
     }
 
-    // 3. Update status in Supabase
+    // 3. Update status in server
     try {
-      await supabase
+      await api
         .from("finance_invoices" as any)
         .update({
           status: "void",
@@ -1002,7 +1002,7 @@ export const invoiceService = {
     setLocal(STORAGE_KEYS.INVOICES, updatedInvoices);
 
     // 5. Notify staff & technician about voided invoice/struk
-    void supabase.functions
+    void api.functions
       .invoke("notify-staff-update", {
         body: {
           action: "finance_event",
@@ -1056,7 +1056,7 @@ export const invoiceService = {
     let actorId: string | null = userId || null;
     if (!actorId) {
       try {
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         actorId = authData?.user?.id || null;
       } catch {
         actorId = null;
@@ -1119,7 +1119,7 @@ export const invoiceService = {
     };
 
     try {
-      await supabase
+      await api
         .from("finance_invoices" as any)
         .update({
           customer_name: updatedRecord.customer_name,
@@ -1138,9 +1138,9 @@ export const invoiceService = {
         })
         .eq("id", id);
 
-      await supabase.from("finance_invoice_items" as any).delete().eq("invoice_id", id);
+      await api.from("finance_invoice_items" as any).delete().eq("invoice_id", id);
       if (updatedItems.length > 0) {
-        await supabase.from("finance_invoice_items" as any).insert(
+        await api.from("finance_invoice_items" as any).insert(
           updatedItems.map((it) => ({
             invoice_id: id,
             product_id: it.product_id,
@@ -1154,13 +1154,13 @@ export const invoiceService = {
       }
 
       if (existing.ticket_id && existing.status === "paid") {
-        await supabase
+        await api
           .from("service_orders")
           .update({ final_cost: grand_total })
           .eq("id", existing.ticket_id);
       }
     } catch (err) {
-      console.warn("Supabase updateInvoice failed, saving to localStorage:", err);
+      console.warn("server updateInvoice failed, saving to localStorage:", err);
     }
 
     setLocal(
@@ -1264,7 +1264,7 @@ export const invoiceService = {
 
       let savedInvoice: FinanceInvoice | null = null;
       try {
-        let { data, error } = await supabase
+        let { data, error } = await api
           .from("finance_invoices" as any)
           .insert([invoiceInsert])
           .select()
@@ -1272,7 +1272,7 @@ export const invoiceService = {
 
         if (error && /source_type|source_ref_key/i.test(error.message || "")) {
           const { source_type: _st, source_ref_key: _srk, ...legacyInsert } = invoiceInsert;
-          const retry = await supabase
+          const retry = await api
             .from("finance_invoices" as any)
             .insert([legacyInsert])
             .select()
@@ -1304,7 +1304,7 @@ export const invoiceService = {
           unit: "pcs",
         }));
 
-        const { data: insertedItemsData } = await supabase
+        const { data: insertedItemsData } = await api
           .from("finance_invoice_items" as any)
           .insert(itemRows)
           .select();

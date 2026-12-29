@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery } from "@/lib/resilientFetch";
 import {
   isEmployeeSalaryConfigured,
   mapStaffRoleToPosition,
@@ -39,20 +39,20 @@ export function formatPayrollCloudError(err: any, fallbackMsg: string): Error {
   }
   if (code === "42P01" || /relation .* does not exist|PGRST205/i.test(msg)) {
     return new Error(
-      "Tabel penggajian belum tersedia di Supabase Cloud. Jalankan migrasi SQL penggajian terbaru di Supabase SQL Editor."
+      "Tabel penggajian belum tersedia di server Cloud. Jalankan migrasi SQL penggajian terbaru di server SQL Editor."
     );
   }
   if (code === "42703" || /column .* does not exist/i.test(msg)) {
     return new Error(
-      "Skema kolom penggajian di Supabase belum lengkap. Jalankan file migrasi SQL 20261220120000_payroll_cloud_sync_and_rpc.sql."
+      "Skema kolom penggajian di server belum lengkap. Jalankan file migrasi SQL 20261220120000_payroll_cloud_sync_and_rpc.sql."
     );
   }
   if (code === "23505") {
-    return new Error("Data duplikat terdeteksi di database cloud Supabase.");
+    return new Error("Data duplikat terdeteksi di database cloud server.");
   }
   if (code === "22P02") {
     return new Error(
-      "Referensi ID tidak valid untuk database Supabase. Muat ulang halaman agar data tersinkron dengan cloud."
+      "Referensi ID tidak valid untuk database server. Muat ulang halaman agar data tersinkron dengan cloud."
     );
   }
   if (err instanceof Error && msg) {
@@ -306,11 +306,11 @@ export function mergeStaffAccountsWithEmployees(
 }
 
 export const payrollService = {
-  // ─── Master Karyawan (100% Supabase Cloud-Authoritative) ───
+  // ─── Master Karyawan (100% server Cloud-Authoritative) ───
   async syncStaffAccounts(): Promise<FinanceEmployee[]> {
     // 1. Primary path: authoritative SECURITY DEFINER Postgres RPC (works cleanly for both Owner & Finance)
     try {
-      const { data: rpcRows, error: rpcError } = await supabase.rpc(
+      const { data: rpcRows, error: rpcError } = await api.rpc(
         "sync_and_list_finance_employees" as any
       );
       if (!rpcError && Array.isArray(rpcRows)) {
@@ -324,7 +324,7 @@ export const payrollService = {
       ) {
         throw formatPayrollCloudError(
           rpcError,
-          "Gagal menyinkronkan Master Karyawan dengan Supabase"
+          "Gagal menyinkronkan Master Karyawan dengan server"
         );
       }
     } catch (err: any) {
@@ -338,14 +338,14 @@ export const payrollService = {
       }
     }
 
-    // 2. Fallback path if RPC is not yet deployed: query finance_employees directly from Supabase
-    const baseData = await runSupabaseQuery(async () =>
-      supabase
+    // 2. Fallback path if RPC is not yet deployed: query finance_employees directly from server
+    const baseData = await runApiQuery(async () =>
+      api
         .from("finance_employees" as any)
         .select("*")
         .order("kode_karyawan", { ascending: true })
     ).catch((err) => {
-      throw formatPayrollCloudError(err, "Gagal membaca Master Karyawan dari Supabase");
+      throw formatPayrollCloudError(err, "Gagal membaca Master Karyawan dari server");
     });
 
     const baseEmployees = ((baseData || []) as any[]).map(normalizeEmployeeRow);
@@ -353,8 +353,8 @@ export const payrollService = {
     // Best-effort client sync for Owner (when profiles/user_roles SELECT is permitted)
     try {
       const [profilesRes, rolesRes] = await Promise.all([
-        supabase.from("profiles").select("id, full_name, email, is_approved, requested_role"),
-        supabase.from("user_roles").select("user_id, role"),
+        api.from("profiles").select("id, full_name, email, is_approved, requested_role"),
+        api.from("user_roles").select("user_id, role"),
       ]);
 
       const profilesData = profilesRes?.data as any[] | null;
@@ -380,7 +380,7 @@ export const payrollService = {
         );
 
         if (toInsert.length > 0) {
-          const { error: upsertErr } = await supabase
+          const { error: upsertErr } = await api
             .from("finance_employees" as any)
             .upsert(
               toInsert.map((item) => ({
@@ -392,27 +392,27 @@ export const payrollService = {
           if (upsertErr) {
             throw formatPayrollCloudError(
               upsertErr,
-              "Gagal menyimpan sinkronisasi akun karyawan ke Supabase"
+              "Gagal menyimpan sinkronisasi akun karyawan ke server"
             );
           }
         }
 
         for (const upd of toUpdate) {
-          const { error: updErr } = await supabase
+          const { error: updErr } = await api
             .from("finance_employees" as any)
             .update({ ...upd.updates, updated_at: new Date().toISOString() })
             .eq("id", upd.id);
           if (updErr) {
             throw formatPayrollCloudError(
               updErr,
-              "Gagal memperbarui sinkronisasi akun karyawan di Supabase"
+              "Gagal memperbarui sinkronisasi akun karyawan di server"
             );
           }
         }
 
         if (toInsert.length > 0 || toUpdate.length > 0) {
-          const refreshed = await runSupabaseQuery(async () =>
-            supabase
+          const refreshed = await runApiQuery(async () =>
+            api
               .from("finance_employees" as any)
               .select("*")
               .order("kode_karyawan", { ascending: true })
@@ -465,17 +465,17 @@ export const payrollService = {
       updated_at: now,
     };
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("finance_employees" as any)
       .insert([insertRow])
       .select()
       .single();
 
     if (error) {
-      throw formatPayrollCloudError(error, "Gagal menambahkan karyawan ke Supabase");
+      throw formatPayrollCloudError(error, "Gagal menambahkan karyawan ke server");
     }
     if (!data) {
-      throw new Error("Server Supabase tidak mengembalikan data karyawan baru.");
+      throw new Error("Server server tidak mengembalikan data karyawan baru.");
     }
 
     return normalizeEmployeeRow(data);
@@ -521,7 +521,7 @@ export const payrollService = {
     if (updates.nama !== undefined) cleanUpdates.nama = updates.nama.trim();
     if (updates.posisi !== undefined) cleanUpdates.posisi = updates.posisi.trim();
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("finance_employees" as any)
       .update(cleanUpdates)
       .eq("id", id)
@@ -529,7 +529,7 @@ export const payrollService = {
       .single();
 
     if (error) {
-      throw formatPayrollCloudError(error, "Gagal menyimpan perubahan gaji/karyawan ke Supabase");
+      throw formatPayrollCloudError(error, "Gagal menyimpan perubahan gaji/karyawan ke server");
     }
     if (!data) {
       throw new Error("Pembaruan tidak tersimpan (data karyawan tidak ditemukan atau diblokir RLS).");
@@ -546,7 +546,7 @@ export const payrollService = {
       );
     }
 
-    const { error } = await supabase
+    const { error } = await api
       .from("finance_employees" as any)
       .delete()
       .eq("id", id);
@@ -557,15 +557,15 @@ export const payrollService = {
           "Karyawan sudah memiliki riwayat penggajian di database. Nonaktifkan status karyawan saja."
         );
       }
-      throw formatPayrollCloudError(error, "Gagal menghapus karyawan dari Supabase");
+      throw formatPayrollCloudError(error, "Gagal menghapus karyawan dari server");
     }
   },
 
-  // ─── Penggajian Bulanan (100% Supabase Cloud-Authoritative) ───
+  // ─── Penggajian Bulanan (100% server Cloud-Authoritative) ───
   async getPayrollEntries(periodeBulan?: string): Promise<FinancePayrollEntry[]> {
     try {
-      const data = await runSupabaseQuery(async () => {
-        let query = supabase
+      const data = await runApiQuery(async () => {
+        let query = api
           .from("finance_payroll_entries" as any)
           .select("*")
           .order("periode_bulan", { ascending: false })
@@ -577,7 +577,7 @@ export const payrollService = {
       });
       return ((data || []) as any[]).map(normalizePayrollRow);
     } catch (err: any) {
-      throw formatPayrollCloudError(err, "Gagal membaca data penggajian dari Supabase");
+      throw formatPayrollCloudError(err, "Gagal membaca data penggajian dari server");
     }
   },
 
@@ -656,7 +656,7 @@ export const payrollService = {
         .filter((e) => e.expense_id !== syncedExpense.id)
         .map((e) => e.id);
       if (idsToLink.length > 0) {
-        await supabase
+        await api
           .from("finance_payroll_entries" as any)
           .update({ expense_id: syncedExpense.id, updated_at: new Date().toISOString() })
           .in("id", idsToLink)
@@ -749,24 +749,24 @@ export const payrollService = {
     const savedEntries: FinancePayrollEntry[] = [];
 
     if (toInsert.length > 0) {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("finance_payroll_entries" as any)
         .upsert(toInsert, { onConflict: "employee_id,periode_bulan" })
         .select();
 
       if (error) {
-        throw formatPayrollCloudError(error, "Gagal menyimpan data penggajian ke Supabase");
+        throw formatPayrollCloudError(error, "Gagal menyimpan data penggajian ke server");
       }
       if (!data || data.length === 0) {
         throw new Error(
-          "Server Supabase tidak mengembalikan konfirmasi data penggajian yang tersimpan."
+          "Server server tidak mengembalikan konfirmasi data penggajian yang tersimpan."
         );
       }
       savedEntries.push(...((data as any[]).map(normalizePayrollRow)));
     }
 
     for (const upd of toUpdate) {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("finance_payroll_entries" as any)
         .update(upd.payload)
         .eq("id", upd.id)
@@ -774,7 +774,7 @@ export const payrollService = {
         .single();
 
       if (error) {
-        throw formatPayrollCloudError(error, "Gagal memperbarui data penggajian di Supabase");
+        throw formatPayrollCloudError(error, "Gagal memperbarui data penggajian di server");
       }
       if (!data) {
         throw new Error("Gagal memperbarui data penggajian: entri tidak ditemukan di cloud.");
@@ -807,7 +807,7 @@ export const payrollService = {
       updated_at: now,
     };
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("finance_payroll_entries" as any)
       .update(merged)
       .eq("id", id)
@@ -815,7 +815,7 @@ export const payrollService = {
       .single();
 
     if (error) {
-      throw formatPayrollCloudError(error, "Gagal memperbarui status/nominal gaji di Supabase");
+      throw formatPayrollCloudError(error, "Gagal memperbarui status/nominal gaji di server");
     }
     if (!data) {
       throw new Error("Data penggajian tidak ditemukan di database cloud.");
@@ -830,13 +830,13 @@ export const payrollService = {
     const all = await this.getPayrollEntries();
     const target = all.find((p) => p.id === id);
 
-    const { error } = await supabase
+    const { error } = await api
       .from("finance_payroll_entries" as any)
       .delete()
       .eq("id", id);
 
     if (error) {
-      throw formatPayrollCloudError(error, "Gagal menghapus data penggajian dari Supabase");
+      throw formatPayrollCloudError(error, "Gagal menghapus data penggajian dari server");
     }
 
     if (target?.periode_bulan) {

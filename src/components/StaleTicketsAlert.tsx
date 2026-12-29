@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import {
@@ -46,7 +46,7 @@ export function StaleTicketsAlert() {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const activeStatuses = ["Diterima", "Diagnosa", "Disetujui Pelanggan", "Menunggu Sparepart", "Perbaikan"] as const;
 
-    const { data: rawOrders } = await supabase
+    const { data: rawOrders } = await api
       .from("service_orders")
       .select("id, ticket_number, customer_name, status, updated_at, assigned_technician")
       .is("deleted_at", null)
@@ -67,7 +67,7 @@ export function StaleTicketsAlert() {
     const techIds = [...new Set(orders.filter(o => o.assigned_technician).map(o => o.assigned_technician!))];
     let techMap: Record<string, string> = {};
     if (techIds.length > 0) {
-      const { data: profiles } = await supabase
+      const { data: profiles } = await api
         .from("profiles")
         .select("id, full_name")
         .in("id", techIds);
@@ -108,7 +108,7 @@ export function StaleTicketsAlert() {
 
     setSending(prev => new Set(prev).add(order.id));
 
-    const { error } = await supabase.functions.invoke("notify-staff-update", {
+    const { error } = await api.functions.invoke("notify-staff-update", {
       body: {
         order_id: order.id,
         updated_by: user.id,

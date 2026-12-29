@@ -1,15 +1,15 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 
 export async function assertCurrentUserIsTechnician(): Promise<void> {
-  const { data: authData } = await supabase.auth.getUser();
+  const { data: authData } = await api.auth.getUser();
   const uid = authData?.user?.id;
   if (!uid) {
     throw new Error(
       "Akses Ditolak: Sesi tidak valid. Hanya role Teknisi yang diizinkan memperbarui progres pengerjaan tiket servis."
     );
   }
-  const { data: roleRows, error } = await supabase
+  const { data: roleRows, error } = await api
     .from("user_roles")
     .select("role")
     .eq("user_id", uid);
@@ -35,14 +35,14 @@ export async function assertCurrentUserCanEditTicketEstimation(): Promise<{
   isOwner: boolean;
   isTechnician: boolean;
 }> {
-  const { data: authData } = await supabase.auth.getUser();
+  const { data: authData } = await api.auth.getUser();
   const uid = authData?.user?.id;
   if (!uid) {
     throw new Error(
       "Akses Ditolak: Sesi tidak valid. Silakan login kembali."
     );
   }
-  const { data: roleRows, error } = await supabase
+  const { data: roleRows, error } = await api
     .from("user_roles")
     .select("role")
     .eq("user_id", uid);
@@ -937,8 +937,8 @@ export async function resolveActorIdentities(
 
   try {
     const [profilesRes, rolesRes] = await Promise.allSettled([
-      supabase.from("profiles").select("id, full_name, username, requested_role").in("id", uniqueIds),
-      supabase.from("user_roles").select("user_id, role").in("user_id", uniqueIds),
+      api.from("profiles").select("id, full_name, username, requested_role").in("id", uniqueIds),
+      api.from("user_roles").select("user_id, role").in("user_id", uniqueIds),
     ]);
 
     const roleByUser: Record<string, string[]> = {};

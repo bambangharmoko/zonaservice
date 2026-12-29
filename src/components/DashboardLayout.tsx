@@ -18,6 +18,10 @@ import {
   Wifi,
   Megaphone,
   Wallet,
+  Globe,
+  Tags,
+  Image as ImageIcon,
+  PenSquare,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -35,7 +39,6 @@ const adminNavItems = [
   { label: "Kelola Tiket Service", path: "/dashboard/closed-tickets", icon: Archive, roles: ["owner"] as const },
   { label: "Kelola Pelanggan", path: "/dashboard/customers", icon: Users, roles: ["owner", "admin", "finance"] as const },
   { label: "Kelola User", path: "/dashboard/users", icon: Users, roles: ["owner"] as const },
-  { label: "Pelatihan AI", path: "/dashboard/ai-training", icon: Sparkles, roles: ["owner"] as const },
 ];
 
 const financeNavItems = [
@@ -50,6 +53,14 @@ const financeNavItems = [
 
 const adsNavItems = [
   { label: "Manajemen Iklan Publik", path: "/dashboard/ads", icon: Megaphone, roles: ["owner", "admin", "finance"] as const },
+];
+
+const cmsNavItems = [
+  { label: "Ringkasan CMS", path: "/dashboard/cms", icon: LayoutDashboard, roles: ["owner", "admin"] as const },
+  { label: "Landing Page", path: "/dashboard/cms/landing", icon: Globe, roles: ["owner", "admin"] as const },
+  { label: "Artikel Blog", path: "/dashboard/cms/blog", icon: FileText, roles: ["owner", "admin"] as const },
+  { label: "Kategori Blog", path: "/dashboard/cms/categories", icon: Tags, roles: ["owner", "admin"] as const },
+  { label: "Media Library", path: "/dashboard/cms/media", icon: ImageIcon, roles: ["owner", "admin"] as const },
 ];
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
@@ -74,7 +85,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    (window as any).sidebarOpen = sidebarOpen;
+    (window as Window & { sidebarOpen?: boolean }).sidebarOpen = sidebarOpen;
   }, [sidebarOpen]);
 
   useEffect(() => {
@@ -115,22 +126,29 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   const canAccessAdmin = hasRole("owner") || hasRole("admin") || hasRole("finance");
   const canAccessFinance = hasRole("owner") || hasRole("finance");
   const canAccessAds = hasRole("owner") || hasRole("admin") || hasRole("finance");
-  const showWorkspaceSwitcher = canAccessAdmin || canAccessFinance || canAccessAds;
+  const canAccessCms = hasRole("owner") || hasRole("admin");
+  const showWorkspaceSwitcher = canAccessAdmin || canAccessFinance || canAccessAds || canAccessCms;
 
   const isFinanceWorkspace = location.pathname.startsWith("/dashboard/finance");
   const isAdsWorkspace = location.pathname.startsWith("/dashboard/ads") || location.pathname === "/ads";
-  const isAdminWorkspace = !isFinanceWorkspace && !isAdsWorkspace;
+  const isCmsWorkspace = location.pathname.startsWith("/dashboard/cms");
+  const isAdminWorkspace = !isFinanceWorkspace && !isAdsWorkspace && !isCmsWorkspace;
 
   const currentNavItems = isFinanceWorkspace
     ? financeNavItems
     : isAdsWorkspace
     ? adsNavItems
+    : isCmsWorkspace
+    ? cmsNavItems
     : adminNavItems;
   const filteredNav = currentNavItems.filter((item) =>
     item.roles.some((role) => hasRole(role))
   );
   const workspaceItemCount =
-    (canAccessAdmin ? 1 : 0) + (canAccessFinance ? 1 : 0) + (canAccessAds ? 1 : 0);
+    (canAccessAdmin ? 1 : 0) +
+    (canAccessFinance ? 1 : 0) +
+    (canAccessAds ? 1 : 0) +
+    (canAccessCms ? 1 : 0);
 
   return (
     <div className="min-h-screen flex bg-background print:min-h-0 print:bg-transparent print:block">
@@ -148,27 +166,40 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
         )}
       >
         <div className="p-4 border-b border-sidebar-border">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-extrabold tracking-tight bg-gradient-to-br from-primary to-blue-600 bg-clip-text text-transparent">
-              Zona Service
+          <div className="flex items-center gap-2.5">
+            <AppLogo className="h-7 w-7 rounded-lg shrink-0" />
+            <h1 className="text-lg font-bold tracking-tight text-white">
+              Zona<span className="text-[#FF7F6B]">Service</span>
             </h1>
           </div>
-          <p className="text-[10px] leading-tight text-sidebar-foreground/60 mt-0.5">ZONTRA — Zona Tracking &amp; Real-Time Application</p>
+          <p className="text-[10px] leading-tight text-sidebar-foreground/55 mt-1">
+            ZONTRA — Operational &amp; CMS Studio
+          </p>
         </div>
 
-        {/* Top-Level Workspace Switcher: Admin, Finance, Ads (hidden for Teknisi) */}
+        {/* Top-Level Workspace Switcher: Admin, Finance, Ads, CMS (hidden for Teknisi) */}
         {showWorkspaceSwitcher && (
-          <div className="p-3 pb-2 border-b border-sidebar-border/60">
+          <div className="p-3 pb-2.5 border-b border-sidebar-border/60">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 mb-1.5 px-1 flex items-center justify-between">
               <span>Ruang Kerja</span>
-              <span className="text-[9px] font-normal lowercase bg-sidebar-accent px-1.5 py-0.5 rounded text-sidebar-foreground/70">
-                {isFinanceWorkspace ? "keuangan" : isAdsWorkspace ? "iklan publik" : "operasional"}
+              <span className="text-[9px] font-normal lowercase bg-sidebar-accent px-1.5 py-0.5 rounded-full text-sidebar-foreground/75">
+                {isFinanceWorkspace
+                  ? "keuangan"
+                  : isAdsWorkspace
+                  ? "iklan publik"
+                  : isCmsWorkspace
+                  ? "cms studio"
+                  : "operasional"}
               </span>
             </div>
             <div
               className={cn(
-                "grid p-1 bg-sidebar-accent/60 rounded-lg border border-sidebar-border text-[11px] font-medium gap-1",
-                workspaceItemCount === 3 ? "grid-cols-3" : workspaceItemCount === 2 ? "grid-cols-2" : "grid-cols-1"
+                "grid p-1 bg-sidebar-accent/60 rounded-xl border border-sidebar-border text-[11px] font-medium gap-1",
+                workspaceItemCount >= 4 || workspaceItemCount === 2
+                  ? "grid-cols-2"
+                  : workspaceItemCount === 3
+                  ? "grid-cols-3"
+                  : "grid-cols-1"
               )}
             >
               {canAccessAdmin && (
@@ -179,9 +210,9 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     if (window.innerWidth < 768) setSidebarOpen(false);
                   }}
                   className={cn(
-                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    "py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 min-w-0 cursor-pointer",
                     isAdminWorkspace
-                      ? "bg-primary text-primary-foreground shadow-sm font-semibold"
+                      ? "bg-white text-[#111318] shadow-sm font-semibold"
                       : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
                   )}
                 >
@@ -197,7 +228,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     if (window.innerWidth < 768) setSidebarOpen(false);
                   }}
                   className={cn(
-                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    "py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 min-w-0 cursor-pointer",
                     isFinanceWorkspace
                       ? "bg-emerald-600 text-white shadow-sm font-semibold"
                       : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
@@ -215,7 +246,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     if (window.innerWidth < 768) setSidebarOpen(false);
                   }}
                   className={cn(
-                    "py-1.5 px-1 rounded-md transition-all text-center flex items-center justify-center gap-1 min-w-0",
+                    "py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 min-w-0 cursor-pointer",
                     isAdsWorkspace
                       ? "bg-violet-600 text-white shadow-sm font-semibold"
                       : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
@@ -223,6 +254,24 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 >
                   <Megaphone className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Ads</span>
+                </button>
+              )}
+              {canAccessCms && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate("/dashboard/cms");
+                    if (window.innerWidth < 768) setSidebarOpen(false);
+                  }}
+                  className={cn(
+                    "py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 min-w-0 cursor-pointer",
+                    isCmsWorkspace
+                      ? "bg-[#EE543D] text-white shadow-sm font-semibold"
+                      : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                  )}
+                >
+                  <PenSquare className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">CMS</span>
                 </button>
               )}
             </div>
@@ -236,6 +285,8 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 ? location.pathname === "/dashboard"
                 : item.path === "/dashboard/finance"
                 ? location.pathname === "/dashboard/finance"
+                : item.path === "/dashboard/cms"
+                ? location.pathname === "/dashboard/cms"
                 : location.pathname.startsWith(item.path);
             return (
               <Link
@@ -243,13 +294,15 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 to={item.path}
                 onClick={() => setSidebarOpen(window.innerWidth >= 768 ? sidebarOpen : false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
+                  "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors",
                   isActive
                     ? isFinanceWorkspace
-                      ? "bg-emerald-600/20 text-emerald-400 font-semibold"
+                      ? "bg-emerald-600/20 text-emerald-300 font-semibold"
                       : isAdsWorkspace
-                      ? "bg-violet-600/20 text-violet-400 font-semibold"
-                      : "bg-sidebar-accent text-sidebar-primary"
+                      ? "bg-violet-600/20 text-violet-300 font-semibold"
+                      : isCmsWorkspace
+                      ? "bg-[#EE543D]/20 text-[#FF8F7D] font-semibold"
+                      : "bg-white/10 text-white font-semibold"
                     : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 )}
               >
@@ -290,23 +343,23 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           >
             <AppLogo className="h-7 w-7 sm:h-8 sm:w-8" />
             {!sidebarOpen && (
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight bg-gradient-to-br from-primary to-blue-600 bg-clip-text text-transparent">
-                Zona Service
+              <h1 className="text-lg font-bold tracking-tight text-[#111111]">
+                Zona<span className="text-[#EE543D]">Service</span>
               </h1>
             )}
           </button>
 
           {/* Quick Top-Level Workspace switcher in topbar */}
           {showWorkspaceSwitcher && (
-            <div className="flex items-center p-0.5 bg-muted/60 rounded-lg border border-border/60 text-xs">
+            <div className="flex items-center p-0.5 bg-[#F6F6F6] rounded-xl border border-neutral-200/80 text-xs">
               {canAccessAdmin && (
                 <button
                   type="button"
                   onClick={() => navigate("/dashboard")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
                     isAdminWorkspace
-                      ? "bg-primary text-primary-foreground shadow-sm"
+                      ? "bg-[#111318] text-white shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                   title="Pindah ke Sub-Dashboard Admin"
@@ -320,7 +373,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => navigate("/dashboard/finance")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
                     isFinanceWorkspace
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -336,7 +389,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => navigate("/dashboard/ads")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5",
+                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
                     isAdsWorkspace
                       ? "bg-violet-600 text-white shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -347,17 +400,38 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                   <span className="hidden sm:inline">Ads</span>
                 </button>
               )}
+              {canAccessCms && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard/cms")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 cursor-pointer",
+                    isCmsWorkspace
+                      ? "bg-[#EE543D] text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Pindah ke ZONTRA CMS Studio"
+                >
+                  <PenSquare className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">CMS</span>
+                </button>
+              )}
             </div>
           )}
 
           {isFinanceWorkspace && (
-            <Badge variant="outline" className="hidden lg:flex border-emerald-500/40 text-emerald-500 bg-emerald-500/10 text-[11px] gap-1 px-2.5 py-0.5">
+            <Badge variant="outline" className="hidden lg:flex border-emerald-500/40 text-emerald-600 bg-emerald-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
               <DollarSign className="h-3 w-3" /> Sub-Dashboard Finance
             </Badge>
           )}
           {isAdsWorkspace && (
-            <Badge variant="outline" className="hidden lg:flex border-violet-500/40 text-violet-500 bg-violet-500/10 text-[11px] gap-1 px-2.5 py-0.5">
+            <Badge variant="outline" className="hidden lg:flex border-violet-500/40 text-violet-600 bg-violet-500/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
               <Megaphone className="h-3 w-3" /> Manajemen Ads Publik
+            </Badge>
+          )}
+          {isCmsWorkspace && (
+            <Badge variant="outline" className="hidden lg:flex border-[#EE543D]/40 text-[#EE543D] bg-[#EE543D]/10 text-[11px] gap-1 px-2.5 py-0.5 rounded-full">
+              <PenSquare className="h-3 w-3" /> CMS Studio
             </Badge>
           )}
 

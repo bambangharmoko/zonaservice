@@ -28,8 +28,8 @@ vi.mock("@/components/BarcodeScanner", () => ({
   BarcodeScanner: () => null,
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
+vi.mock("@/integrations/api/client", () => ({
+  api: {
     from: () => {
       const builder: any = {
         select: () => builder,

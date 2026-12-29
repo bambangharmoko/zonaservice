@@ -1,0 +1,73 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zontra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zontra}
+      POSTGRES_DB: ${POSTGRES_DB:-zontra}
+    volumes:
+      - zontra_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zontra} -d ${POSTGRES_DB:-zontra}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-zontra}
+    volumes:
+      - ./db/migrations:/migrations:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h db -U ${POSTGRES_USER:-zontra} -d ${POSTGRES_DB:-zontra} -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());" || exit 1;
+        for f in /migrations/*.sql; do
+          name=$$(basename "$$f");
+          applied=$$(psql -h db -U ${POSTGRES_USER:-zontra} -d ${POSTGRES_DB:-zontra} -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$$name'");
+          if [ "$$applied" = "1" ]; then echo "Skipping $$name"; continue; fi;
+          echo "Applying $$name";
+          psql -h db -U ${POSTGRES_USER:-zontra} -d ${POSTGRES_DB:-zontra} -v ON_ERROR_STOP=1 -f "$$f" || exit 1;
+          psql -h db -U ${POSTGRES_USER:-zontra} -d ${POSTGRES_DB:-zontra} -v ON_ERROR_STOP=1 -c "INSERT INTO public.schema_migrations (name) VALUES ('$$name')" || exit 1;
+        done
+    restart: "no"
+
+  api:
+    build:
+      context: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-zontra}:${POSTGRES_PASSWORD:-zontra}@db:5432/${POSTGRES_DB:-zontra}
+      PORT: 3001
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      UPLOAD_DIR: /app/uploads
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      OWNER_AUTH_EMAIL: ${OWNER_AUTH_EMAIL:-bambanghrmko@gmail.com}
+      RESEND_FROM: ${RESEND_FROM:-ZONTRA - Zona Service <onboarding@resend.dev>}
+    volumes:
+      - zontra_uploads:/app/uploads
+
+  web:
+    build:
+      context: .
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8088}:8088"   # guest landing + tracking
+      - "127.0.0.1:${ADMIN_PORT:-8089}:8089" # admin dashboard
+
+volumes:
+  zontra_pgdata:
+  zontra_uploads:

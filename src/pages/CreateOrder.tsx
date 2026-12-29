@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { validateSafeImageFile } from "@/lib/security";
 import { Input } from "@/components/ui/input";
@@ -449,16 +449,17 @@ const uploadOrderPhotos = async (orderId: string, orderPhotos: PhotoFile[]) => {
   // Note: photos are already compressed in handlePhotoUpload, no need to compress again.
   await Promise.all(
     orderPhotos.map(async (photo) => {
-      const extension = photo.file.name.split(".").pop() || "jpg";
-      const filePath = `${orderId}/${photo.label}-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
-      const { error: uploadError } = await supabase.storage.from("unit-photos").upload(filePath, photo.file, {
+      const extension = (photo.file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const safeLabel = photo.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "foto";
+      const filePath = `${orderId}/${safeLabel}-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+      const { error: uploadError } = await api.storage.from("unit-photos").upload(filePath, photo.file, {
         contentType: photo.file.type || "image/jpeg",
       });
 
       if (uploadError) throw new Error(`Upload foto ${photo.label} gagal: ${uploadError.message}`);
 
-      const { data: urlData } = supabase.storage.from("unit-photos").getPublicUrl(filePath);
-      const { error: photoError } = await supabase.from("service_photos").insert({
+      const { data: urlData } = api.storage.from("unit-photos").getPublicUrl(filePath);
+      const { error: photoError } = await api.from("service_photos").insert({
         order_id: orderId,
         photo_url: urlData.publicUrl,
         label: photo.label,
@@ -874,7 +875,7 @@ export default function CreateOrderPage() {
   useEffect(() => {
     const loadCustomers = async () => {
       try {
-        const { data } = await supabase
+        const { data } = await api
           .from("saved_customers")
           .select("id, customer_name, nama_perusahaan, customer_phone, customer_email")
           .order("created_at", { ascending: false })
@@ -955,7 +956,7 @@ export default function CreateOrderPage() {
     try {
       const q = query.trim();
       // Search by ticket_number, customer_phone, OR customer_name with status = 'Close'
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("service_orders")
         .select("id, ticket_number, customer_name, customer_phone, customer_email, device_type, device_brand, device_model, device_password, service_type, status, created_at, unit_condition, damage_description, unit_accessories, serial_number, assigned_technician, unit_checks")
         .or(`ticket_number.ilike.%${q}%,customer_phone.ilike.%${q}%,customer_name.ilike.%${q}%`)
@@ -970,7 +971,7 @@ export default function CreateOrderPage() {
       const techIds = [...new Set(rawResults.map((r: any) => r.assigned_technician).filter(Boolean))];
       let techMap: Record<string, string> = {};
       if (techIds.length > 0) {
-        const { data: staffData } = await supabase.rpc("get_staff_identities", { _user_ids: techIds });
+        const { data: staffData } = await api.rpc("get_staff_identities", { _user_ids: techIds });
         if (staffData) {
           staffData.forEach((s: any) => {
             techMap[s.user_id] = s.full_name + (s.username ? ` (@${s.username})` : "");
@@ -1333,12 +1334,12 @@ export default function CreateOrderPage() {
         const payload = buildOrderPayload(unit, orderId);
 
         const { data: createData, error: orderError } = await withTimeout(
-          supabase.functions.invoke("create-service-order", { body: payload }),
+          api.functions.invoke("create-service-order", { body: payload }),
           REQUEST_TIMEOUT_MS,
           "Pembuatan tiket memakan waktu terlalu lama. Periksa koneksi internet lalu coba lagi.",
         );
 
-        // supabase.functions.invoke: on non-2xx, 'error' is a FunctionsHttpError and 'data' is null.
+        // api.functions.invoke: on non-2xx, 'error' is a FunctionsHttpError and 'data' is null.
         // The real error JSON body is inside error.context.json() — we parse it here.
         if (orderError) {
           let serverMsg = orderError.message;
@@ -1362,7 +1363,7 @@ export default function CreateOrderPage() {
         }
 
         // Trigger push notification to Technicians, Finance, Owner, & other Admins for new ticket
-        supabase.functions
+        api.functions
           .invoke("notify-staff-update", {
             body: {
               order_id: createdOrder.id,
@@ -1388,7 +1389,7 @@ export default function CreateOrderPage() {
         }
         if (Object.keys(custUpdates).length > 0) {
           const { error: updateCustomerError } = await withTimeout(
-            supabase.from("saved_customers").update(custUpdates).eq("id", selectedCustomerId),
+            api.from("saved_customers").update(custUpdates).eq("id", selectedCustomerId),
             REQUEST_TIMEOUT_MS,
             CREATE_ORDER_ERROR_MESSAGE,
           );
@@ -1398,7 +1399,7 @@ export default function CreateOrderPage() {
 
       if (form.rememberCustomer) {
         const { error: saveCustomerError } = await withTimeout(
-          supabase.from("saved_customers").insert({
+          api.from("saved_customers").insert({
             customer_name: form.customerName,
             nama_perusahaan: (form.customerCompany || "").trim() || null,
             customer_phone: form.customerPhone,

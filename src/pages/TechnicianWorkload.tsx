@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,7 @@ import { User, Wrench, ChevronRight, ArrowLeft, Clock, CheckCircle, AlertTriangl
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
-import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { runApiQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface TechData {
   id: string;
@@ -35,9 +35,9 @@ export default function TechnicianWorkload() {
 
   const fetchData = useCallback(async () => {
     try {
-      const techRoles = await runSupabaseQuery(
+      const techRoles = await runApiQuery(
         () =>
-          supabase
+          api
             .from("user_roles")
             .select("user_id")
             .eq("role", "technician"),
@@ -48,9 +48,9 @@ export default function TechnicianWorkload() {
 
       let profiles: { id: string; full_name: string; username: string | null }[] = [];
       if (techIds.length > 0) {
-        const profilesData = await runSupabaseQuery(
+        const profilesData = await runApiQuery(
           () =>
-            supabase
+            api
               .from("profiles")
               .select("id, full_name, username")
               .in("id", techIds),
@@ -59,9 +59,9 @@ export default function TechnicianWorkload() {
         profiles = profilesData || [];
       }
 
-      const orders = await runSupabaseQuery(
+      const orders = await runApiQuery(
         () =>
-          supabase
+          api
             .from("service_orders")
             .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, status, assigned_technician, updated_at, damage_description, unit_condition, service_type")
             .in("status", ACTIVE_STATUSES)
@@ -111,7 +111,7 @@ export default function TechnicianWorkload() {
   }, [fetchData]);
 
   const buildWorkloadChannel = useCallback(
-    () => supabase
+    () => api
       .channel("workload-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, fetchData),
     [fetchData],
@@ -125,7 +125,7 @@ export default function TechnicianWorkload() {
     if (!user?.id) return;
     setSendingReminderId(orderId);
     try {
-      const { data, error } = await supabase.functions.invoke("notify-staff-update", {
+      const { data, error } = await api.functions.invoke("notify-staff-update", {
         body: {
           order_id: orderId,
           action: "stale_reminder",
@@ -145,7 +145,7 @@ export default function TechnicianWorkload() {
   const sendAllStaleReminders = async () => {
     setSendingAllReminders(true);
     try {
-      const { data, error } = await supabase.functions.invoke("cron-stale-reminder");
+      const { data, error } = await api.functions.invoke("cron-stale-reminder");
       if (error) throw error;
       if (data?.stale_tickets > 0) {
         toast.success(`Pengingat berhasil dikirim ke ${data.technicians_notified} teknisi (${data.stale_tickets} tiket tertunda)!`);

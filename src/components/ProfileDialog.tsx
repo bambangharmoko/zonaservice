@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ export function ProfileDialog() {
     if (open && user) {
       setFullName(profile?.full_name || "");
       // Fetch username
-      supabase
+      api
         .from("profiles")
         .select("username")
         .eq("id", user.id)
@@ -43,7 +43,7 @@ export function ProfileDialog() {
 
     try {
       // Update profile data
-      const { error: profileErr } = await supabase
+      const { error: profileErr } = await api
         .from("profiles")
         .update({ full_name: fullName, username: username || null })
         .eq("id", user.id);
@@ -59,7 +59,7 @@ export function ProfileDialog() {
         }
 
         // Verify old password by re-signing in
-        const { error: signInErr } = await supabase.auth.signInWithPassword({
+        const { error: signInErr } = await api.auth.signInWithPassword({
           email: profile?.email || "",
           password: oldPassword,
         });
@@ -70,14 +70,14 @@ export function ProfileDialog() {
           return;
         }
 
-        const { error: pwErr } = await supabase.auth.updateUser({ password: newPassword });
+        const { error: pwErr } = await api.auth.updateUser({ password: newPassword });
         if (pwErr) throw pwErr;
       }
 
       toast.success("Profil berhasil diperbarui!");
       setOpen(false);
-    } catch (err: any) {
-      toast.error("Gagal: " + err.message);
+    } catch (err: unknown) {
+      toast.error("Gagal: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setSaving(false);
     }

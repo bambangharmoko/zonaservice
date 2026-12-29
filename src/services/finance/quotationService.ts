@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 import {
   assertCurrentUserIsTechnician,
   buildDocumentPrefix,
@@ -45,8 +45,8 @@ export const quotationService = {
   // ─── Quotations (Penawaran Resmi Corporate / Instansi) ───
   async getQuotations(): Promise<FinanceQuotation[]> {
     try {
-      const quotes = await runSupabaseQuery(async () =>
-        supabase
+      const quotes = await runApiQuery(async () =>
+        api
           .from("finance_quotations" as any)
           .select("*")
           .order("created_at", { ascending: false })
@@ -57,8 +57,8 @@ export const quotationService = {
           setLocal(STORAGE_KEYS.QUOTATIONS, []);
           return [];
         }
-        const items = await runSupabaseQuery(async () =>
-          supabase.from("finance_quotation_items" as any).select("*")
+        const items = await runApiQuery(async () =>
+          api.from("finance_quotation_items" as any).select("*")
         ).catch(() => [] as any[]);
 
         const itemsMap = (items || []).reduce((acc: any, it: any) => {
@@ -161,7 +161,7 @@ export const quotationService = {
     const codes: Array<string | null | undefined> = [];
 
     try {
-      const { data } = await supabase
+      const { data } = await api
         .from("finance_quotations" as any)
         .select("quotation_number")
         .ilike("quotation_number", `${prefix}%`);
@@ -193,8 +193,8 @@ export const quotationService = {
   async getServiceOrdersForQuotation(): Promise<any[]> {
     try {
       const [ordersData, activeMap] = await Promise.all([
-        runSupabaseQuery(async () =>
-          supabase
+        runApiQuery(async () =>
+          api
             .from("service_orders")
             .select("*")
             .is("deleted_at", null)
@@ -371,7 +371,7 @@ export const quotationService = {
       updated_at: isoNow,
     };
 
-    // Attempt Supabase insert
+    // Attempt server insert
     try {
       const insertHeader: any = {
         quotation_number,
@@ -410,7 +410,7 @@ export const quotationService = {
         created_by: payload.created_by || null,
       };
 
-      let { data, error } = await supabase
+      let { data, error } = await api
         .from("finance_quotations" as any)
         .insert([insertHeader])
         .select()
@@ -434,7 +434,7 @@ export const quotationService = {
         delete insertHeader.customer_id;
         if (insertHeader.ticket_number == null) insertHeader.ticket_number = "";
         if (insertHeader.device_info == null) insertHeader.device_info = "Pengadaan Barang & Komponen";
-        const retry = await supabase
+        const retry = await api
           .from("finance_quotations" as any)
           .insert([insertHeader])
           .select()
@@ -460,12 +460,12 @@ export const quotationService = {
           status: it.status || "approved",
         }));
 
-        const { error: itemErr } = await supabase
+        const { error: itemErr } = await api
           .from("finance_quotation_items" as any)
           .insert(dbItems);
 
         if (itemErr && /unit|item_discount|product_id|status/i.test(itemErr.message || "")) {
-          await supabase.from("finance_quotation_items" as any).insert(
+          await api.from("finance_quotation_items" as any).insert(
             quotationItems.map((it) => ({
               quotation_id: createdQuote.id,
               description: it.description,
@@ -478,7 +478,7 @@ export const quotationService = {
         }
       }
     } catch (dbErr) {
-      console.warn("Supabase quotation insert failed, using local storage:", dbErr);
+      console.warn("server quotation insert failed, using local storage:", dbErr);
     }
 
     // Always update local storage
@@ -489,7 +489,7 @@ export const quotationService = {
     if (quotation_type === "service" && payload.ticket_id) {
       try {
         const author = payload.author_name || "Finance";
-        await supabase.from("service_updates").insert({
+        await api.from("service_updates").insert({
           order_id: payload.ticket_id,
           status: "Menunggu Persetujuan Pelanggan" as any,
           description: `[SURAT PENAWARAN RESMI] Diterbitkan No. ${quotation_number} sebesar Rp ${grand_total.toLocaleString("id-ID")} oleh ${author}. Berlaku s/d ${valid_until}.`,
@@ -497,7 +497,7 @@ export const quotationService = {
         });
 
         // Store quotation summary in ticket's unit_checks
-        const { data: ticketData } = await supabase
+        const { data: ticketData } = await api
           .from("service_orders")
           .select("unit_checks")
           .eq("id", payload.ticket_id)
@@ -517,7 +517,7 @@ export const quotationService = {
             status: "sent",
           },
         };
-        const { error: lockSyncErr } = await supabase
+        const { error: lockSyncErr } = await api
           .from("service_orders")
           .update({
             is_locked: true,
@@ -527,7 +527,7 @@ export const quotationService = {
           .eq("id", payload.ticket_id);
 
         if (lockSyncErr) {
-          await supabase
+          await api
             .from("service_orders")
             .update({ unit_checks: nextChecks as any })
             .eq("id", payload.ticket_id);
@@ -538,7 +538,7 @@ export const quotationService = {
     }
 
     // Notify Technician (if service ticket), Admin, Owner, & other Finance staff
-    void supabase.functions
+    void api.functions
       .invoke("notify-staff-update", {
         body: {
           action: "finance_event",
@@ -588,7 +588,7 @@ export const quotationService = {
         updatePayload.valid_until = nextValid.toISOString().split("T")[0];
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("finance_quotations" as any)
         .update(updatePayload)
         .eq("id", id)
@@ -630,7 +630,7 @@ export const quotationService = {
         if (newStatus === "approved") {
           const nextStatus = options?.nextTicketStatus || "Disetujui Pelanggan";
 
-          const { data: ticketData } = await supabase
+          const { data: ticketData } = await api
             .from("service_orders")
             .select("unit_checks")
             .eq("id", updatedQuote.ticket_id)
@@ -651,7 +651,7 @@ export const quotationService = {
             },
           };
 
-          const { error: accErr } = await supabase
+          const { error: accErr } = await api
             .from("service_orders")
             .update({
               status: nextStatus as any,
@@ -664,7 +664,7 @@ export const quotationService = {
             .eq("id", updatedQuote.ticket_id);
 
           if (accErr) {
-            await supabase
+            await api
               .from("service_orders")
               .update({
                 status: nextStatus as any,
@@ -675,14 +675,14 @@ export const quotationService = {
               .eq("id", updatedQuote.ticket_id);
           }
 
-          await supabase.from("service_updates").insert({
+          await api.from("service_updates").insert({
             order_id: updatedQuote.ticket_id,
             status: nextStatus as any,
             description: `[PENAWARAN DISETUJUI] Pelanggan menyetujui Surat Penawaran ${updatedQuote.quotation_number} (Rp ${updatedQuote.grand_total.toLocaleString("id-ID")}). Dikonfirmasi oleh ${author}.`,
             updated_by: options?.userId,
           });
         } else if (newStatus === "rejected") {
-          const { data: ticketData } = await supabase
+          const { data: ticketData } = await api
             .from("service_orders")
             .select("*")
             .eq("id", updatedQuote.ticket_id)
@@ -708,7 +708,7 @@ export const quotationService = {
                 status: "rejected",
               },
             };
-            const { error: rejErr } = await supabase
+            const { error: rejErr } = await api
               .from("service_orders")
               .update({
                 status: "Cancelled" as any,
@@ -719,7 +719,7 @@ export const quotationService = {
               .eq("id", updatedQuote.ticket_id);
 
             if (rejErr) {
-              await supabase
+              await api
                 .from("service_orders")
                 .update({
                   status: "Cancelled" as any,
@@ -728,13 +728,13 @@ export const quotationService = {
                 .eq("id", updatedQuote.ticket_id);
             }
           } else {
-            await supabase
+            await api
               .from("service_orders")
               .update({ status: "Cancelled" as any })
               .eq("id", updatedQuote.ticket_id);
           }
 
-          await supabase.from("service_updates").insert({
+          await api.from("service_updates").insert({
             order_id: updatedQuote.ticket_id,
             status: "Cancelled" as any,
             cancel_type: "Cancel by Customer",
@@ -742,7 +742,7 @@ export const quotationService = {
             updated_by: options?.userId,
           });
         } else if (newStatus === "sent" || newStatus === "expired") {
-          const { data: ticketData } = await supabase
+          const { data: ticketData } = await api
             .from("service_orders")
             .select("unit_checks")
             .eq("id", updatedQuote.ticket_id)
@@ -761,7 +761,7 @@ export const quotationService = {
               status: newStatus,
             },
           };
-          const { error: syncErr } = await supabase
+          const { error: syncErr } = await api
             .from("service_orders")
             .update({
               is_locked: isSent,
@@ -771,7 +771,7 @@ export const quotationService = {
             .eq("id", updatedQuote.ticket_id);
 
           if (syncErr) {
-            await supabase
+            await api
               .from("service_orders")
               .update({ unit_checks: nextChecks as any })
               .eq("id", updatedQuote.ticket_id);
@@ -789,7 +789,7 @@ export const quotationService = {
           : newStatus === "rejected"
           ? "quotation_rejected"
           : "quotation_expired";
-      void supabase.functions
+      void api.functions
         .invoke("notify-staff-update", {
           body: {
             action: "finance_event",
@@ -950,7 +950,7 @@ export const quotationService = {
         updated_at: isoNow,
       };
 
-      let { error } = await supabase
+      let { error } = await api
         .from("finance_quotations" as any)
         .update(updateHeader)
         .eq("id", id);
@@ -960,14 +960,14 @@ export const quotationService = {
         delete updateHeader.tax_type;
         delete updateHeader.tax_rate;
         delete updateHeader.tax_amount;
-        await supabase
+        await api
           .from("finance_quotations" as any)
           .update(updateHeader)
           .eq("id", id);
       }
 
       // Replace items in DB
-      await supabase
+      await api
         .from("finance_quotation_items" as any)
         .delete()
         .eq("quotation_id", id);
@@ -984,11 +984,11 @@ export const quotationService = {
         is_sparepart: it.is_sparepart,
         status: it.status || "approved",
       }));
-      const { error: itemErr } = await supabase
+      const { error: itemErr } = await api
         .from("finance_quotation_items" as any)
         .insert(dbItems);
       if (itemErr && /unit|item_discount|product_id|status/i.test(itemErr.message || "")) {
-        await supabase.from("finance_quotation_items" as any).insert(
+        await api.from("finance_quotation_items" as any).insert(
           updatedItems.map((it) => ({
             quotation_id: id,
             description: it.description,
@@ -1000,7 +1000,7 @@ export const quotationService = {
         );
       }
     } catch (err) {
-      console.warn("Supabase updateQuotation failed, updating localStorage:", err);
+      console.warn("server updateQuotation failed, updating localStorage:", err);
     }
 
     const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
@@ -1062,7 +1062,7 @@ export const quotationService = {
     };
 
     try {
-      await supabase
+      await api
         .from("finance_quotation_items" as any)
         .update({ status: nextStatus })
         .eq("id", itemId);
@@ -1071,7 +1071,7 @@ export const quotationService = {
     }
 
     try {
-      await supabase
+      await api
         .from("finance_quotations" as any)
         .update({
           subtotal,
@@ -1082,7 +1082,7 @@ export const quotationService = {
         })
         .eq("id", quotationId);
     } catch (err) {
-      console.warn("Failed to update quotation totals in Supabase:", err);
+      console.warn("Failed to update quotation totals in server:", err);
     }
 
     const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);
@@ -1094,7 +1094,7 @@ export const quotationService = {
     // If linked to a service ticket, also sync matching sparepart status & stock
     if (existing.ticket_id && targetItem) {
       try {
-        const { data: ticketData } = await supabase
+        const { data: ticketData } = await api
           .from("service_orders")
           .select("id, ticket_number, unit_checks")
           .eq("id", existing.ticket_id)
@@ -1115,14 +1115,14 @@ export const quotationService = {
             });
           }
 
-          const refreshedTicket = await supabase
+          const refreshedTicket = await api
             .from("service_orders")
             .select("unit_checks")
             .eq("id", existing.ticket_id)
             .maybeSingle();
           const refreshedChecks = (refreshedTicket.data?.unit_checks || checks) as Record<string, any>;
 
-          await supabase
+          await api
             .from("service_orders")
             .update({
               unit_checks: {
@@ -1179,7 +1179,7 @@ export const quotationService = {
             : `${q.notes} | ${noteSuffix}`
           : noteSuffix;
 
-        const { error } = await supabase
+        const { error } = await api
           .from("finance_quotations" as any)
           .update({
             status: "rejected",
@@ -1192,7 +1192,7 @@ export const quotationService = {
           .eq("id", q.id);
 
         if (error && /rejected_at|approval_source/i.test(error.message || "")) {
-          await supabase
+          await api
             .from("finance_quotations" as any)
             .update({
               status: "rejected",
@@ -1243,7 +1243,7 @@ export const quotationService = {
       _show_acc_popup: false,
     };
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from("service_orders")
         .update({
           show_acc_popup: false,
@@ -1252,7 +1252,7 @@ export const quotationService = {
         .eq("id", orderId);
 
       if (error) {
-        await supabase
+        await api
           .from("service_orders")
           .update({ unit_checks: nextChecks as any })
           .eq("id", orderId);
@@ -1267,11 +1267,11 @@ export const quotationService = {
     const existing = await this.getQuotationById(id);
 
     try {
-      await supabase.from("finance_quotation_items" as any).delete().eq("quotation_id", id);
-      await supabase.from("finance_quotations" as any).delete().eq("id", id);
+      await api.from("finance_quotation_items" as any).delete().eq("quotation_id", id);
+      await api.from("finance_quotations" as any).delete().eq("id", id);
 
       if (existing?.ticket_id) {
-        const { data: ticketData } = await supabase
+        const { data: ticketData } = await api
           .from("service_orders")
           .select("id, unit_checks")
           .eq("id", existing.ticket_id)
@@ -1284,7 +1284,7 @@ export const quotationService = {
             delete nextChecks._latest_quotation;
             nextChecks._is_quotation_locked = false;
             nextChecks._show_acc_popup = false;
-            const { error: delSyncErr } = await supabase
+            const { error: delSyncErr } = await api
               .from("service_orders")
               .update({
                 is_locked: false,
@@ -1293,7 +1293,7 @@ export const quotationService = {
               } as any)
               .eq("id", existing.ticket_id);
             if (delSyncErr) {
-              await supabase
+              await api
                 .from("service_orders")
                 .update({ unit_checks: nextChecks as any })
                 .eq("id", existing.ticket_id);
@@ -1302,7 +1302,7 @@ export const quotationService = {
         }
       }
     } catch (err) {
-      console.warn("Supabase deleteQuotation failed, deleting local cache:", err);
+      console.warn("server deleteQuotation failed, deleting local cache:", err);
     }
 
     const localQuotes = getLocal<FinanceQuotation[]>(STORAGE_KEYS.QUOTATIONS, []);

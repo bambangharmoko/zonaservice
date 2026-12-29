@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { StaleTicketsAlert } from "@/components/StaleTicketsAlert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { runApiQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 const RECENT_PER_PAGE = 10;
 const FETCH_TIMEOUT_MS = 22000;
@@ -66,9 +66,9 @@ export default function DashboardHome() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      const orders = await runSupabaseQuery(
+      const orders = await runApiQuery(
         () =>
-          supabase
+          api
             .from("service_orders")
             .select("id, ticket_number, customer_name, status, updated_at, warranty_expiry, is_picked_up, assigned_technician, update_delay_reason")
             .is("deleted_at", null)
@@ -123,7 +123,7 @@ export default function DashboardHome() {
   }, [user, fetchData]);
 
   const buildDashboardChannel = useCallback(
-    () => supabase
+    () => api
       .channel("dashboard-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchData())
       .on("postgres_changes", { event: "*", schema: "public", table: "finance_quotations" }, () => fetchData()),
@@ -204,20 +204,20 @@ export default function DashboardHome() {
       return;
     }
     setSavingReasonId(orderId);
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({ update_delay_reason: reason } as any)
       .eq("id", orderId);
     const order = allOrders.find((item) => item.id === orderId);
     if (!error && order && user) {
-      await supabase.from("internal_notes").insert({
+      await api.from("internal_notes").insert({
         order_id: orderId,
         user_id: user.id,
         content: `[Alasan Terlambat Update] ${reason}`,
         is_read_by: [user.id],
       } as any);
 
-      await supabase.from("service_updates").insert({
+      await api.from("service_updates").insert({
         order_id: orderId,
         status: order.status as any,
         description: `[ALASAN TERLAMBAT] ${reason}`,
@@ -297,7 +297,7 @@ export default function DashboardHome() {
                 onClick={async () => {
                   setSendingAllReminders(true);
                   try {
-                    const { data, error } = await supabase.functions.invoke("cron-stale-reminder");
+                    const { data, error } = await api.functions.invoke("cron-stale-reminder");
                     if (error) throw error;
                     if (data?.stale_tickets > 0) {
                       toast.success(`Pengingat berhasil dikirim ke ${data.technicians_notified} teknisi (${data.stale_tickets} tiket tertunda)!`);

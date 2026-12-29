@@ -8,9 +8,9 @@ import {
   useState,
   ReactNode,
 } from "react";
-import type { RealtimeChannel, RealtimePostgresChangesPayload } from "@supabase/supabase-js";
+import type { ApiRealtimeChannel as RealtimeChannel } from "@/integrations/api/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
@@ -43,8 +43,8 @@ export type RealtimeConnectionStatus =
 export interface RealtimeEvent {
   table: RealtimeTable;
   eventType: "INSERT" | "UPDATE" | "DELETE";
-  newRow: Record<string, any> | null;
-  oldRow: Record<string, any> | null;
+  newRow: Record<string, unknown> | null;
+  oldRow: Record<string, unknown> | null;
   timestamp: number;
 }
 
@@ -308,7 +308,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     const safeRemoveChannel = (ch: RealtimeChannel | null) => {
       if (!ch) return;
       try {
-        void supabase.removeChannel(ch);
+        void api.removeChannel(ch);
       } catch (err) {
         console.warn("[Realtime] Non-fatal removeChannel warning:", err);
       }
@@ -350,7 +350,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setConnectionStatus(isReconnect ? "reconnecting" : "connecting");
 
       try {
-        const channel = supabase.channel(`global-ws-sync-${user.id}`);
+        const channel = api.channel(`global-ws-sync-${user.id}`);
 
         WATCHED_TABLES.forEach((tableName) => {
           channel.on(
@@ -360,17 +360,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
               schema: "public",
               table: tableName,
             },
-            (payload: RealtimePostgresChangesPayload<Record<string, any>>) => {
+            (payload: {
+              eventType?: string;
+              new?: Record<string, unknown>;
+              old?: Record<string, unknown>;
+            }) => {
               const event: RealtimeEvent = {
                 table: tableName,
-                eventType: payload.eventType as "INSERT" | "UPDATE" | "DELETE",
+                eventType: (payload.eventType || "UPDATE") as "INSERT" | "UPDATE" | "DELETE",
                 newRow:
                   payload.new && Object.keys(payload.new).length > 0
-                    ? (payload.new as Record<string, any>)
+                    ? payload.new
                     : null,
                 oldRow:
                   payload.old && Object.keys(payload.old).length > 0
-                    ? (payload.old as Record<string, any>)
+                    ? payload.old
                     : null,
                 timestamp: Date.now(),
               };

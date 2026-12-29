@@ -41,8 +41,8 @@ vi.mock("@/components/ProfileDialog", () => ({
   ProfileDialog: () => <div data-testid="profile-dialog" />,
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
+vi.mock("@/integrations/api/client", () => ({
+  api: {
     from: () => {
       const builder: any = {
         select: () => builder,

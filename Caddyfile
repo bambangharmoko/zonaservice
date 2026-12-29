@@ -1,0 +1,67 @@
+(api_proxy) {
+	handle /sitemap.xml {
+		reverse_proxy api:3001
+	}
+
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+
+	handle /uploads/* {
+		reverse_proxy api:3001
+	}
+
+	handle /ws {
+		reverse_proxy api:3001
+	}
+}
+
+# Guest site: zonaservice.id (landing + service tracking)
+:8088 {
+	import api_proxy
+
+	# Never fall back to index.html for missing JS/CSS/images — return real 404 instead of HTML
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle /admin.html {
+		respond "Not found" 404
+	}
+
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Admin dashboard: dashboard.zonaservice.id (login + /dashboard/*)
+:8089 {
+	header X-Robots-Tag "noindex, nofollow"
+	import api_proxy
+
+	handle /robots.txt {
+		respond "User-agent: *\nDisallow: /" 200
+	}
+
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle /index.html {
+		respond "Not found" 404
+	}
+
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /admin.html
+		file_server
+	}
+}

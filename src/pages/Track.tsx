@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, Link, useSearchParams } from "react-router-dom";
 import { isRunningAsPWA, openInPWA } from "@/utils/pwa-redirect";
-import { supabase } from "@/integrations/supabase/client";
+import { redirectToAdmin } from "@/lib/appUrls";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -43,7 +44,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { NotificationSubscribeButton } from "@/components/NotificationSubscribeButton";
 
 interface Order {
   id: string;
@@ -90,10 +90,9 @@ export default function TrackPage() {
   const { ticketId } = useParams();
   const [searchParams] = useSearchParams();
   const approvalToken = (searchParams.get("token") || "").trim();
-  const navigate = useNavigate();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    api.auth.getSession().then(({ data: { session } }) => {
       if (session && ticketId) {
         if (!isRunningAsPWA()) {
           const hasFired = sessionStorage.getItem(`pwa_intent_fired_${ticketId}`);
@@ -104,19 +103,19 @@ export default function TrackPage() {
             openInPWA();
             // Fallback navigasi internal jika popup diblokir atau gagal
             setTimeout(() => {
-              navigate(`/dashboard/orders/${ticketId.toUpperCase()}`, { replace: true });
+              redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
             }, 500);
           } else {
             // Jika sudah pernah dipanggil (berarti fallback), langsung navigasi
-            navigate(`/dashboard/orders/${ticketId.toUpperCase()}`, { replace: true });
+            redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
           }
         } else {
           // Jika sudah di dalam PWA, langsung pindah ke dashboard internal
-          navigate(`/dashboard/orders/${ticketId.toUpperCase()}`, { replace: true });
+          redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
         }
       }
     });
-  }, [ticketId, navigate]);
+  }, [ticketId]);
 
   const [order, setOrder] = useState<Order | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -159,7 +158,7 @@ export default function TrackPage() {
     if (!ticketId) return;
     try {
       const ticket = ticketId.toUpperCase();
-      const { data: orderRows, error } = await supabase.rpc(
+      const { data: orderRows, error } = await api.rpc(
         "get_public_order_by_ticket",
         { _ticket: ticket },
       );
@@ -176,8 +175,8 @@ export default function TrackPage() {
       setNotFound(false);
 
       const [updatesRes, photosRes] = await Promise.all([
-        supabase.rpc("get_public_updates_by_ticket", { _ticket: ticket }),
-        supabase.rpc("get_public_photos_by_ticket", { _ticket: ticket }),
+        api.rpc("get_public_updates_by_ticket", { _ticket: ticket }),
+        api.rpc("get_public_photos_by_ticket", { _ticket: ticket }),
       ]);
       if (updatesRes.error) throw updatesRes.error;
       if (photosRes.error) throw photosRes.error;
@@ -191,7 +190,7 @@ export default function TrackPage() {
       if (approvalToken) {
         setVerifyingToken(true);
         try {
-          const { data: verifyRes, error: verifyErr } = await supabase.rpc(
+          const { data: verifyRes, error: verifyErr } = await api.rpc(
             "verify_customer_approval_token",
             { _ticket: ticket, _token: approvalToken }
           );
@@ -238,7 +237,7 @@ export default function TrackPage() {
 
   // ─── Realtime: auto-refresh when order status changes ─────────────────────
   // The channel is keyed by the resolved order UUID (not ticketId string) so
-  // Supabase can apply row-level filters. This also means the channel only
+  // server can apply row-level filters. This also means the channel only
   // activates after the first fetch resolves — preventing a race where we
   // subscribe before we know which row to watch.
   const buildTrackChannel = useCallback(
@@ -247,7 +246,7 @@ export default function TrackPage() {
       // fetchData closures and don't need fetchData in their dependency array.
       const onData = () => fetchDataRef.current();
 
-      const channel = supabase.channel(`track-order-${orderId}`);
+      const channel = api.channel(`track-order-${orderId}`);
       // Use the proxy table that is not blocked by RLS for public users
       // This will trigger a refetch whenever the order status is updated
       channel.on(
@@ -346,7 +345,7 @@ export default function TrackPage() {
     if (!order || !approvalToken || !decisionModalType) return;
     setSubmittingDecision(true);
     try {
-      const { data: res, error } = await supabase.rpc(
+      const { data: res, error } = await api.rpc(
         "submit_customer_ticket_decision",
         {
           _ticket: order.ticket_number,
@@ -384,7 +383,7 @@ export default function TrackPage() {
             : null),
       });
       // Notify assigned technician, admin, finance, & owner via Web Push (verified via approval_token)
-      supabase.functions
+      api.functions
         .invoke("notify-staff-update", {
           body: {
             order_id: order.id,
@@ -552,7 +551,6 @@ export default function TrackPage() {
             <StatusBadge status={displayStatus} />
           </div>
           <div className="mt-3 flex justify-between items-center">
-            <NotificationSubscribeButton ticketNumber={order.ticket_number} />
             <Button variant="outline" size="sm" onClick={() => window.print()} className="bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
               <Printer className="h-4 w-4 mr-2" /> Cetak Tanda Terima
             </Button>

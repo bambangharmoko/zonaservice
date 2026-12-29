@@ -21,7 +21,7 @@ export function isInstalledPWA(): boolean {
 }
 
 /**
- * Custom storage adapter untuk Supabase Auth:
+ * Custom storage adapter untuk server Auth:
  * - Mode PWA Terinstal: gunakan localStorage (persisten lintas force-close / restart, hanya menyimpan kunci token sesi).
  * - Mode Browser Biasa: gunakan sessionStorage (sesi berakhir saat tab/browser ditutup).
  * - removeItem: hapus dari kedua storage agar logout bersih.

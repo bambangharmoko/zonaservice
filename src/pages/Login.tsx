@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { useNavigate } from "react-router-dom";
+import { api } from "@/integrations/api/client";
 import { toast } from "sonner";
 import { LogIn, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { AppLogo } from "@/components/AppLogo";
 import { ForgotPasswordDialog } from "@/components/ForgotPasswordDialog";
-import { CaptchaWidget, isCaptchaConfigured } from "@/components/CaptchaWidget";
+import { getPublicUrl } from "@/lib/appUrls";
 import {
   getRateLimitStatus,
   recordRateLimitFailure,
@@ -20,21 +20,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaReset, setCaptchaReset] = useState(0);
   const [lockSeconds, setLockSeconds] = useState<number>(
     () => getRateLimitStatus("login").remainingSeconds
   );
   const navigate = useNavigate();
 
+  const isLocked = lockSeconds > 0;
   useEffect(() => {
-    if (lockSeconds <= 0) return;
+    if (!isLocked) return;
     const timer = window.setInterval(() => {
       const status = getRateLimitStatus("login");
       setLockSeconds(status.remainingSeconds);
+      if (status.remainingSeconds <= 0) window.clearInterval(timer);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [lockSeconds]);
+  }, [isLocked]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,11 +46,6 @@ export default function LoginPage() {
       return;
     }
 
-    if (isCaptchaConfigured() && !captchaToken) {
-      toast.error("Selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.");
-      return;
-    }
-
     const cleanIdentifier = sanitizePlainText(identifier, 160);
     if (!cleanIdentifier || !password) {
       toast.error(GENERIC_LOGIN_ERROR);
@@ -59,7 +54,7 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const { data: emailLookup, error: lookupErr } = await supabase.rpc(
+      const { data: emailLookup, error: lookupErr } = await api.rpc(
         "lookup_login_email",
         { _identifier: cleanIdentifier }
       );
@@ -78,10 +73,9 @@ export default function LoginPage() {
         );
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await api.auth.signInWithPassword({
         email: emailLookup as string,
         password,
-        ...(captchaToken ? { options: { captchaToken } } : {}),
       });
 
       if (error || !data?.user) {
@@ -102,9 +96,6 @@ export default function LoginPage() {
             "Email Anda belum terkonfirmasi. Cek inbox email Anda atau minta Owner menyetujui akun Anda."
           );
         }
-        if (rawMsg.includes("captcha") || rawMsg.includes("turnstile")) {
-          throw new Error("Verifikasi CAPTCHA gagal atau kedaluwarsa. Silakan ulangi.");
-        }
         if (rawMsg.includes("rate limit") || rawMsg.includes("too many") || errStatus === 429) {
           throw new Error("Terlalu banyak percobaan login (HTTP 429). Tunggu beberapa menit.");
         }
@@ -114,12 +105,12 @@ export default function LoginPage() {
       }
 
       const [{ data: profile }, { data: roles }] = await Promise.all([
-        supabase
+        api
           .from("profiles")
           .select("is_approved")
           .eq("id", data.user.id)
           .maybeSingle(),
-        supabase.from("user_roles").select("role").eq("user_id", data.user.id),
+        api.from("user_roles").select("role").eq("user_id", data.user.id),
       ]);
 
       const roleList = (roles || []).map((r) => r.role);
@@ -128,7 +119,7 @@ export default function LoginPage() {
       );
 
       if (!profile?.is_approved || !isStaff) {
-        await supabase.auth.signOut();
+        await api.auth.signOut();
         const failState = recordRateLimitFailure("login");
         if (failState.blocked) setLockSeconds(failState.remainingSeconds);
         throw new Error(
@@ -146,125 +137,159 @@ export default function LoginPage() {
       const message =
         error instanceof Error ? error.message : GENERIC_LOGIN_ERROR;
       toast.error(message);
-      setCaptchaReset((n) => n + 1);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#090d16] p-4 relative overflow-hidden">
-      {/* Background grid + glow */}
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:48px_48px] pointer-events-none" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[400px] bg-blue-600/8 rounded-full blur-[100px] pointer-events-none" />
+    <div className="min-h-screen bg-[#F6F6F6] text-[#111111] font-display flex items-center justify-center p-3 sm:p-6 antialiased selection:bg-[#EE543D] selection:text-white">
+      <div className="w-full max-w-[960px] rounded-[24px] bg-white border border-neutral-200/80 shadow-[0_16px_48px_rgba(17,19,24,0.08)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* Left Editorial Photographic Panel (Desktop) */}
+        <div className="hidden lg:flex lg:col-span-6 relative bg-[#111318] p-8 flex-col justify-between overflow-hidden min-h-[560px]">
+          <img
+            src="/images/landing/hero-technician.jpg"
+            alt="Tim teknisi Zona Service Balikpapan"
+            className="absolute inset-0 w-full h-full object-cover object-[70%_center]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#111318]/65 via-[#111318]/55 to-[#111318]/85" />
 
-      <div className="relative w-full max-w-sm">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <div className="flex justify-center mb-4">
-            <AppLogo className="h-10" />
-          </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Login Staff</h1>
-          <p className="text-[10px] sm:text-xs text-slate-500 leading-tight mt-1 tracking-wide uppercase">
-            ZONTRA — Zona Tracking &amp; Real-Time Application
-          </p>
-        </div>
-
-        {/* Card */}
-        <div className="rounded-2xl border border-white/8 bg-slate-900/60 backdrop-blur-xl p-6 shadow-2xl">
-          {lockSeconds > 0 && (
-            <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300 flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 shrink-0" />
-              <span>
-                Batas percobaan tercapai. Silakan tunggu{" "}
-                <strong>{lockSeconds} detik</strong> sebelum mencoba kembali.
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-white/15 backdrop-blur-md border border-white/25">
+              <AppLogo className="h-6 w-6 rounded-md" />
+              <span className="font-bold text-sm tracking-tight text-white">
+                Zona<span className="text-[#FF7F6B]">Service</span>
               </span>
             </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            {/* Identifier */}
-            <div className="space-y-1.5">
-              <label htmlFor="identifier" className="text-xs font-medium text-slate-400 tracking-wide">
-                Email atau Username
-              </label>
-              <input
-                id="identifier"
-                type="text"
-                autoComplete="username"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Masukkan email atau username"
-                required
-                disabled={lockSeconds > 0}
-                className="w-full h-10 px-3.5 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all disabled:opacity-50"
-              />
-            </div>
-
-            {/* Password */}
-            <div className="space-y-1.5">
-              <label htmlFor="password" className="text-xs font-medium text-slate-400 tracking-wide">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  disabled={lockSeconds > 0}
-                  className="w-full h-10 px-3.5 pr-10 rounded-lg border border-white/10 bg-white/5 text-white placeholder:text-slate-600 text-sm focus:outline-none focus:border-blue-500/60 focus:bg-white/8 transition-all disabled:opacity-50"
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Tampilkan atau sembunyikan password"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <CaptchaWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading || lockSeconds > 0}
-              className="w-full h-10 mt-2 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2"
-            >
-              <LogIn className="h-4 w-4" />
-              {lockSeconds > 0
-                ? `Tunggu ${lockSeconds}s...`
-                : loading
-                ? "Memproses..."
-                : "Login"}
-            </button>
-          </form>
-
-          {/* Forgot password */}
-          <div className="mt-4 text-center">
-            <ForgotPasswordDialog />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/20 text-[11px] font-medium text-white">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Sistem Online
+            </span>
           </div>
 
-          {/* Divider */}
-          <div className="my-4 border-t border-white/6" />
+          <div className="relative z-10 space-y-3">
+            <span className="inline-flex items-center rounded-full bg-[#EE543D]/90 px-3 py-1 text-[11px] font-semibold text-white">
+              Portal Internal Staff
+            </span>
+            <h2 className="text-[28px] font-medium text-white leading-[1.18] tracking-[-0.02em] text-balance">
+              Kelola tiket servis, keuangan, iklan &amp; konten website dari satu dashboard.
+            </h2>
+            <p className="text-xs text-white/80 leading-relaxed max-w-sm">
+              ZONTRA — Zona Tracking &amp; Real-Time Application untuk operasional resmi Zona Service Balikpapan.
+            </p>
+          </div>
+        </div>
 
-          {/* Links */}
-          <div className="space-y-2 text-center text-xs">
-            <div>
-              <span className="text-slate-500">Belum punya akun? </span>
-              <Link to="/register" className="text-blue-400 hover:text-blue-300 font-medium transition-colors">
-                Daftar
-              </Link>
+        {/* Right Clean White Form Panel */}
+        <div className="lg:col-span-6 p-6 sm:p-10 flex flex-col justify-center">
+          <div className="w-full max-w-sm mx-auto">
+            {/* Mobile Brand Header */}
+            <div className="flex lg:hidden items-center justify-center gap-2.5 mb-6">
+              <AppLogo className="h-8 w-8 rounded-lg" />
+              <span className="font-bold text-lg tracking-tight text-[#111111]">
+                Zona<span className="text-[#EE543D]">Service</span>
+              </span>
             </div>
-            <div>
-              <Link to="/" className="text-slate-600 hover:text-slate-400 transition-colors">
-                ← Kembali ke Beranda
-              </Link>
+
+            <div className="mb-7 text-center lg:text-left">
+              <h1 className="text-2xl sm:text-[26px] font-semibold text-[#111111] tracking-[-0.02em]">
+                Login Staff
+              </h1>
+              <p className="text-xs sm:text-[13px] text-[#737373] mt-1.5 leading-relaxed">
+                Masuk dengan akun staf terverifikasi untuk mengakses dashboard ZONTRA.
+              </p>
+            </div>
+
+            {lockSeconds > 0 && (
+              <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  Batas percobaan tercapai. Silakan tunggu{" "}
+                  <strong>{lockSeconds} detik</strong> sebelum mencoba kembali.
+                </span>
+              </div>
+            )}
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              {/* Identifier */}
+              <div className="space-y-1.5">
+                <label htmlFor="identifier" className="text-xs font-medium text-[#111111]">
+                  Email atau Username
+                </label>
+                <input
+                  id="identifier"
+                  type="text"
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="Masukkan email atau username"
+                  required
+                  disabled={lockSeconds > 0}
+                  className="w-full h-11 px-4 rounded-xl border border-neutral-200 bg-[#FAFAFA] text-[#111111] placeholder:text-neutral-400 text-sm focus:outline-none focus:bg-white focus:border-[#EE543D] focus:ring-2 focus:ring-[#EE543D]/20 transition-all disabled:opacity-50"
+                />
+              </div>
+
+              {/* Password */}
+              <div className="space-y-1.5">
+                <label htmlFor="password" className="text-xs font-medium text-[#111111]">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan password"
+                    required
+                    disabled={lockSeconds > 0}
+                    className="w-full h-11 px-4 pr-11 rounded-xl border border-neutral-200 bg-[#FAFAFA] text-[#111111] placeholder:text-neutral-400 text-sm focus:outline-none focus:bg-white focus:border-[#EE543D] focus:ring-2 focus:ring-[#EE543D]/20 transition-all disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-[#111111] transition-colors cursor-pointer"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label="Tampilkan atau sembunyikan password"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Submit */}
+              <button
+                type="submit"
+                disabled={loading || lockSeconds > 0}
+                className="w-full h-11 mt-2 rounded-xl bg-[#EE543D] hover:bg-[#D9442E] active:scale-[0.99] text-white text-sm font-semibold disabled:opacity-50 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogIn className="h-4 w-4" />
+                {lockSeconds > 0
+                  ? `Tunggu ${lockSeconds}s...`
+                  : loading
+                  ? "Memproses..."
+                  : "Login"}
+              </button>
+            </form>
+
+            {/* Forgot password */}
+            <div className="mt-4 text-center">
+              <ForgotPasswordDialog />
+            </div>
+
+            {/* Divider */}
+            <div className="my-5 border-t border-neutral-100" />
+
+            {/* Links */}
+            <div className="space-y-2.5 text-center text-xs">
+              <p className="text-[#737373]">
+                Akun staff dibuat oleh Owner melalui menu <strong>Kelola User</strong>.
+              </p>
+              <div>
+                <a href={getPublicUrl("/")} className="text-neutral-500 hover:text-[#111111] transition-colors">
+                  ← Kembali ke Beranda
+                </a>
+              </div>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,7 +46,7 @@ import { id as idLocale } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
 import { useUpdateEffect } from "@/hooks/useUpdateEffect";
-import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { runApiQuery, isAbortLikeError } from "@/lib/resilientFetch";
 
 interface ClosedOrder {
   id: string;
@@ -166,9 +166,9 @@ export default function ClosedTicketsManager() {
 
     try {
       if (!hasLoadedRef.current) setLoading(true);
-      const data = await runSupabaseQuery(
+      const data = await runApiQuery(
         () => {
-          let query = supabase
+          let query = api
             .from("service_orders")
             .select(
               "id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, status, final_cost, created_at, updated_at, warranty_expiry, assigned_technician"
@@ -201,7 +201,7 @@ export default function ClosedTicketsManager() {
       // Ambil nama teknisi
       const techIds = [...new Set(rows.map((o) => o.assigned_technician).filter(Boolean))] as string[];
       if (techIds.length > 0) {
-        const { data: profiles } = await supabase
+        const { data: profiles } = await api
           .from("profiles")
           .select("id, full_name")
           .in("id", techIds);
@@ -213,7 +213,7 @@ export default function ClosedTicketsManager() {
       // Ambil timestamp Close dari service_updates
       if (rows.length > 0) {
         const ids = rows.map((o) => o.id);
-        const { data: closeUpdates } = await supabase
+        const { data: closeUpdates } = await api
           .from("service_updates")
           .select("order_id, created_at")
           .in("order_id", ids)
@@ -245,7 +245,7 @@ export default function ClosedTicketsManager() {
 
   // ─── Realtime: auto-refresh when tickets are closed/deleted ─────────────
   const buildClosedTicketsChannel = useCallback(
-    () => supabase
+    () => api
       .channel("closed-tickets-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchOrders()),
     [fetchOrders],
@@ -319,9 +319,9 @@ export default function ClosedTicketsManager() {
     try {
       const ids = Array.from(selectedIds);
 
-      // ── Langkah 1: Hapus file foto dari Supabase Storage ─────────────────────
+      // ── Langkah 1: Hapus file foto dari server Storage ─────────────────────
       // Ambil semua URL foto dari tabel service_photos untuk tiket yang dipilih
-      const { data: photoRows } = await supabase
+      const { data: photoRows } = await api
         .from("service_photos")
         .select("photo_url, order_id")
         .in("order_id", ids);
@@ -329,7 +329,7 @@ export default function ClosedTicketsManager() {
       // Extract path file dari URL (format: .../public/unit-photos/<path>)
       const filePathsFromDB: string[] = (photoRows || [])
         .map((p) => {
-          const parts = p.photo_url.split("public/unit-photos/");
+          const parts = p.photo_url.split("/uploads/unit-photos/");
           return parts.length > 1 ? decodeURIComponent(parts[1]) : null;
         })
         .filter(Boolean) as string[];
@@ -339,7 +339,7 @@ export default function ClosedTicketsManager() {
       const filePathsFromStorage: string[] = [];
       for (const orderId of ids) {
         try {
-          const { data: files } = await supabase.storage
+          const { data: files } = await api.storage
             .from("unit-photos")
             .list(orderId);
           if (files && files.length > 0) {
@@ -353,11 +353,11 @@ export default function ClosedTicketsManager() {
       // Gabungkan & deduplikasi semua path, lalu hapus dari storage
       const allPaths = Array.from(new Set([...filePathsFromDB, ...filePathsFromStorage]));
       if (allPaths.length > 0) {
-        // Supabase storage.remove menerima max ~1000 file sekaligus — batch jika perlu
+        // server storage.remove menerima max ~1000 file sekaligus — batch jika perlu
         const BATCH_SIZE = 200;
         for (let i = 0; i < allPaths.length; i += BATCH_SIZE) {
           const batch = allPaths.slice(i, i + BATCH_SIZE);
-          const { error: storageError } = await supabase.storage
+          const { error: storageError } = await api.storage
             .from("unit-photos")
             .remove(batch);
           if (storageError) {
@@ -368,13 +368,13 @@ export default function ClosedTicketsManager() {
 
       // ── Langkah 2: Hapus record database terkait ─────────────────────────────
       await Promise.all([
-        supabase.from("service_updates").delete().in("order_id", ids),
-        supabase.from("service_photos").delete().in("order_id", ids),
-        supabase.from("internal_notes").delete().in("order_id", ids),
+        api.from("service_updates").delete().in("order_id", ids),
+        api.from("service_photos").delete().in("order_id", ids),
+        api.from("internal_notes").delete().in("order_id", ids),
       ]);
 
       // ── Langkah 3: Hapus tiket utama ─────────────────────────────────────────
-      const { error } = await supabase
+      const { error } = await api
         .from("service_orders")
         .delete()
         .in("id", ids);

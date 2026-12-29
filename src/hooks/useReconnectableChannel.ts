@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
+import type { ApiRealtimeChannel as RealtimeChannel } from "@/integrations/api/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 
 type BuildChannel = () => RealtimeChannel;
 
 /**
- * Resilient Supabase Realtime WebSocket channel hook.
+ * Resilient server Realtime WebSocket channel hook.
  * Uses exponential backoff on errors/timeouts, guards against throwing socket errors to ErrorBoundary,
  * and checks channel liveness before reconnecting on tab visibility/focus/online events.
  */
@@ -57,7 +57,7 @@ export function useReconnectableChannel(
     const safeRemoveChannel = (ch: RealtimeChannel | null) => {
       if (!ch) return;
       try {
-        void supabase.removeChannel(ch);
+        void api.removeChannel(ch);
       } catch (err) {
         console.warn("[RealtimeChannel] Safe removeChannel warning:", err);
       }

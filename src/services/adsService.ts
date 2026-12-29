@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import {
   MAX_SAFE_IMAGE_SIZE_BYTES,
   SAFE_IMAGE_MIME_TYPES,
@@ -113,7 +113,7 @@ export async function uploadAdBanner(
   const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
   const storagePath = `banners/${uniqueName}`;
 
-  const { error: uploadError } = await supabase.storage
+  const { error: uploadError } = await api.storage
     .from(ADS_BUCKET)
     .upload(storagePath, file, {
       contentType: file.type,
@@ -125,7 +125,7 @@ export async function uploadAdBanner(
     throw new Error(`Gagal mengupload gambar iklan: ${uploadError.message}`);
   }
 
-  const { data: urlData } = supabase.storage
+  const { data: urlData } = api.storage
     .from(ADS_BUCKET)
     .getPublicUrl(storagePath);
 
@@ -145,7 +145,7 @@ export async function removeAdBannerFromStorage(
   const trimmed = (storagePath || "").trim();
   if (!trimmed) return;
 
-  const { error } = await supabase.storage.from(ADS_BUCKET).remove([trimmed]);
+  const { error } = await api.storage.from(ADS_BUCKET).remove([trimmed]);
   if (error) {
     console.warn("[AdsService] Failed to remove old banner from storage:", error.message);
   }
@@ -158,7 +158,7 @@ export async function removeAdBannerFromStorage(
  */
 export async function notifyPublicAdsChanged(): Promise<void> {
   try {
-    const channel = supabase.channel(PUBLIC_ADS_SYNC_CHANNEL);
+    const channel = api.channel(PUBLIC_ADS_SYNC_CHANNEL);
     await new Promise<void>((resolve) => {
       const timeout = window.setTimeout(() => resolve(), 1500);
       channel.subscribe((status) => {
@@ -178,14 +178,14 @@ export async function notifyPublicAdsChanged(): Promise<void> {
       payload: { timestamp: Date.now() },
     });
 
-    await supabase.removeChannel(channel);
+    await api.removeChannel(channel);
   } catch (err) {
     console.warn("[AdsService] Non-fatal broadcast sync warning:", err);
   }
 }
 
 export async function listAllAds(): Promise<PublicAd[]> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from("public_ads")
     .select("*")
     .order("created_at", { ascending: false });
@@ -198,7 +198,7 @@ export async function listAllAds(): Promise<PublicAd[]> {
 }
 
 export async function listActivePublicAds(): Promise<PublicAd[]> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from("public_ads")
     .select("*")
     .eq("is_active", true)
@@ -238,7 +238,7 @@ export async function createPublicAd(input: CreatePublicAdInput): Promise<Public
 
   const { imageUrl, storagePath } = await uploadAdBanner(input.file);
 
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from("public_ads")
     .insert({
       title: cleanTitle,
@@ -299,7 +299,7 @@ export async function updatePublicAd(input: UpdatePublicAdInput): Promise<Public
     uploadedNewPath = uploaded.storagePath;
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from("public_ads")
     .update({
       title: cleanTitle,
@@ -330,7 +330,7 @@ export async function updatePublicAd(input: UpdatePublicAdInput): Promise<Public
 }
 
 export async function togglePublicAdStatus(id: string, isActive: boolean): Promise<PublicAd> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from("public_ads")
     .update({ is_active: isActive })
     .eq("id", id)
@@ -346,7 +346,7 @@ export async function togglePublicAdStatus(id: string, isActive: boolean): Promi
 }
 
 export async function deletePublicAd(ad: Pick<PublicAd, "id" | "storage_path">): Promise<void> {
-  const { error } = await supabase.from("public_ads").delete().eq("id", ad.id);
+  const { error } = await api.from("public_ads").delete().eq("id", ad.id);
   if (error) {
     throw new Error(`Gagal menghapus iklan: ${error.message}`);
   }
@@ -360,7 +360,7 @@ export async function trackPublicAdMetric(
   metric: "view" | "click"
 ): Promise<void> {
   try {
-    await supabase.rpc("increment_public_ad_metric", {
+    await api.rpc("increment_public_ad_metric", {
       _ad_id: adId,
       _metric: metric,
     });

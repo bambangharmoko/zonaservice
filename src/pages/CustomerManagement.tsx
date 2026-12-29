@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
-import { runSupabaseQuery, readSafeCache, writeSafeCache } from "@/lib/resilientFetch";
+import { runApiQuery, readSafeCache, writeSafeCache } from "@/lib/resilientFetch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,9 +100,9 @@ export default function CustomerManagementPage() {
 
   const fetchCustomers = async () => {
     try {
-      const data = await runSupabaseQuery(
+      const data = await runApiQuery(
         () =>
-          supabase
+          api
             .from("saved_customers")
             .select("*")
             .order("created_at", { ascending: false }),
@@ -126,7 +126,7 @@ export default function CustomerManagementPage() {
 
   // ─── Realtime: auto-refresh when customers are added/edited/deleted ───────
   const buildCustomersChannel = useCallback(
-    () => supabase
+    () => api
       .channel("customers-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "saved_customers" }, () => fetchCustomers()),
     [],
@@ -176,13 +176,13 @@ export default function CustomerManagementPage() {
         created_by: user.id,
       };
 
-      let { error } = await supabase.from("saved_customers").insert(payload);
+      let { error } = await api.from("saved_customers").insert(payload);
 
       // Graceful fallback if optional columns haven't been migrated yet
       if (error && /nama_perusahaan|customer_address/i.test(error.message || "")) {
         if (/nama_perusahaan/i.test(error.message || "")) delete payload.nama_perusahaan;
         if (/customer_address/i.test(error.message || "")) delete payload.customer_address;
-        const retry = await supabase.from("saved_customers").insert(payload);
+        const retry = await api.from("saved_customers").insert(payload);
         error = retry.error;
       }
 
@@ -227,7 +227,7 @@ export default function CustomerManagementPage() {
       customer_address: editAddress.trim() || null,
     };
 
-    let { error } = await supabase
+    let { error } = await api
       .from("saved_customers")
       .update(updatePayload)
       .eq("id", editCustomer.id);
@@ -235,7 +235,7 @@ export default function CustomerManagementPage() {
     if (error && /nama_perusahaan|customer_address/i.test(error.message || "")) {
       if (/nama_perusahaan/i.test(error.message || "")) delete updatePayload.nama_perusahaan;
       if (/customer_address/i.test(error.message || "")) delete updatePayload.customer_address;
-      const retry = await supabase
+      const retry = await api
         .from("saved_customers")
         .update(updatePayload)
         .eq("id", editCustomer.id);
@@ -248,14 +248,14 @@ export default function CustomerManagementPage() {
     }
 
     // Sync to service_orders (only if _is_linked_customer = true and phone matches)
-    const { data: tickets } = await supabase
+    const { data: tickets } = await api
       .from("service_orders")
       .select("id")
       .eq("customer_phone", editCustomer.customer_phone)
       .contains("unit_checks", { _is_linked_customer: true });
       
     if (tickets && tickets.length > 0) {
-      await supabase.from("service_orders").update({
+      await api.from("service_orders").update({
         customer_name: editName.trim(),
         customer_phone: editPhone.trim(),
       }).in("id", tickets.map(t => t.id));
@@ -274,7 +274,7 @@ export default function CustomerManagementPage() {
 
   const checkWarrantyAndDelete = async (c: SavedCustomer) => {
     // Check if any service order for this customer has active warranty
-    const { data: orders } = await supabase
+    const { data: orders } = await api
       .from("service_orders")
       .select("id, warranty_expiry, ticket_number")
       .eq("customer_phone", c.customer_phone)
@@ -297,7 +297,7 @@ export default function CustomerManagementPage() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    const { error } = await supabase
+    const { error } = await api
       .from("saved_customers")
       .delete()
       .eq("id", deleteTarget.id);
@@ -324,7 +324,7 @@ export default function CustomerManagementPage() {
     const blockedIds = new Set<string>();
 
     for (const c of customers) {
-      const { data: orders } = await supabase
+      const { data: orders } = await api
         .from("service_orders")
         .select("id, created_at, warranty_expiry")
         .eq("customer_phone", c.customer_phone)
@@ -337,7 +337,7 @@ export default function CustomerManagementPage() {
       if (isInactive) {
         inactive.push(c);
         // Check warranty
-        const { data: warrantyOrders } = await supabase
+        const { data: warrantyOrders } = await api
           .from("service_orders")
           .select("warranty_expiry")
           .eq("customer_phone", c.customer_phone)
@@ -371,7 +371,7 @@ export default function CustomerManagementPage() {
     const ids = Array.from(selectedForDelete);
     if (ids.length === 0) return;
 
-    const { error } = await supabase
+    const { error } = await api
       .from("saved_customers")
       .delete()
       .in("id", ids);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useNavigate } from "react-router-dom";
@@ -27,13 +27,13 @@ interface Notification {
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
-  const { user, roles } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const fetchNotifications = useCallback(async () => {
     if (!user) return;
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("notifications")
         .select("*")
         .eq("user_id", user.id)
@@ -52,7 +52,7 @@ export function NotificationBell() {
 
   const buildNotificationsChannel = useCallback(
     () =>
-      supabase
+      api
         // Gunakan channel name unik per user untuk menghindari duplikasi subscription
         .channel(`notifications-${user?.id ?? "anon"}`)
         .on(
@@ -74,19 +74,19 @@ export function NotificationBell() {
   const unreadCount = notifications.filter(n => !n.is_read).length;
 
   const markAsRead = async (id: string) => {
-    await supabase.from("notifications").update({ is_read: true }).eq("id", id);
+    await api.from("notifications").update({ is_read: true }).eq("id", id);
   };
 
   const markAllRead = async () => {
     const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id);
     if (unreadIds.length === 0) return;
-    await supabase.from("notifications").update({ is_read: true }).in("id", unreadIds);
+    await api.from("notifications").update({ is_read: true }).in("id", unreadIds);
   };
 
   const deleteNotification = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from("notifications")
         .delete()
         .eq("id", id);
@@ -102,7 +102,7 @@ export function NotificationBell() {
   const deleteAllNotifications = async () => {
     if (!user) return;
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from("notifications")
         .delete()
         .eq("user_id", user.id);
@@ -123,7 +123,7 @@ export function NotificationBell() {
       return;
     }
     if (n.order_id) {
-      const { data } = await supabase
+      const { data } = await api
         .from("service_orders")
         .select("ticket_number")
         .eq("id", n.order_id)
@@ -133,43 +133,6 @@ export function NotificationBell() {
       } else {
         navigate("/dashboard/orders");
       }
-    }
-  };
-
-  const handleEnablePush = async () => {
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted") {
-        const { registerSwAndGetToken } = await import("@/lib/firebase");
-        const fcmToken = await registerSwAndGetToken();
-        if (fcmToken) {
-          const activeRole = roles.includes("owner")
-            ? "owner"
-            : roles.includes("admin")
-            ? "admin"
-            : roles.includes("finance")
-            ? "finance"
-            : roles.includes("technician")
-            ? "technician"
-            : null;
-          const { error } = await supabase.functions.invoke("subscribe-staff-push-token", {
-            body: {
-              fcm_token: fcmToken,
-              user_agent: navigator.userAgent,
-              active_role: activeRole,
-            },
-          });
-          if (error) throw error;
-          toast.success("Push Notifikasi berhasil diaktifkan!");
-        } else {
-          toast.error("Gagal mendapatkan FCM Token");
-        }
-      } else {
-        toast.error("Izin notifikasi ditolak oleh browser.");
-      }
-    } catch (e) {
-      console.error("Manual push registration failed:", e);
-      toast.error("Gagal mengaktifkan push notifikasi");
     }
   };
 
@@ -202,11 +165,6 @@ export function NotificationBell() {
               )}
             </div>
           </div>
-          {typeof Notification !== "undefined" && Notification.permission !== "granted" && (
-            <Button variant="outline" size="sm" onClick={handleEnablePush} className="w-full text-xs bg-primary/5 border-primary/20 hover:bg-primary/10 transition-colors">
-              <Bell className="h-3.5 w-3.5 mr-2" /> Aktifkan Push Notifikasi
-            </Button>
-          )}
         </div>
         <ScrollArea className="max-h-[300px]">
           {notifications.length === 0 ? (

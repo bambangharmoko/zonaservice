@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 import {
   assertCurrentUserCanEditTicketEstimation,
   buildDocumentPrefix,
@@ -41,8 +41,8 @@ export const inventoryService = {
   // ─── Products ───
   async getProducts(): Promise<FinanceProduct[]> {
     try {
-      const data = await runSupabaseQuery(async () =>
-        supabase
+      const data = await runApiQuery(async () =>
+        api
           .from("finance_products" as any)
           .select("*")
           .order("name", { ascending: true })
@@ -127,7 +127,7 @@ export const inventoryService = {
         updated_at: now,
       };
 
-      const res = await supabase
+      const res = await api
         .from("finance_products" as any)
         .insert([insertRow])
         .select()
@@ -138,7 +138,7 @@ export const inventoryService = {
       if (error && /is_service|description/i.test(error.message || "")) {
         if (/is_service/i.test(error.message || "")) delete insertRow.is_service;
         if (/description/i.test(error.message || "")) delete insertRow.description;
-        const retry = await supabase
+        const retry = await api
           .from("finance_products" as any)
           .insert([insertRow])
           .select()
@@ -267,14 +267,14 @@ export const inventoryService = {
 
     for (let i = 0; i < preparedRows.length; i += chunkSize) {
       const chunk = preparedRows.slice(i, i + chunkSize);
-      let { data, error } = await supabase
+      let { data, error } = await api
         .from("finance_products" as any)
         .insert(chunk as any)
         .select();
 
       if (error && /is_service/i.test(error.message || "")) {
         const legacyChunk = chunk.map(({ is_service: _drop, ...rest }) => rest);
-        const retry = await supabase
+        const retry = await api
           .from("finance_products" as any)
           .insert(legacyChunk as any)
           .select();
@@ -311,7 +311,7 @@ export const inventoryService = {
 
     if (stockLogsForDb.length > 0) {
       try {
-        await supabase.from("finance_stock_logs" as any).insert(stockLogsForDb);
+        await api.from("finance_stock_logs" as any).insert(stockLogsForDb);
       } catch (err) {
         console.warn("Gagal mencatat histori stok batch:", err);
       }
@@ -365,7 +365,7 @@ export const inventoryService = {
       ...(typeof isService === "boolean" ? { is_service: isService } : {}),
     };
     const updateRow: any = { ...normalizedUpdates, updated_at: now };
-    let { data, error } = await supabase
+    let { data, error } = await api
       .from("finance_products" as any)
       .update(updateRow)
       .eq("id", id)
@@ -375,7 +375,7 @@ export const inventoryService = {
     if (error && /is_service|description/i.test(error.message || "")) {
       if (/is_service/i.test(error.message || "")) delete updateRow.is_service;
       if (/description/i.test(error.message || "")) delete updateRow.description;
-      const retry = await supabase
+      const retry = await api
         .from("finance_products" as any)
         .update(updateRow)
         .eq("id", id)
@@ -415,7 +415,7 @@ export const inventoryService = {
   },
 
   async deleteProduct(id: string): Promise<void> {
-    const { error } = await supabase.from("finance_products" as any).delete().eq("id", id);
+    const { error } = await api.from("finance_products" as any).delete().eq("id", id);
     if (error) {
       if (error.code === "42501" || /permission|policy|row-level security/i.test(error.message || "")) {
         throw new Error("Akses ditolak: Hanya role Owner atau Finance yang diizinkan menghapus item stok.");
@@ -458,8 +458,8 @@ export const inventoryService = {
   // ─── Stock Logs ───
   async getStockLogs(productId?: string): Promise<FinanceStockLog[]> {
     try {
-      const data = await runSupabaseQuery(async () => {
-        let query = supabase
+      const data = await runApiQuery(async () => {
+        let query = api
           .from("finance_stock_logs" as any)
           .select("*")
           .order("created_at", { ascending: false });
@@ -503,7 +503,7 @@ export const inventoryService = {
           reference_id: entry.reference_id || null,
           created_by: (entry as any).created_by || null,
         };
-        const { data, error } = await supabase
+        const { data, error } = await api
           .from("finance_stock_logs" as any)
           .insert([dbRow])
           .select()
@@ -623,7 +623,7 @@ export const inventoryService = {
         }));
     }
 
-    const { error: orderErr } = await supabase
+    const { error: orderErr } = await api
       .from("service_orders")
       .update(updatePayload as any)
       .eq("id", order.id);
@@ -691,7 +691,7 @@ export const inventoryService = {
         }));
     }
 
-    const { error: orderErr } = await supabase
+    const { error: orderErr } = await api
       .from("service_orders")
       .update(updatePayload as any)
       .eq("id", order.id);
@@ -801,7 +801,7 @@ export const inventoryService = {
         }));
     }
 
-    const { error: orderErr } = await supabase
+    const { error: orderErr } = await api
       .from("service_orders")
       .update(updatePayload as any)
       .eq("id", order.id);
@@ -822,7 +822,7 @@ export const inventoryService = {
       ...currentChecks,
       _technician_action_note: actionNote.trim() || null,
     };
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({ unit_checks: updatedChecks as any } as any)
       .eq("id", order.id);
@@ -932,7 +932,7 @@ export const inventoryService = {
     };
 
     try {
-      await supabase
+      await api
         .from("service_orders")
         .update({
           unit_checks: updatedChecks as any,
@@ -963,7 +963,7 @@ export const inventoryService = {
         : {}),
     };
 
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({
         unit_checks: updatedChecks as any,
@@ -1018,7 +1018,7 @@ export const inventoryService = {
     };
 
     try {
-      await supabase
+      await api
         .from("service_orders")
         .update({ unit_checks: updatedChecks as any })
         .eq("id", order.id);

@@ -117,8 +117,8 @@ vi.mock("@/components/finance/CustomerAutocompleteInput", () => ({
   ),
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
+vi.mock("@/integrations/api/client", () => ({
+  api: {
     from: () => ({
       select: () => ({
         eq: () => ({

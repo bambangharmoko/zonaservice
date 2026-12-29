@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 import { formatDeviceUnitName } from "@/lib/whatsapp";
 import {
   assertCurrentUserIsTechnician,
@@ -80,7 +80,7 @@ export const posService = {
     };
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from("service_orders")
         .update({
           approval_token: token,
@@ -91,7 +91,7 @@ export const posService = {
         .eq("id", order.id);
 
       if (error && /approval_token|approval_status/i.test(error.message || "")) {
-        await supabase
+        await api
           .from("service_orders")
           .update({ unit_checks: nextChecks as any })
           .eq("id", order.id);
@@ -172,8 +172,8 @@ export const posService = {
 
   async getUnbilledServiceOrders(): Promise<any[]> {
     try {
-      const data = await runSupabaseQuery(async () =>
-        supabase
+      const data = await runApiQuery(async () =>
+        api
           .from("service_orders")
           .select("*")
           .in("status", ["Siap diAmbil", "Selesai"])
@@ -190,15 +190,15 @@ export const posService = {
       setLocal(STORAGE_KEYS.UNBILLED_ORDERS, unbilled);
       return unbilled;
     } catch (err) {
-      console.warn("Failed to fetch unbilled service orders from Supabase, using cache:", err);
+      console.warn("Failed to fetch unbilled service orders from server, using cache:", err);
       return getLocal<any[]>(STORAGE_KEYS.UNBILLED_ORDERS, []);
     }
   },
   // ─── Customers & Finance Settings (Digital Signature + Bank) ───
   async getSavedCustomers(): Promise<FinanceSavedCustomer[]> {
     try {
-      const data = await runSupabaseQuery(async () =>
-        supabase
+      const data = await runApiQuery(async () =>
+        api
           .from("saved_customers")
           .select("*")
           .order("created_at", { ascending: false })
@@ -240,7 +240,7 @@ export const posService = {
         .slice(0, limit);
 
     try {
-      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      const { data: rpcData, error: rpcErr } = await api.rpc(
         "search_customers",
         { p_query: cleanQ, p_limit: limit }
       );
@@ -258,7 +258,7 @@ export const posService = {
         orParts.push(`customer_phone.ilike.%${normDigits}%`);
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("saved_customers")
         .select("*")
         .or(orParts.join(","))
@@ -304,7 +304,7 @@ export const posService = {
     let actorId = payload.created_by || null;
     if (!actorId) {
       try {
-        const { data: authData } = await supabase.auth.getUser();
+        const { data: authData } = await api.auth.getUser();
         actorId = authData?.user?.id || null;
       } catch {
         actorId = null;
@@ -355,7 +355,7 @@ export const posService = {
         }
 
         if (Object.keys(updates).length > 0 && !matched.id.startsWith("cust-")) {
-          const { data: updData, error: updErr } = await supabase
+          const { data: updData, error: updErr } = await api
             .from("saved_customers")
             .update(updates as any)
             .eq("id", matched.id)
@@ -378,7 +378,7 @@ export const posService = {
       }
 
       // Not found in pool -> try RPC upsert_saved_customer first
-      const { data: rpcRow, error: rpcErr } = await supabase.rpc(
+      const { data: rpcRow, error: rpcErr } = await api.rpc(
         "upsert_saved_customer",
         {
           p_customer_name: cleanName || cleanCompany || "Pelanggan",
@@ -437,7 +437,7 @@ export const posService = {
         customer_address: payload.customer_address?.trim() || null,
         created_by: payload.created_by,
       };
-      let { data, error } = await supabase
+      let { data, error } = await api
         .from("saved_customers")
         .insert(insertObj)
         .select()
@@ -453,7 +453,7 @@ export const posService = {
         if (/customer_address/i.test(error.message || "")) {
           delete insertObj.customer_address;
         }
-        const retry = await supabase
+        const retry = await api
           .from("saved_customers")
           .insert(insertObj)
           .select()
@@ -484,7 +484,7 @@ export const posService = {
       getLocal<FinanceSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_FINANCE_SETTINGS)
     );
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("finance_settings" as any)
         .select("*")
         .eq("id", "default")
@@ -518,7 +518,7 @@ export const posService = {
     setLocal(STORAGE_KEYS.SETTINGS, updated);
 
     try {
-      await supabase.from("finance_settings" as any).upsert({
+      await api.from("finance_settings" as any).upsert({
         id: "default",
         digital_signature_url: updated.digital_signature_url || null,
         signer_name: updated.signer_name || "Bambang Harmoko",
@@ -530,7 +530,7 @@ export const posService = {
         updated_by: payload.updated_by || null,
       });
     } catch (err) {
-      console.warn("Supabase finance_settings upsert failed, saved locally:", err);
+      console.warn("server finance_settings upsert failed, saved locally:", err);
     }
 
     return updated;
@@ -565,7 +565,7 @@ export const posService = {
 
     let resultData: any = null;
 
-    const { data: rpcData, error: rpcError } = await supabase.rpc(
+    const { data: rpcData, error: rpcError } = await api.rpc(
       "update_closed_ticket_warranty",
       {
         _order_id: payload.orderId,
@@ -584,11 +584,11 @@ export const posService = {
       throw new Error(rpcError.message || "Gagal memperbarui masa garansi tiket");
     } else {
       // Fallback if SQL migration 20261213180000 has not been applied yet: verify Owner role strictly first
-      const { data: authData } = await supabase.auth.getUser();
+      const { data: authData } = await api.auth.getUser();
       const uid = authData?.user?.id;
       if (!uid) throw new Error("Sesi login tidak valid");
 
-      const { data: ownerRole } = await supabase
+      const { data: ownerRole } = await api
         .from("user_roles")
         .select("role")
         .eq("user_id", uid)
@@ -600,7 +600,7 @@ export const posService = {
         );
       }
 
-      const { data: orderRow, error: fetchErr } = await supabase
+      const { data: orderRow, error: fetchErr } = await api
         .from("service_orders")
         .select("*")
         .eq("id", payload.orderId)
@@ -611,7 +611,7 @@ export const posService = {
       }
 
       const checks = ((orderRow.unit_checks || {}) as Record<string, any>);
-      const { data: closeUpdate } = await supabase
+      const { data: closeUpdate } = await api
         .from("service_updates")
         .select("created_at")
         .eq("order_id", payload.orderId)
@@ -652,7 +652,7 @@ export const posService = {
         _warranty_revision_reason: cleanReason,
       };
 
-      const { error: updErr } = await supabase
+      const { error: updErr } = await api
         .from("service_orders")
         .update({
           warranty_duration: cleanDays,
@@ -666,7 +666,7 @@ export const posService = {
         .eq("id", payload.orderId);
 
       if (updErr && /warranty_updated_by|warranty_updated_at/i.test(updErr.message || "")) {
-        const retry = await supabase
+        const retry = await api
           .from("service_orders")
           .update({
             warranty_duration: cleanDays,
@@ -681,9 +681,9 @@ export const posService = {
         throw updErr;
       }
 
-      // Sync linked finance_invoices in Supabase
+      // Sync linked finance_invoices in server
       try {
-        await supabase
+        await api
           .from("finance_invoices" as any)
           .update({
             warranty_duration: cleanDays,
@@ -707,7 +707,7 @@ export const posService = {
             year: "numeric",
           })})`
         : "";
-      await supabase.from("service_updates").insert({
+      await api.from("service_updates").insert({
         order_id: payload.orderId,
         status: "Close" as any,
         description: `[REVISI GARANSI OWNER] Masa garansi diperbarui dari ${prevDays} hari menjadi ${
@@ -758,7 +758,7 @@ export const posService = {
     // Notify Admin, Finance, & Technician via Web Push (non-blocking)
     try {
       const uid = resultData?.warranty_updated_by || null;
-      void supabase.functions
+      void api.functions
         .invoke("notify-staff-update", {
           body: {
             order_id: payload.orderId,

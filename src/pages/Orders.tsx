@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
-import type { Enums } from "@/integrations/supabase/types";
+import { api } from "@/integrations/api/client";
+import type { Enums } from "@/integrations/api/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useSessionStorageState } from "@/hooks/useSessionStorageState";
@@ -34,7 +34,7 @@ import { Search, Plus, MessageCircle, Eye, Hand, X, XCircle, ChevronLeft, Chevro
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { buildServiceWhatsAppMessage, openDirectWhatsApp } from "@/lib/whatsapp";
-import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { runApiQuery, isAbortLikeError } from "@/lib/resilientFetch";
 import { canCancelTicketForRole } from "@/lib/ticketRules";
 import { financeService } from "@/services/financeService";
 
@@ -184,9 +184,9 @@ export default function OrdersPage() {
     }, FETCH_TIMEOUT_MS);
 
     try {
-      const data = await runSupabaseQuery(
+      const data = await runApiQuery(
         () => {
-          let query = supabase
+          let query = api
             .from("service_orders")
             .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, unit_condition, unit_accessories, status, created_at, updated_at, warranty_expiry, assigned_technician, is_picked_up, update_delay_reason")
             .is("deleted_at", null)
@@ -239,7 +239,7 @@ export default function OrdersPage() {
   }, [activeFilter, authLoading, isApproved, user, fetchOrders]);
 
   const buildOrdersChannel = useCallback(
-    () => supabase
+    () => api
       .channel(`orders-realtime-${activeFilter || "all"}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchOrders())
       .on("postgres_changes", { event: "*", schema: "public", table: "finance_quotations" }, () => fetchOrders()),
@@ -440,14 +440,14 @@ export default function OrdersPage() {
 
     const updateResults = await Promise.all([
       regularIds.length
-        ? supabase
+        ? api
           .from("service_orders")
           .update({ assigned_technician: user.id, status: "Diagnosa" as ServiceStatus })
           .in("id", regularIds)
           .is("assigned_technician", null)
         : Promise.resolve({ error: null }),
       installIds.length
-        ? supabase
+        ? api
           .from("service_orders")
           .update({ assigned_technician: user.id, status: "Perbaikan" as ServiceStatus })
           .in("id", installIds)
@@ -464,7 +464,7 @@ export default function OrdersPage() {
 
     for (const order of selectedOrders) {
       const isInstallService = isInstallServiceType(order.service_type);
-      await supabase.from("service_updates").insert({
+      await api.from("service_updates").insert({
         order_id: order.id,
         status: (isInstallService ? "Perbaikan" : "Diagnosa") as ServiceStatus,
         description: isInstallService ? "Tiket diambil oleh teknisi dan langsung dikerjakan" : "Tiket diambil oleh teknisi",
@@ -479,7 +479,7 @@ export default function OrdersPage() {
   };
 
   const markCancelledOrderPickedUp = async (orderId: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({ is_picked_up: true })
       .eq("id", orderId)
@@ -517,7 +517,7 @@ export default function OrdersPage() {
 
     setCancellingOrder(true);
     try {
-      const { data: fullOrder, error: fetchFullErr } = await supabase
+      const { data: fullOrder, error: fetchFullErr } = await api
         .from("service_orders")
         .select("*")
         .eq("id", cancelTargetOrder.id)
@@ -561,7 +561,7 @@ export default function OrdersPage() {
           ? { update_delay_reason: null, updated_at: nowIso }
           : { updated_at: nowIso };
 
-      let { error: cancelErr } = await supabase
+      let { error: cancelErr } = await api
         .from("service_orders")
         .update({
           status: "Cancelled" as any,
@@ -580,7 +580,7 @@ export default function OrdersPage() {
         cancelErr &&
         /is_locked|show_acc_popup|update_delay_reason/i.test(cancelErr.message || "")
       ) {
-        const retry = await supabase
+        const retry = await api
           .from("service_orders")
           .update({
             status: "Cancelled" as any,
@@ -615,7 +615,7 @@ export default function OrdersPage() {
       const quoteCancelDesc =
         rejectedCount > 0 ? " | Penawaran terkait otomatis berstatus Ditolak." : "";
 
-      await supabase.from("service_updates").insert({
+      await api.from("service_updates").insert({
         order_id: fullOrder.id,
         status: "Cancelled" as any,
         description: `${cancelReason.trim()}${quoteCancelDesc}`,

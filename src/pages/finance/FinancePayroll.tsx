@@ -143,7 +143,7 @@ export default function FinancePayroll() {
       setSettings(setData || DEFAULT_FINANCE_SETTINGS);
       setCloudError(null);
     } catch (err: any) {
-      const msg = err?.message || "Gagal memuat data gaji dari database cloud Supabase.";
+      const msg = err?.message || "Gagal memuat data gaji dari database cloud server.";
       setCloudError(msg);
       if (!silent) {
         toast.error(msg);

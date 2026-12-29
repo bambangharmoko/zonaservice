@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery } from "@/lib/resilientFetch";
 import { type FinanceExpense } from "./shared";
 
 function formatExpenseCloudError(err: any, defaultMsg: string): Error {
@@ -7,30 +7,30 @@ function formatExpenseCloudError(err: any, defaultMsg: string): Error {
   const msg = String(err?.message || "");
   if (code === "42501" || /permission|policy|row-level security/i.test(msg)) {
     return new Error(
-      "Akses ditolak: Hanya role Owner atau Finance terverifikasi yang diizinkan mengelola pengeluaran di Supabase."
+      "Akses ditolak: Hanya role Owner atau Finance terverifikasi yang diizinkan mengelola pengeluaran di server."
     );
   }
   if (code === "42P01" || /does not exist|PGRST205/i.test(msg)) {
     return new Error(
-      "Tabel finance_expenses belum tersedia di Supabase Cloud. Jalankan migrasi SQL terbaru."
+      "Tabel finance_expenses belum tersedia di server Cloud. Jalankan migrasi SQL terbaru."
     );
   }
   return new Error(msg ? `${defaultMsg}: ${msg}` : defaultMsg);
 }
 
 export const expenseService = {
-  // ─── Expenses (100% Supabase Cloud-Authoritative) ───
+  // ─── Expenses (100% server Cloud-Authoritative) ───
   async getExpenses(): Promise<FinanceExpense[]> {
     try {
-      const data = await runSupabaseQuery(async () =>
-        supabase
+      const data = await runApiQuery(async () =>
+        api
           .from("finance_expenses" as any)
           .select("*")
           .order("date", { ascending: false })
       );
       return (data || []) as unknown as FinanceExpense[];
     } catch (err: any) {
-      throw formatExpenseCloudError(err, "Gagal memuat data pengeluaran dari Supabase");
+      throw formatExpenseCloudError(err, "Gagal memuat data pengeluaran dari server");
     }
   },
 
@@ -49,7 +49,7 @@ export const expenseService = {
       updated_at: now,
     };
 
-    let { data, error } = await supabase
+    let { data, error } = await api
       .from("finance_expenses" as any)
       .insert([cleanPayload])
       .select()
@@ -57,7 +57,7 @@ export const expenseService = {
 
     if (error && /source_type|source_ref_key/i.test(error.message || "")) {
       const { source_type: _st, source_ref_key: _srk, ...legacyPayload } = cleanPayload;
-      const retryRes = await supabase
+      const retryRes = await api
         .from("finance_expenses" as any)
         .insert([legacyPayload])
         .select()
@@ -67,10 +67,10 @@ export const expenseService = {
     }
 
     if (error) {
-      throw formatExpenseCloudError(error, "Gagal menyimpan pengeluaran ke Supabase");
+      throw formatExpenseCloudError(error, "Gagal menyimpan pengeluaran ke server");
     }
     if (!data) {
-      throw new Error("Server Supabase tidak mengembalikan data pengeluaran yang tersimpan.");
+      throw new Error("Server server tidak mengembalikan data pengeluaran yang tersimpan.");
     }
 
     return {
@@ -127,14 +127,14 @@ export const expenseService = {
 
     for (let i = 0; i < preparedRows.length; i += chunkSize) {
       const chunk = preparedRows.slice(i, i + chunkSize);
-      let { data, error } = await supabase
+      let { data, error } = await api
         .from("finance_expenses" as any)
         .insert(chunk as any)
         .select();
 
       if (error && /source_type|source_ref_key/i.test(error.message || "")) {
         const legacyChunk = chunk.map(({ source_type: _st, source_ref_key: _srk, ...rest }) => rest);
-        const retryRes = await supabase
+        const retryRes = await api
           .from("finance_expenses" as any)
           .insert(legacyChunk as any)
           .select();
@@ -143,7 +143,7 @@ export const expenseService = {
       }
 
       if (error) {
-        throw formatExpenseCloudError(error, "Gagal menyimpan import pengeluaran ke Supabase");
+        throw formatExpenseCloudError(error, "Gagal menyimpan import pengeluaran ke server");
       }
 
       insertedExpenses.push(...((data || []) as unknown as FinanceExpense[]));
@@ -159,7 +159,7 @@ export const expenseService = {
       updated_at: now,
     };
 
-    let { data, error } = await supabase
+    let { data, error } = await api
       .from("finance_expenses" as any)
       .update(cleanUpdates)
       .eq("id", id)
@@ -168,7 +168,7 @@ export const expenseService = {
 
     if (error && /source_type|source_ref_key/i.test(error.message || "")) {
       const { source_type: _st, source_ref_key: _srk, ...legacyUpdates } = cleanUpdates;
-      const retry = await supabase
+      const retry = await api
         .from("finance_expenses" as any)
         .update(legacyUpdates)
         .eq("id", id)
@@ -179,19 +179,19 @@ export const expenseService = {
     }
 
     if (error) {
-      throw formatExpenseCloudError(error, "Gagal memperbarui pengeluaran di Supabase");
+      throw formatExpenseCloudError(error, "Gagal memperbarui pengeluaran di server");
     }
     if (!data) {
-      throw new Error("Pengeluaran tidak ditemukan di database Supabase.");
+      throw new Error("Pengeluaran tidak ditemukan di database server.");
     }
 
     return data as unknown as FinanceExpense;
   },
 
   async deleteExpense(id: string): Promise<void> {
-    const { error } = await supabase.from("finance_expenses" as any).delete().eq("id", id);
+    const { error } = await api.from("finance_expenses" as any).delete().eq("id", id);
     if (error) {
-      throw formatExpenseCloudError(error, "Gagal menghapus pengeluaran di Supabase");
+      throw formatExpenseCloudError(error, "Gagal menghapus pengeluaran di server");
     }
   },
 };

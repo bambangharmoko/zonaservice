@@ -1,8 +1,10 @@
 import { createContext, useContext, useCallback, useEffect, useState, useRef, ReactNode } from "react";
-import { User, Session } from "@supabase/supabase-js";
-import { supabase, isInstalledPWA } from "@/integrations/supabase/client";
-import { registerSwAndGetToken, unregisterFCMToken, closeAllNotifications, isMessagingSupported, syncPwaFcmTokenAsync } from "@/lib/firebase";
+import type { ApiSession, ApiSessionUser } from "@/integrations/api/client";
+import { api, isInstalledPWA } from "@/integrations/api/client";
 import { useQueryClient } from "@tanstack/react-query";
+
+type User = ApiSessionUser;
+type Session = ApiSession;
 
 type AppRole = "owner" | "admin" | "technician" | "finance" | "pending";
 
@@ -83,7 +85,7 @@ const getCachedRoles = (): AppRole[] => {
   }
 };
 
-const cacheProfileAndRoles = (profile: any, roles: AppRole[]) => {
+const cacheProfileAndRoles = (profile: AuthContextType["profile"], roles: AppRole[]) => {
   try {
     const storage = getActiveAuthStorage();
     if (profile) storage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
@@ -185,13 +187,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const [profileRes, rolesRes] = await withTimeout(
           Promise.all([
-            supabase
+            api
               .from("profiles")
               .select("full_name, email, is_approved, requested_role, username")
               .eq("id", userId)
               .abortSignal(controller.signal)
               .single(),
-            supabase
+            api
               .from("user_roles")
               .select("role")
               .eq("user_id", userId)
@@ -257,7 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializedRef.current = true;
     }, SESSION_CHECK_TIMEOUT_MS + 1000);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+    const { data: { subscription } } = api.auth.onAuthStateChange(
       (event, currentSession) => {
         if (!mounted) return;
 
@@ -289,9 +291,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(currentSession);
             setUser(currentSession.user);
           }
-          // Defer DB fetch outside onAuthStateChange so we never contend with gotrue-js auth lock
+          // Defer DB fetch outside onAuthStateChange so we never contend with gotrue-js auth lock.
+          // Keep `loading` true while profile/roles are fetched; otherwise ProtectedRoute can see
+          // an authenticated user without roles yet and redirect back to /login immediately after sign-in.
           if (!profileRef.current || !initializedRef.current) {
             const uid = currentSession.user.id;
+            setLoading(true);
             window.setTimeout(() => {
               if (!mounted) return;
               void fetchUserData(uid).finally(() => {
@@ -358,17 +363,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (shouldRefreshSession(sessionRef.current || persistedSession) && navigator.onLine) {
-          const refreshRes = await withTimeout(supabase.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS).catch(() => null);
+          const refreshRes = await withTimeout(api.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS).catch(() => null);
           if (refreshRes?.error && isExplicitRevokedAuthError(refreshRes.error)) {
-            await supabase.auth.signOut().catch(() => null);
+            await api.auth.signOut().catch(() => null);
             return;
           }
         }
 
-        const { data: { session }, error } = await withTimeout(supabase.auth.getSession(), SESSION_CHECK_TIMEOUT_MS);
+        const { data: { session }, error } = await withTimeout(api.auth.getSession(), SESSION_CHECK_TIMEOUT_MS);
         if (error) {
           if (isExplicitRevokedAuthError(error)) {
-            await supabase.auth.signOut().catch(() => null);
+            await api.auth.signOut().catch(() => null);
             return;
           }
           throw error;
@@ -412,7 +417,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         console.error("Session validation check:", error);
         const fallbackSession = sessionRef.current || getPersistedSession();
-        // Gangguan jaringan sementara TIDAK boleh memanggil supabase.auth.signOut()
+        // Gangguan jaringan sementara TIDAK boleh memanggil api.auth.signOut()
         if (mounted && fallbackSession?.user) {
           extendSessionHint();
           if (sessionRef.current?.access_token !== fallbackSession.access_token) {
@@ -451,7 +456,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (isInstalledPWA()) {
         // Silent refresh ringan di latar belakang khusus mode PWA terinstal tanpa reload halaman
-        withTimeout(supabase.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS)
+        withTimeout(api.auth.getSession(), SESSION_REFRESH_TIMEOUT_MS)
           .then(({ data }) => {
             if (!mounted) return;
             if (data?.session?.user) {
@@ -488,31 +493,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUserData]);
 
   const signOut = useCallback(async () => {
-    const uid = userRef.current?.id;
-    
-    // Hapus FCM Token sebelum logout agar bisa pakai session saat ini untuk RPC
-    if (isMessagingSupported()) {
-      try {
-        const activeToken = localStorage.getItem("active_fcm_token");
-        if (activeToken) {
-          await (supabase.rpc as any)("remove_push_token", { token_to_remove: activeToken });
-          localStorage.removeItem("active_fcm_token");
-        }
-        await Promise.race([
-          unregisterFCMToken(),
-          new Promise((resolve) => setTimeout(resolve, 1200)),
-        ]);
-        await closeAllNotifications();
-      } catch (err) {
-        console.warn("Gagal membersihkan FCM token saat logout:", err);
-      }
-    }
-
-    try {
-      await supabase.auth.signOut({ scope: "global" });
-    } catch {
-      await supabase.auth.signOut().catch(() => null);
-    }
+    await api.auth.signOut();
     queryClient.clear();
     clearSessionHint();
     clearCachedProfileAndRoles();
@@ -524,7 +505,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         });
       });
-      sessionStorage.removeItem("zontra_ai_chat_history_v3");
     } catch {
       // ignore storage errors
     }
@@ -537,38 +517,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasRole = useCallback((role: AppRole) => roles.includes(role), [roles]);
   const isApproved = profile?.is_approved === true;
 
-  // Non-blocking async FCM re-sync saat PWA terinstal dibuka kembali dalam kondisi login
-  useEffect(() => {
-    if (!isAuthInitialized || !user?.id || !session?.access_token || !isApproved) return;
-    if (!isInstalledPWA()) return;
-
-    const activeRole = roles.includes("owner")
-      ? "owner"
-      : roles.includes("admin")
-        ? "admin"
-        : roles.includes("finance")
-          ? "finance"
-          : roles.includes("technician")
-            ? "technician"
-            : null;
-
-    const timerId = window.setTimeout(() => {
-      void syncPwaFcmTokenAsync(user.id, activeRole);
-    }, 800);
-
-    return () => window.clearTimeout(timerId);
-  }, [isAuthInitialized, isApproved, roles, session?.access_token, user?.id]);
-
   // Realtime subscription for account deletion or revocation (deferred until auth hydration completes)
   useEffect(() => {
     if (!isAuthInitialized || !user?.id || !session?.access_token) return;
 
     let disposed = false;
     const uid = user.id;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let channel: ReturnType<typeof api.channel> | null = null;
 
     try {
-      channel = supabase.channel(`auth-user-enforcement-${uid}`);
+      channel = api.channel(`auth-user-enforcement-${uid}`);
 
       channel.on(
         "postgres_changes",
@@ -602,7 +560,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       disposed = true;
       if (channel) {
         try {
-          void supabase.removeChannel(channel);
+          void api.removeChannel(channel);
         } catch {
           // ignore cleanup error
         }

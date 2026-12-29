@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { format } from "date-fns";
 import * as XLSX from "xlsx";
 import { id as idLocale } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { Constants } from "@/integrations/supabase/types";
+import { Constants } from "@/integrations/api/types";
 
 const ALL_STATUSES = Constants.public.Enums.service_status;
 
@@ -80,7 +80,7 @@ export default function Reports() {
       const activeDateTo = customFilters ? customFilters.dateTo : appliedDateTo;
       const activeStatus = customFilters ? customFilters.statusFilter : appliedStatusFilter;
 
-      let query = supabase
+      let query = api
         .from("service_orders")
         .select("id, ticket_number, customer_name, customer_phone, device_type, device_brand, device_model, service_type, status, assigned_technician, estimated_cost, final_cost, created_at, updated_at, unit_condition, damage_description, warranty_duration, warranty_unit, warranty_notes, warranty_expiry")
         .is("deleted_at", null)
@@ -109,7 +109,7 @@ export default function Reports() {
 
       const techIds = [...new Set((data || []).map(o => o.assigned_technician).filter(Boolean))] as string[];
       if (techIds.length > 0) {
-        const { data: profiles, error: profileError } = await supabase
+        const { data: profiles, error: profileError } = await api
           .from("profiles")
           .select("id, full_name")
           .in("id", techIds);
@@ -121,7 +121,7 @@ export default function Reports() {
 
       const closedOrderIds = (data || []).filter(o => o.status === "Close").map(o => o.id);
       if (closedOrderIds.length > 0) {
-        const { data: closeUpdates, error: closeError } = await supabase
+        const { data: closeUpdates, error: closeError } = await api
           .from("service_updates")
           .select("order_id, created_at")
           .in("order_id", closedOrderIds)
@@ -150,7 +150,7 @@ export default function Reports() {
 
   // ─── Realtime: auto-refresh when orders change ────────────────────────────
   const buildReportsChannel = useCallback(
-    () => supabase
+    () => api
       .channel("reports-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => fetchOrders()),
     [fetchOrders],

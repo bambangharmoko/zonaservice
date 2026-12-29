@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -14,7 +14,7 @@ import {
   parseQuotationLockError,
 } from "@/services/financeService";
 import { buildServiceWhatsAppMessage, openDirectWhatsApp } from "@/lib/whatsapp";
-import { runSupabaseQuery, isAbortLikeError } from "@/lib/resilientFetch";
+import { runApiQuery, isAbortLikeError } from "@/lib/resilientFetch";
 import {
   STATUS_FLOW,
   INSTALL_STATUS_FLOW,
@@ -507,7 +507,7 @@ export function useOrderDetail() {
         roleMap: {} as Record<string, string>,
       };
     }
-    const { data, error } = await supabase.rpc("get_staff_identities", {
+    const { data, error } = await api.rpc("get_staff_identities", {
       _user_ids: uniqueIds,
     });
     if (error) {
@@ -534,7 +534,7 @@ export function useOrderDetail() {
     payload: any,
     options?: { skipPush?: boolean }
   ) => {
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("service_updates")
       .insert(payload)
       .select("id")
@@ -547,7 +547,7 @@ export function useOrderDetail() {
       if (desc.startsWith("[ALASAN TERLAMBAT]")) actionType = "delay_reason";
       else if (desc.startsWith("[EDIT DATA]")) actionType = "edit_data";
 
-      supabase.functions
+      api.functions
         .invoke("notify-staff-update", {
           body: {
             update_id: data.id,
@@ -567,9 +567,9 @@ export function useOrderDetail() {
     if (!ticketId) return;
     const fetchRun = ++fetchRunRef.current;
     try {
-      const orderData = await runSupabaseQuery(
+      const orderData = await runApiQuery(
         () =>
-          supabase
+          api
             .from("service_orders")
             .select("*")
             .eq("ticket_number", ticketId.toUpperCase())
@@ -581,17 +581,17 @@ export function useOrderDetail() {
       if (!oid) throw new Error("Tiket tidak ditemukan");
 
       const [updatesData, photosData, linkedQuotesData] = await Promise.all([
-        runSupabaseQuery(
+        runApiQuery(
           () =>
-            supabase
+            api
               .from("service_updates")
               .select("*")
               .eq("order_id", oid)
               .order("created_at", { ascending: true }),
           { retries: 2, delayMs: 450 }
         ),
-        runSupabaseQuery(
-          () => supabase.from("service_photos").select("*").eq("order_id", oid),
+        runApiQuery(
+          () => api.from("service_photos").select("*").eq("order_id", oid),
           { retries: 2, delayMs: 450 }
         ),
         financeService
@@ -661,16 +661,17 @@ export function useOrderDetail() {
         throw new Error("Tiket tidak ditemukan");
       }
 
-      const rawUpdates = updatesData || [];
-      const userIds = [...new Set(rawUpdates.map((u: any) => u.updated_by as string))];
+      type ServiceUpdateRow = { updated_by?: string | null; [key: string]: unknown };
+      const rawUpdates = (updatesData as ServiceUpdateRow[]) || [];
+      const userIds = [...new Set(rawUpdates.map((u) => u.updated_by).filter((id): id is string => Boolean(id)))];
       if (userIds.length > 0) {
         const { profileMap, roleMap } = await fetchStaffIdentities(userIds);
         setEnrichedUpdates(
-          rawUpdates.map((u: any) => ({
+          rawUpdates.map((u) => ({
             ...u,
-            _user_name: profileMap[u.updated_by]?.full_name || "Unknown",
-            _username: profileMap[u.updated_by]?.username || null,
-            _role: roleMap[u.updated_by] || "unknown",
+            _user_name: (u.updated_by && profileMap[u.updated_by]?.full_name) || "Unknown",
+            _username: (u.updated_by && profileMap[u.updated_by]?.username) || null,
+            _role: (u.updated_by && roleMap[u.updated_by]) || "unknown",
           }))
         );
       } else {
@@ -681,7 +682,7 @@ export function useOrderDetail() {
       setPhotos(photosData || []);
 
       if ((orderData as any).warranty_linked_ticket_id) {
-        const { data: origTicket } = await supabase
+        const { data: origTicket } = await api
           .from("service_orders")
           .select(
             "id, ticket_number, customer_name, customer_phone, customer_email, device_type, device_brand, device_model, service_type, status, created_at, unit_condition, damage_description, unit_accessories, final_cost"
@@ -693,7 +694,7 @@ export function useOrderDetail() {
         if (fetchRun === fetchRunRef.current) setLinkedOriginalTicket(null);
       }
 
-      const { data: childWarranty } = await supabase
+      const { data: childWarranty } = await api
         .from("service_orders")
         .select(
           "id, ticket_number, customer_name, customer_phone, customer_email, device_type, device_brand, device_model, service_type, status, created_at, unit_condition, damage_description, unit_accessories, final_cost"
@@ -723,7 +724,7 @@ export function useOrderDetail() {
 
   const fetchNotes = async () => {
     if (!resolvedId || !user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from("internal_notes")
       .select("*")
       .eq("order_id", resolvedId)
@@ -741,7 +742,7 @@ export function useOrderDetail() {
 
   const fetchTechnicians = async () => {
     try {
-      const { data: techRoles, error: rolesError } = await supabase
+      const { data: techRoles, error: rolesError } = await api
         .from("user_roles")
         .select("user_id, role")
         .eq("role", "technician");
@@ -757,7 +758,7 @@ export function useOrderDetail() {
         return;
       }
 
-      const { data: profiles, error: profilesError } = await supabase
+      const { data: profiles, error: profilesError } = await api
         .from("profiles")
         .select("id, full_name, username, is_approved")
         .in("id", techIds)
@@ -786,7 +787,7 @@ export function useOrderDetail() {
     });
     for (const note of unreadNotes) {
       const currentReadBy: string[] = note.is_read_by || [];
-      await supabase
+      await api
         .from("internal_notes")
         .update({ is_read_by: [...currentReadBy, user.id] } as any)
         .eq("id", note.id);
@@ -797,7 +798,7 @@ export function useOrderDetail() {
   const submitNote = async () => {
     const content = newNote.trim();
     if (!content || !user || !resolvedId) return;
-    const { error } = await supabase.from("internal_notes").insert({
+    const { error } = await api.from("internal_notes").insert({
       order_id: resolvedId,
       user_id: user.id,
       content,
@@ -811,7 +812,7 @@ export function useOrderDetail() {
         !content.startsWith("[Diagnosa Internal]") &&
         !content.startsWith("[Alasan Terlambat Update]")
       ) {
-        supabase.functions
+        api.functions
           .invoke("notify-staff-update", {
             body: {
               order_id: resolvedId,
@@ -830,7 +831,7 @@ export function useOrderDetail() {
   const updateNote = async (noteId: string) => {
     const content = editingNoteContent.trim();
     if (!content || !user || !resolvedId) return;
-    const { error } = await supabase
+    const { error } = await api
       .from("internal_notes")
       .update({ content, is_read_by: [user.id] } as any)
       .eq("id", noteId);
@@ -843,7 +844,7 @@ export function useOrderDetail() {
         !content.startsWith("[Diagnosa Internal]") &&
         !content.startsWith("[Alasan Terlambat Update]")
       ) {
-        supabase.functions
+        api.functions
           .invoke("notify-staff-update", {
             body: {
               order_id: resolvedId,
@@ -860,7 +861,7 @@ export function useOrderDetail() {
   };
 
   const deleteNote = async (noteId: string) => {
-    await supabase.from("internal_notes").delete().eq("id", noteId);
+    await api.from("internal_notes").delete().eq("id", noteId);
     toast.success("Catatan dihapus");
     fetchNotes();
   };
@@ -895,7 +896,7 @@ export function useOrderDetail() {
   }, [ticketId]);
 
   const buildOrderDetailChannel = useCallback(() => {
-    const channel = supabase.channel(`order-detail-${ticketId}`);
+    const channel = api.channel(`order-detail-${ticketId}`);
     channel.on("postgres_changes", { event: "*", schema: "public", table: "service_orders" }, () => {
       fetchData();
     });
@@ -1200,7 +1201,7 @@ export function useOrderDetail() {
     return true;
   };
 
-  const handleSupabaseStatusError = (
+  const handleStatusError = (
     err: any,
     fallbackPrefix = "Gagal update status"
   ): boolean => {
@@ -1234,7 +1235,7 @@ export function useOrderDetail() {
           : { _waiting_sparepart_started_at: nowIso }),
       };
 
-      const { error: updateErr } = await supabase
+      const { error: updateErr } = await api
         .from("service_orders")
         .update({
           status: targetStatus as any,
@@ -1246,7 +1247,7 @@ export function useOrderDetail() {
         .eq("id", order.id);
 
       if (updateErr) {
-        const { error: fallbackErr } = await supabase
+        const { error: fallbackErr } = await api
           .from("service_orders")
           .update({
             status: targetStatus as any,
@@ -1256,7 +1257,7 @@ export function useOrderDetail() {
           .eq("id", order.id);
 
         if (fallbackErr) {
-          handleSupabaseStatusError(fallbackErr);
+          handleStatusError(fallbackErr);
           return;
         }
       }
@@ -1293,7 +1294,7 @@ export function useOrderDetail() {
       );
       await fetchData();
     } catch (err: any) {
-      handleSupabaseStatusError(err);
+      handleStatusError(err);
     } finally {
       setStartingRepair(false);
     }
@@ -1362,7 +1363,7 @@ export function useOrderDetail() {
       );
       const nextChecks = { ...currentChecks, _ready_at: new Date().toISOString() };
 
-      const { error: updateErr } = await supabase
+      const { error: updateErr } = await api
         .from("service_orders")
         .update({
           status: "Siap diAmbil" as any,
@@ -1376,7 +1377,7 @@ export function useOrderDetail() {
         .eq("id", order.id);
 
       if (updateErr) {
-        handleSupabaseStatusError(updateErr, "Gagal memperbarui status");
+        handleStatusError(updateErr, "Gagal memperbarui status");
         return;
       }
 
@@ -1407,7 +1408,7 @@ export function useOrderDetail() {
       toast.success("Status diperbarui: Unit selesai dikerjakan dan siap diambil.");
       await fetchData();
     } catch (err: any) {
-      handleSupabaseStatusError(err, "Gagal memperbarui status");
+      handleStatusError(err, "Gagal memperbarui status");
     } finally {
       setCompletingRepair(false);
     }
@@ -1421,12 +1422,12 @@ export function useOrderDetail() {
       return;
     }
     if (triggerQuotationLockIfNeeded()) return;
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({ status: "Close" as any })
       .eq("id", order.id);
     if (error) {
-      handleSupabaseStatusError(error, "Gagal menutup tiket");
+      handleStatusError(error, "Gagal menutup tiket");
       return;
     }
     await insertServiceUpdate({
@@ -1542,7 +1543,7 @@ export function useOrderDetail() {
     }
 
     const confirmDesc = `[KONFIRMASI] Spare Part: ${confirmSpareParts.trim()} | Estimasi Biaya: Rp ${confirmEstCost.toLocaleString("id-ID")} | Durasi: ${confirmDuration.trim()}`;
-    await supabase
+    await api
       .from("service_orders")
       .update({ estimated_cost: confirmEstCost })
       .eq("id", order.id);
@@ -1633,7 +1634,7 @@ export function useOrderDetail() {
       toast.error("Catatan alasan perbaikan ulang wajib diisi!");
       return;
     }
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({
         status: "Perbaikan" as any,
@@ -1643,7 +1644,7 @@ export function useOrderDetail() {
       })
       .eq("id", order.id);
     if (error) {
-      handleSupabaseStatusError(error, "Gagal rollback status");
+      handleStatusError(error, "Gagal rollback status");
       return;
     }
     await insertServiceUpdate({
@@ -1724,7 +1725,7 @@ export function useOrderDetail() {
           : {}),
       };
 
-      const { error: cancelErr } = await supabase
+      const { error: cancelErr } = await api
         .from("service_orders")
         .update({
           status: "Cancelled" as any,
@@ -1739,7 +1740,7 @@ export function useOrderDetail() {
         .eq("id", order.id);
 
       if (cancelErr) {
-        handleSupabaseStatusError(cancelErr, "Gagal membatalkan tiket");
+        handleStatusError(cancelErr, "Gagal membatalkan tiket");
         return;
       }
 
@@ -1799,12 +1800,12 @@ export function useOrderDetail() {
       updateData.assigned_technician = reassignTechId;
     }
 
-    const { error: ownerUpdateErr } = await supabase
+    const { error: ownerUpdateErr } = await api
       .from("service_orders")
       .update(updateData)
       .eq("id", order.id);
     if (ownerUpdateErr) {
-      handleSupabaseStatusError(ownerUpdateErr);
+      handleStatusError(ownerUpdateErr);
       return;
     }
     await insertServiceUpdate({
@@ -1844,12 +1845,12 @@ export function useOrderDetail() {
       (newUnitChecks as any)["qc_note_text"] = qcNote.trim();
     }
 
-    const { error: qcUpdateErr } = await supabase
+    const { error: qcUpdateErr } = await api
       .from("service_orders")
       .update({ unit_checks: newUnitChecks as any, status: "Selesai" as any })
       .eq("id", order.id);
     if (qcUpdateErr) {
-      handleSupabaseStatusError(qcUpdateErr);
+      handleStatusError(qcUpdateErr);
       return;
     }
 
@@ -1921,7 +1922,7 @@ export function useOrderDetail() {
       const autoPublicEstimateDescription = `[ESTIMASI BIAYA] Rincian Item & Jasa: ${partsSummaryText} | Total Estimasi: Rp ${partsTotal.toLocaleString("id-ID")}`;
 
       const currentChecksForCost = (order.unit_checks || {}) as Record<string, any>;
-      const { error: syncCostErr } = await supabase
+      const { error: syncCostErr } = await api
         .from("service_orders")
         .update({
           estimated_cost: partsTotal,
@@ -1945,17 +1946,17 @@ export function useOrderDetail() {
             const filePath = `${resolvedId}/diagnosa-${Date.now()}-${Math.random()
               .toString(36)
               .slice(2)}.${ext}`;
-            const { error: uploadError } = await supabase.storage
+            const { error: uploadError } = await api.storage
               .from("unit-photos")
               .upload(filePath, file);
             if (uploadError) {
               toast.error(`Gagal upload foto: ${uploadError.message}`);
               continue;
             }
-            const { data: urlData } = supabase.storage
+            const { data: urlData } = api.storage
               .from("unit-photos")
               .getPublicUrl(filePath);
-            await supabase.from("service_photos").insert({
+            await api.from("service_photos").insert({
               order_id: resolvedId!,
               photo_url: urlData.publicUrl,
               label: "Bukti Diagnosa",
@@ -1968,7 +1969,7 @@ export function useOrderDetail() {
 
       const freshToken = financeService.generateApprovalTokenString();
       const nowTokenIso = new Date().toISOString();
-      let { error: updateError } = await supabase
+      let { error: updateError } = await api
         .from("service_orders")
         .update({
           status: pendingStatus as any,
@@ -1983,7 +1984,7 @@ export function useOrderDetail() {
         updateError &&
         /approval_token|approval_status/i.test(updateError.message || "")
       ) {
-        const retryUpdate = await supabase
+        const retryUpdate = await api
           .from("service_orders")
           .update({ status: pendingStatus as any })
           .eq("id", order.id);
@@ -1991,7 +1992,7 @@ export function useOrderDetail() {
       }
 
       if (updateError) {
-        handleSupabaseStatusError(updateError);
+        handleStatusError(updateError);
         return;
       }
 
@@ -2003,7 +2004,7 @@ export function useOrderDetail() {
       });
 
       if (internalDiagNote.trim()) {
-        await supabase.from("internal_notes").insert({
+        await api.from("internal_notes").insert({
           order_id: order.id,
           user_id: user!.id,
           content: `[Diagnosa Internal] ${internalDiagNote.trim()}`,
@@ -2100,12 +2101,12 @@ export function useOrderDetail() {
             : resolvedTotal,
       };
 
-      const { error: updateError } = await supabase
+      const { error: updateError } = await api
         .from("service_orders")
         .update(updateData)
         .eq("id", order.id);
       if (updateError) {
-        handleSupabaseStatusError(updateError, "Gagal menyimpan status akhir tiket");
+        handleStatusError(updateError, "Gagal menyimpan status akhir tiket");
         return;
       }
 
@@ -2148,13 +2149,13 @@ export function useOrderDetail() {
         ? { update_delay_reason: null, updated_at: new Date().toISOString() }
         : {};
 
-    const { error: updateError } = await supabase
+    const { error: updateError } = await api
       .from("service_orders")
       .update({ status: pendingStatus as any, ...exitCustomerApprovalReset } as any)
       .eq("id", order.id);
 
     if (updateError) {
-      handleSupabaseStatusError(updateError);
+      handleStatusError(updateError);
       return;
     }
 
@@ -2216,7 +2217,7 @@ export function useOrderDetail() {
         ? { update_delay_reason: null, updated_at: nowIso }
         : { updated_at: nowIso };
 
-    let { error: cancelErr } = await supabase
+    let { error: cancelErr } = await api
       .from("service_orders")
       .update({
         status: "Cancelled",
@@ -2235,7 +2236,7 @@ export function useOrderDetail() {
       cancelErr &&
       /is_locked|show_acc_popup|update_delay_reason/i.test(cancelErr.message || "")
     ) {
-      const retry = await supabase
+      const retry = await api
         .from("service_orders")
         .update({
           status: "Cancelled",
@@ -2249,7 +2250,7 @@ export function useOrderDetail() {
     }
 
     if (cancelErr) {
-      handleSupabaseStatusError(cancelErr, "Gagal membatalkan tiket");
+      handleStatusError(cancelErr, "Gagal membatalkan tiket");
       return;
     }
 
@@ -2295,12 +2296,12 @@ export function useOrderDetail() {
       toast.error("Alasan reaktivasi wajib diisi!");
       return;
     }
-    const { error: reactErr } = await supabase
+    const { error: reactErr } = await api
       .from("service_orders")
       .update({ status: "Diterima" as any, assigned_technician: null })
       .eq("id", order.id);
     if (reactErr) {
-      handleSupabaseStatusError(reactErr, "Gagal mengaktifkan ulang tiket");
+      handleStatusError(reactErr, "Gagal mengaktifkan ulang tiket");
       return;
     }
     await insertServiceUpdate({
@@ -2323,12 +2324,12 @@ export function useOrderDetail() {
       return;
     }
     if (triggerQuotationLockIfNeeded()) return;
-    const { error: closeErr } = await supabase
+    const { error: closeErr } = await api
       .from("service_orders")
       .update({ status: "Close" as any })
       .eq("id", order.id);
     if (closeErr) {
-      handleSupabaseStatusError(closeErr, "Gagal menutup tiket");
+      handleStatusError(closeErr, "Gagal menutup tiket");
       return;
     }
     await insertServiceUpdate({
@@ -2371,7 +2372,7 @@ export function useOrderDetail() {
       _ready_at: new Date().toISOString(),
     };
 
-    const { error: invSaveErr } = await supabase
+    const { error: invSaveErr } = await api
       .from("service_orders")
       .update({
         invoice_items: validItems as any,
@@ -2385,7 +2386,7 @@ export function useOrderDetail() {
       })
       .eq("id", order.id);
     if (invSaveErr) {
-      handleSupabaseStatusError(invSaveErr, "Gagal menyimpan rincian servis");
+      handleStatusError(invSaveErr, "Gagal menyimpan rincian servis");
       return;
     }
 
@@ -2443,7 +2444,7 @@ export function useOrderDetail() {
       updatePayload.customer_email = editForm.customer_email || null;
     }
 
-    await supabase.from("service_orders").update(updatePayload).eq("id", order.id);
+    await api.from("service_orders").update(updatePayload).eq("id", order.id);
 
     const changes: string[] = [];
     if (!isLinkedCustomer) {
@@ -2478,7 +2479,7 @@ export function useOrderDetail() {
     }
     setAssigningTech(true);
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from("service_orders")
         .update({ assigned_technician: user.id })
         .eq("id", order.id);
@@ -2518,7 +2519,7 @@ export function useOrderDetail() {
         : "Teknisi";
       const isReassignAction = Boolean(order.assigned_technician);
 
-      const { error } = await supabase
+      const { error } = await api
         .from("service_orders")
         .update({ assigned_technician: selectedTechId })
         .eq("id", order.id);
@@ -2540,7 +2541,7 @@ export function useOrderDetail() {
         { skipPush: true }
       );
 
-      supabase.functions
+      api.functions
         .invoke("notify-staff-update", {
           body: {
             order_id: order.id,
@@ -2591,12 +2592,12 @@ export function useOrderDetail() {
       return;
     }
     setSavingDelayReason(true);
-    const { error } = await supabase
+    const { error } = await api
       .from("service_orders")
       .update({ update_delay_reason: reason } as any)
       .eq("id", order.id);
     if (!error) {
-      await supabase.from("internal_notes").insert({
+      await api.from("internal_notes").insert({
         order_id: order.id,
         user_id: user!.id,
         content: `[Alasan Terlambat Update] ${reason}`,
@@ -2624,7 +2625,7 @@ export function useOrderDetail() {
     if (!order?.id || !user?.id) return;
     setSendingTechReminder(true);
     try {
-      const { error } = await supabase.functions.invoke("notify-staff-update", {
+      const { error } = await api.functions.invoke("notify-staff-update", {
         body: {
           order_id: order.id,
           action: "stale_reminder",

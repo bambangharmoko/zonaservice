@@ -23,7 +23,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 // Hapus cache aset versi lama saja (tidak menyentuh token sesi login di localStorage klien)
 cleanupOutdatedCaches();
 
-// ── Bypass WebSocket / Supabase API & Realtime completely in PWA Service Worker ──
+// ── Bypass WebSocket / server API & Realtime completely in PWA Service Worker ──
 self.addEventListener("fetch", (event: FetchEvent) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -31,10 +31,8 @@ self.addEventListener("fetch", (event: FetchEvent) => {
     request.headers.get("upgrade")?.toLowerCase() === "websocket" ||
     url.protocol === "ws:" ||
     url.protocol === "wss:" ||
-    url.pathname.includes("/realtime/") ||
-    url.pathname.includes("/rest/") ||
-    url.pathname.includes("/auth/") ||
-    url.pathname.includes("/functions/")
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/ws")
   ) {
     // Let the browser handle API calls, Auth, Edge Functions, and WebSocket handshakes directly without SW interception
     return;
@@ -78,10 +76,10 @@ registerRoute(
       return precached || Response.error();
     },
     {
-      // Jangan intercept service worker Firebase fallback, endpoint realtime, atau file aset statis
+      // Jangan intercept endpoint API, WebSocket, atau file aset statis
       denylist: [
-        /\/firebase-messaging-sw\.js/,
-        /\/realtime\//,
+        /\/api\//,
+        /\/ws/,
         /\/assets\//,
       ],
     }
@@ -111,28 +109,15 @@ registerRoute(
   })
 );
 
-// 3. Supabase Storage (gambar/foto unit) — CacheFirst, expire 7 hari
+// 3. Local uploads (unit photos & ad banners) — CacheFirst, expire 7 hari
 registerRoute(
-  ({ url }) =>
-    url.hostname.includes("supabase.co") &&
-    (url.pathname.includes("/storage/") || url.pathname.includes("/object/")),
+  ({ url }) => url.pathname.startsWith("/uploads/"),
   new CacheFirst({
-    cacheName: "supabase-storage",
+    cacheName: "zontra-uploads",
     plugins: [
       new CacheableResponsePlugin({ statuses: [0, 200] }),
       new ExpirationPlugin({ maxAgeSeconds: 60 * 60 * 24 * 7, maxEntries: 200 }),
     ],
-  })
-);
-
-// 4. Firebase / GStatic assets (compat scripts)
-registerRoute(
-  ({ url }) =>
-    url.hostname === "www.gstatic.com" ||
-    url.hostname === "firebaseinstallations.googleapis.com",
-  new StaleWhileRevalidate({
-    cacheName: "firebase-assets",
-    plugins: [new CacheableResponsePlugin({ statuses: [0, 200] })],
   })
 );
 
@@ -161,139 +146,4 @@ self.addEventListener("install", () => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
-});
-
-// Global set untuk melacak pesan push (deduplikasi khusus untuk iOS)
-const processedPushMessages = new Set<string>();
-
-// ── Push Notification Handler ──────────────────────────────────────────────
-// SW utama (Workbox) juga meng-handle push event sebagai fallback
-// untuk kasus di mana firebase-messaging-sw.js tidak terdaftar sebagai SW aktif.
-// Firebase SDK akan otomatis memilih SW yang terdaftar dengan scope "/" saat
-// getToken() dipanggil tanpa serviceWorkerRegistration eksplisit.
-self.addEventListener("push", (event: PushEvent) => {
-  // Firebase SDK biasanya menangani push event melalui onBackgroundMessage.
-  // Handler ini adalah fallback untuk payload yang tidak ditangani Firebase.
-  if (!event.data) return;
-
-  const payloadStr = event.data.text();
-
-  // Deduplikasi sederhana berdasarkan payload exact string (menyelesaikan bug FCM ganda iOS)
-  if (processedPushMessages.has(payloadStr)) {
-    console.log("[SW] Push event duplicate diabaikan.");
-    return;
-  }
-  processedPushMessages.add(payloadStr);
-  if (processedPushMessages.size > 50) {
-    const firstKey = processedPushMessages.keys().next().value;
-    if (firstKey) processedPushMessages.delete(firstKey);
-  }
-
-  let payload: Record<string, any> = {};
-  try {
-    payload = JSON.parse(payloadStr);
-  } catch {
-    // Payload bukan JSON — abaikan
-    return;
-  }
-
-  // Kita harus selalu memanggil showNotification karena jika tidak, 
-  // browser akan menampilkan peringatan "The site has been updated in the background".
-  const notification = payload.notification || {};
-  const data = payload.data || {};
-
-  const title = notification.title || data.title || "Zona Service";
-  const body = notification.body || data.body || "";
-  const icon = notification.icon || "/icon-192.png";
-  const badge = notification.badge || "/icon-192.png";
-
-  // Tag unik per event agar update berurutan tidak saling menimpa secara diam-diam
-  const tag =
-    data.tag ||
-    (data.order_id
-      ? `zs-order-${data.order_id}-${data.event_type || data.status || "upd"}`
-      : data.ticket_number
-        ? `zs-ticket-${data.ticket_number}-${data.status || "upd"}`
-        : `zs-push-${Date.now()}`);
-
-  // Tentukan URL target berdasarkan konteks notifikasi
-  const targetUrl =
-    data.url ||
-    (data.order_id
-      ? `/dashboard/orders/${data.ticket_number || data.order_id}`
-      : data.ticket_number
-        ? `/track/${encodeURIComponent(data.ticket_number)}`
-        : "/");
-
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon,
-      badge,
-      vibrate: [200, 100, 200],
-      tag,
-      renotify: true,
-      data: { ...data, url: targetUrl },
-      requireInteraction: true,
-    } as any)
-  );
-});
-
-// ── Notification Click Handler ─────────────────────────────────────────────
-self.addEventListener("notificationclick", (event: NotificationEvent) => {
-  event.notification.close();
-
-  // Ambil URL dari data notifikasi (sudah di-set oleh edge function atau push handler)
-  const explicitUrl = event.notification.data?.url;
-  const orderId = event.notification.data?.order_id;
-  const ticketNumber = event.notification.data?.ticket_number;
-
-  // Prioritas URL:
-  // 1. URL eksplisit dari payload data.url
-  // 2. Dashboard order jika ada order_id (notifikasi staff)
-  // 3. Tracking page jika ada ticket_number (notifikasi pelanggan)
-  // 4. Halaman utama sebagai fallback
-  const targetPath =
-    explicitUrl ||
-    (orderId && ticketNumber
-      ? `/dashboard/orders/${ticketNumber}`
-      : ticketNumber
-        ? `/track/${encodeURIComponent(ticketNumber)}`
-        : "/");
-
-  const absoluteUrl = new URL(targetPath, self.location.origin).href;
-
-  event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then(async (clientList) => {
-        // 1. Cari tab yang sudah membuka URL target persis
-        for (const client of clientList) {
-          if (client.url === absoluteUrl && "focus" in client) {
-            return (client as WindowClient).focus();
-          }
-        }
-        // 2. Cari tab dengan origin sama -> fokuskan & kirim pesan navigasi SPA + fallback navigate()
-        for (const client of clientList) {
-          try {
-            if (new URL(client.url).origin === self.location.origin) {
-              const winClient = client as WindowClient;
-              try {
-                winClient.postMessage({ type: "NOTIFICATION_CLICK", url: targetPath });
-                if ("focus" in winClient) return await winClient.focus();
-              } catch {
-                if ("navigate" in winClient) {
-                  const navigated = await winClient.navigate(absoluteUrl);
-                  return navigated?.focus();
-                }
-              }
-            }
-          } catch {
-            // fallback ke client berikutnya
-          }
-        }
-        // 3. Buka jendela baru
-        return self.clients.openWindow(absoluteUrl);
-      })
-  );
 });

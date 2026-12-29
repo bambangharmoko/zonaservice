@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import {
@@ -67,7 +67,7 @@ export function PublicAdPopupModal() {
 
   // Real-time WebSocket sync for public landing visitors
   const buildAdsChannel = useCallback(() => {
-    const channel = supabase.channel(PUBLIC_ADS_SYNC_CHANNEL);
+    const channel = api.channel(PUBLIC_ADS_SYNC_CHANNEL);
     channel
       .on(
         "postgres_changes",

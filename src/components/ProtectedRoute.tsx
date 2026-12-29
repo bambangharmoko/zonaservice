@@ -18,7 +18,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     (hasRole("owner") || hasRole("admin") || hasRole("technician") || hasRole("finance"));
 
   if (!isVerifiedStaff) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;
@@ -73,6 +73,20 @@ export function FinanceRoute({ children }: { children: ReactNode }) {
   // Only owner and finance roles can access Finance sub-dashboard
   if (!hasRole("owner") && !hasRole("finance")) {
     return <Navigate to="/dashboard" replace />;
+  }
+
+  return <>{children}</>;
+}
+
+export function CmsRoute({ children }: { children: ReactNode }) {
+  const { hasRole, loading } = useAuth();
+
+  if (loading) {
+    return <AppLoading />;
+  }
+
+  if (!hasRole("owner") && !hasRole("admin")) {
+    return <Navigate to="/dashboard/orders" replace />;
   }
 
   return <>{children}</>;

@@ -42,7 +42,7 @@ export function isTransientError(err: unknown): boolean {
 }
 
 /**
- * Menjalankan operasi async (misal query Supabase) dengan auto-retry
+ * Menjalankan operasi async (misal query server) dengan auto-retry
  * untuk kegagalan sementara (jaringan, timeout, 5xx, token refresh overlap).
  */
 export async function withRetry<T>(
@@ -100,10 +100,10 @@ export async function withRetry<T>(
 }
 
 /**
- * Helper khusus query Supabase `{ data, error }` agar error Supabase
+ * Helper khusus query server `{ data, error }` agar error server
  * ikut melalui mekanisme auto-retry sebelum dilempar ke pemanggil.
  */
-export async function runSupabaseQuery<T>(
+export async function runApiQuery<T>(
   fn: () => PromiseLike<{ data: T; error: any }>,
   options?: { retries?: number; delayMs?: number; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<T> {

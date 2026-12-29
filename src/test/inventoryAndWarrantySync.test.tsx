@@ -21,8 +21,8 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
+vi.mock("@/integrations/api/client", () => ({
+  api: {
     from: mockFrom,
     auth: { getUser: mockGetUser },
     functions: { invoke: mockInvoke },
@@ -30,7 +30,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 vi.mock("@/lib/resilientFetch", () => ({
-  runSupabaseQuery: async (fn: () => Promise<{ data: any; error: any }>) => {
+  runApiQuery: async (fn: () => Promise<{ data: any; error: any }>) => {
     const res = await fn();
     if (res.error) throw res.error;
     return res.data;
@@ -444,17 +444,18 @@ describe("Inventory Cloud Sync & Warranty Lifecycle", () => {
     expect(screen.getByText(/09\/01\/2027/i)).toBeInTheDocument();
   });
 
-  it("includes RLS staff INSERT/SELECT policies and warranty columns in SQL migration", () => {
-    const sqlPath = path.resolve(
-      process.cwd(),
-      "supabase/migrations/20261226140000_fix_inventory_rls_and_warranty_sync.sql"
-    );
+  it("includes staff RBAC in API permissions and warranty columns in the PostgreSQL baseline migration", () => {
+    const sqlPath = path.resolve(process.cwd(), "db/migrations/0001_baseline.sql");
     const sql = fs.readFileSync(sqlPath, "utf8");
-    expect(sql).toMatch(/Staff can insert finance_products/i);
-    expect(sql).toMatch(/public\.is_staff\(auth\.uid\(\)\)/i);
-    expect(sql).toMatch(/Staff can insert finance_stock_logs/i);
-    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS warranty_start_date/i);
-    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS warranty_end_date/i);
+    const permissionsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "server/src/permissions.ts"),
+      "utf8"
+    );
+    expect(permissionsSrc).toMatch(/finance_products/);
+    expect(permissionsSrc).toMatch(/finance_stock_logs/);
+    expect(permissionsSrc).toMatch(/isApprovedStaff/);
+    expect(sql).toMatch(/warranty_start_date/i);
+    expect(sql).toMatch(/warranty_end_date/i);
   });
 
   it("generates standardized 4-digit sequential SKUs starting at 0001 across all categories and safely rolls over past 9999", () => {

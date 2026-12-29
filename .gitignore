@@ -25,5 +25,13 @@ dist-ssr
 
 # Security / Credentials
 .env
-*-firebase-adminsdk-*.json
-supabase/.temp
+server/.env
+uploads/
+
+# Playwright
+test-results/
+playwright-report/
+/blob-report/
+
+AGENTS.md
+graphify-out/

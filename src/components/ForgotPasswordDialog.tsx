@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ export function ForgotPasswordDialog() {
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("send-otp", {
+      const { data, error } = await api.functions.invoke("send-otp", {
         body: { action: "request", purpose: "password_reset", email },
       });
 
@@ -43,7 +43,7 @@ export function ForgotPasswordDialog() {
   const handleVerifyOtp = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("send-otp", {
+      const { data, error } = await api.functions.invoke("send-otp", {
         body: { action: "verify", purpose: "password_reset", email, otp_code: otpCode },
       });
 
@@ -66,7 +66,7 @@ export function ForgotPasswordDialog() {
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("send-otp", {
+      const { data, error } = await api.functions.invoke("send-otp", {
         body: { action: "reset-password", purpose: "password_reset", email, otp_code: otpCode, new_password: newPassword },
       });
 
@@ -94,7 +94,9 @@ export function ForgotPasswordDialog() {
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) resetState(); }}>
       <DialogTrigger asChild>
-        <button className="text-sm text-primary hover:underline">Lupa Password?</button>
+        <button type="button" className="text-xs font-medium text-[#737373] hover:text-[#EE543D] transition-colors cursor-pointer">
+          Lupa Password?
+        </button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>

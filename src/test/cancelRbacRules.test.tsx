@@ -334,7 +334,7 @@ describe("Cancel RBAC Rules (Teknisi, Admin, Finance, Owner)", () => {
 
     const sqlPath = path.resolve(
       process.cwd(),
-      "supabase/migrations/20261227100000_rbac_cancel_technician_and_owner_override.sql"
+      "db/migrations/0001_baseline.sql"
     );
     const sql = fs.readFileSync(sqlPath, "utf8");
     expect(sql).toMatch(/Role Teknisi tidak diizinkan membatalkan tiket pada status Siap Diambil atau Close/i);

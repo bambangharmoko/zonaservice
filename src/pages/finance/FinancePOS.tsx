@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeSync } from "@/contexts/RealtimeProvider";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/integrations/api/client";
 import {
   financeService,
   FinanceProduct,
@@ -340,7 +340,7 @@ export default function FinancePOS() {
       const ticketUsedProductIds = new Set<string>();
       if (quote.ticket_id) {
         try {
-          const { data: ticketRow } = await supabase
+          const { data: ticketRow } = await api
             .from("service_orders")
             .select("*")
             .eq("id", quote.ticket_id)
@@ -631,7 +631,7 @@ export default function FinancePOS() {
             /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
               prefillOrderId
             );
-          const { data: rowData } = await supabase
+          const { data: rowData } = await api
             .from("service_orders")
             .select("*")
             .eq(isUuid ? "id" : "ticket_number", isUuid ? prefillOrderId : prefillOrderId.toUpperCase())

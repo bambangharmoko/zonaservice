@@ -1,5 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { runSupabaseQuery, withRetry } from "@/lib/resilientFetch";
+import { api } from "@/integrations/api/client";
+import { runApiQuery, withRetry } from "@/lib/resilientFetch";
 import {
   assertCurrentUserIsTechnician,
   buildDocumentPrefix,
@@ -53,7 +53,7 @@ export const deliveryOrderService = {
     const codes: Array<string | null | undefined> = [];
 
     try {
-      const { data } = await supabase
+      const { data } = await api
         .from("finance_delivery_orders" as any)
         .select("delivery_number")
         .ilike("delivery_number", `${prefix}%`);
@@ -73,8 +73,8 @@ export const deliveryOrderService = {
 
   async getDeliveryOrders(): Promise<FinanceDeliveryOrder[]> {
     try {
-      const rows = await runSupabaseQuery(async () =>
-        supabase
+      const rows = await runApiQuery(async () =>
+        api
           .from("finance_delivery_orders" as any)
           .select("*")
           .order("created_at", { ascending: false })
@@ -313,7 +313,7 @@ export const deliveryOrderService = {
       };
 
       if (existing && !existing.id.startsWith("sj-")) {
-        let { data: updated, error } = await supabase
+        let { data: updated, error } = await api
           .from("finance_delivery_orders" as any)
           .update(dbPayload)
           .eq("id", existing.id)
@@ -322,7 +322,7 @@ export const deliveryOrderService = {
         if (error && /delivery_category/i.test(error.message || "")) {
           const fallbackPayload = { ...dbPayload };
           delete fallbackPayload.delivery_category;
-          const retry = await supabase
+          const retry = await api
             .from("finance_delivery_orders" as any)
             .update(fallbackPayload)
             .eq("id", existing.id)
@@ -335,7 +335,7 @@ export const deliveryOrderService = {
           record.id = (updated as any).id;
         }
       } else {
-        let { data: inserted, error } = await supabase
+        let { data: inserted, error } = await api
           .from("finance_delivery_orders" as any)
           .insert([dbPayload])
           .select()
@@ -343,7 +343,7 @@ export const deliveryOrderService = {
         if (error && /delivery_category/i.test(error.message || "")) {
           const fallbackPayload = { ...dbPayload };
           delete fallbackPayload.delivery_category;
-          const retry = await supabase
+          const retry = await api
             .from("finance_delivery_orders" as any)
             .insert([fallbackPayload])
             .select()
@@ -356,7 +356,7 @@ export const deliveryOrderService = {
         }
       }
     } catch (err) {
-      console.warn("Supabase saveDeliveryOrder fallback to localStorage:", err);
+      console.warn("server saveDeliveryOrder fallback to localStorage:", err);
     }
 
     const local = getLocal<FinanceDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, []);
@@ -385,7 +385,7 @@ export const deliveryOrderService = {
         linkedTicketId = matchedQuote?.ticket_id || null;
         linkedTicketNumber = matchedQuote?.ticket_number || null;
       }
-      void supabase.functions
+      void api.functions
         .invoke("notify-staff-update", {
           body: {
             action: "finance_event",

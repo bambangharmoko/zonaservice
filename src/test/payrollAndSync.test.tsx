@@ -63,7 +63,7 @@ function applyFilters(rows: any[], eqFilters: Array<[string, any]>, inFilters: A
   });
 }
 
-vi.mock("@/integrations/supabase/client", () => {
+vi.mock("@/integrations/api/client", () => {
   const createBuilder = (table: string) => {
     let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     let payloadRows: any[] = [];
@@ -182,7 +182,7 @@ vi.mock("@/integrations/supabase/client", () => {
   };
 
   return {
-    supabase: {
+    api: {
       from: (table: string) => createBuilder(table),
       rpc: (fnName: string) => {
         if (fnName === "sync_and_list_finance_employees") {
@@ -759,12 +759,9 @@ describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
       path.resolve(process.cwd(), "src/components/DashboardLayout.tsx"),
       "utf8"
     );
-    const appSrc = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), "src/apps/AdminApp.tsx"), "utf8");
     const sqlSrc = fs.readFileSync(
-      path.resolve(
-        process.cwd(),
-        "supabase/migrations/20261220100000_add_payroll_and_import_dedup.sql"
-      ),
+      path.resolve(process.cwd(), "db/migrations/0001_baseline.sql"),
       "utf8"
     );
 
@@ -772,22 +769,14 @@ describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
     expect(layoutSrc).toContain("/dashboard/finance/payroll");
     expect(appSrc).toContain('/dashboard/finance/payroll');
     expect(appSrc).toContain("<FinanceRoute><FinancePayroll /></FinanceRoute>");
-    expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_employees");
-    expect(sqlSrc).toContain("CREATE TABLE IF NOT EXISTS public.finance_payroll_entries");
-    expect(sqlSrc).toContain("ur.role IN ('owner'::app_role, 'finance'::app_role)");
-
-    const integSql = fs.readFileSync(
-      path.resolve(
-        process.cwd(),
-        "supabase/migrations/20261220110000_integrate_payroll_with_staff_accounts.sql"
-      ),
-      "utf8"
-    );
-    expect(integSql).toContain("ADD COLUMN IF NOT EXISTS user_id UUID");
-    expect(integSql).toContain("ADD COLUMN IF NOT EXISTS ikut_penggajian BOOLEAN");
-    expect(integSql).toContain("sync_staff_account_to_payroll");
-    expect(integSql).toContain("trg_profiles_sync_payroll");
-    expect(integSql).toContain("trg_user_roles_sync_payroll");
+    expect(sqlSrc).toContain("CREATE TABLE public.finance_employees");
+    expect(sqlSrc).toContain("CREATE TABLE public.finance_payroll_entries");
+    expect(sqlSrc).toContain("is_finance_or_owner");
+    expect(sqlSrc).toContain("user_id uuid");
+    expect(sqlSrc).toContain("ikut_penggajian boolean");
+    expect(sqlSrc).toContain("sync_staff_account_to_payroll");
+    expect(sqlSrc).toContain("trg_profiles_sync_payroll");
+    expect(sqlSrc).toContain("trg_user_roles_sync_payroll");
   });
 
   it("Auto-integrates approved staff accounts, preserves custom salary rates, and excludes ikut_penggajian=false from Excel dropdowns", async () => {
@@ -872,14 +861,15 @@ describe("Payroll Dual-Scenario, Anti-Duplication & Cross-Module Sync", () => {
 
     // 3. Verify cloud-sync SQL migration grants, RPC & Realtime publication
     const cloudSyncSql = fs.readFileSync(
-      path.resolve(
-        process.cwd(),
-        "supabase/migrations/20261220120000_payroll_cloud_sync_and_rpc.sql"
-      ),
+      path.resolve(process.cwd(), "db/migrations/0001_baseline.sql"),
+      "utf8"
+    );
+    const realtimeSql = fs.readFileSync(
+      path.resolve(process.cwd(), "db/migrations/0002_realtime_notify.sql"),
       "utf8"
     );
     expect(cloudSyncSql).toContain("sync_and_list_finance_employees");
     expect(cloudSyncSql).toContain("is_finance_or_owner");
-    expect(cloudSyncSql).toContain("ALTER PUBLICATION supabase_realtime ADD TABLE");
+    expect(realtimeSql).toContain("trg_notify_");
   });
 });

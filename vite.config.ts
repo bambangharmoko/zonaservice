@@ -4,16 +4,44 @@ import path from "path";
 import { VitePWA } from "vite-plugin-pwa";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode: _mode }) => ({
+const adminDevFallbackPlugin = {
+  name: "zontra-admin-dev-fallback",
+  configureServer(server: any) {
+    server.middlewares.use((req: any, _res: any, next: any) => {
+      if (req.method !== "GET") return next();
+      const pathname = String(req.url || "/").split("?")[0];
+      const isInternalOrProxy =
+        pathname.startsWith("/@") ||
+        pathname.startsWith("/api/") ||
+        pathname.startsWith("/uploads/") ||
+        pathname.startsWith("/ws") ||
+        pathname.startsWith("/src/") ||
+        pathname.startsWith("/node_modules/");
+      if (!isInternalOrProxy && !path.extname(pathname)) {
+        req.url = "/admin.html";
+      }
+      next();
+    });
+  },
+};
+
+export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
     hmr: {
       overlay: false,
     },
+    proxy: {
+      "/sitemap.xml": {
+        target: process.env.VITE_API_URL || "http://localhost:3001",
+        changeOrigin: true,
+      },
+    },
   },
   plugins: [
     react(),
+    ...(mode === "admin" ? [adminDevFallbackPlugin] : []),
     VitePWA({
       // "injectManifest" = kita tulis SW sendiri (src/sw.ts),
       // Workbox hanya meng-inject daftar precache ke dalam SW tersebut.
@@ -33,9 +61,8 @@ export default defineConfig(({ mode: _mode }) => ({
       injectManifest: {
         // Glob patterns aset yang akan di-precache
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        // Jangan precache service worker fallback Firebase dan jangan precache async chunks
+        // Jangan precache async chunks (tetap diambil network-first saat dibutuhkan)
         globIgnores: [
-          "firebase-messaging-sw.js",
           "assets/async/*.js"
         ],
         // Rollup input untuk SW (TypeScript)
@@ -51,6 +78,10 @@ export default defineConfig(({ mode: _mode }) => ({
   ],
   build: {
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        admin: path.resolve(__dirname, "admin.html"),
+      },
       output: {
         chunkFileNames: (chunkInfo) => {
           // Masukkan halaman (dynamic entry) atau chunk async ke folder async (di-ignore oleh PWA precache)
@@ -69,9 +100,6 @@ export default defineConfig(({ mode: _mode }) => ({
             }
             if (id.includes("date-fns") || id.includes("react-day-picker")) {
               return "async-vendor-date";
-            }
-            if (id.includes("@supabase")) {
-              return "vendor-supabase";
             }
             // Biarkan Vite menangani sisa node_modules secara otomatis
             // untuk menghindari Circular Dependency runtime yang menyebabkan Blank White Screen
