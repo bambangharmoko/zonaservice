@@ -21,9 +21,8 @@ export function AppLogo({ className, alt = "ZONTRA — Zona Service", ...props }
     >
       <defs>
         <linearGradient id="zontra-logo-grad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2563eb" />
-          <stop offset="55%" stopColor="#0ea5e9" />
-          <stop offset="100%" stopColor="#10b981" />
+          <stop offset="0%" stopColor="#EE543D" />
+          <stop offset="100%" stopColor="#D9442E" />
         </linearGradient>
       </defs>
       <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#zontra-logo-grad)" />
@@ -35,7 +34,7 @@ export function AppLogo({ className, alt = "ZONTRA — Zona Service", ...props }
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="46" cy="21" r="3" fill="#34d399" />
+      <circle cx="46" cy="21" r="3" fill="#FFE4DF" />
     </svg>
   );
 }
