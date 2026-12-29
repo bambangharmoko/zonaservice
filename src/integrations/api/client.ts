@@ -5,6 +5,7 @@
  * Backed by the Bun + Elysia API (`server/`) and PostgreSQL.
  */
 import { pwaAuthStorageAdapter, isInstalledPWA } from "@/lib/pwaAuthStorage";
+import { clearStaffSessionHintCookie, setStaffSessionHintCookie } from "@/lib/staffSessionHint";
 
 export { isInstalledPWA, pwaAuthStorageAdapter };
 
@@ -31,7 +32,8 @@ export interface ApiSessionUser {
 
 export interface ApiSession {
   access_token: string;
-  refresh_token: string;
+  /** Legacy only: new sessions keep the refresh token in an HttpOnly cookie. */
+  refresh_token?: string;
   expires_at?: number;
   expires_in?: number;
   token_type?: string;
@@ -59,15 +61,36 @@ function readStoredSession(): ApiSession | null {
 }
 
 let currentSession: ApiSession | null = readStoredSession();
+if (currentSession?.user) setStaffSessionHintCookie();
+
+// Keep this tab's in-memory session aligned with login/logout/rotation in other tabs.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== SESSION_KEY) return;
+    const next = readStoredSession();
+    currentSession = next;
+    emitAuthEvent(next?.user ? "TOKEN_REFRESHED" : "SIGNED_OUT", next);
+  });
+}
+
+function stripRefreshTokenForStorage(session: ApiSession): ApiSession {
+  const { refresh_token: _legacyRefreshToken, ...safeSession } = session;
+  return safeSession;
+}
 
 function persistSession(session: ApiSession | null) {
   currentSession = session;
   try {
-    if (session) pwaAuthStorageAdapter.setItem(SESSION_KEY, JSON.stringify(session));
-    else pwaAuthStorageAdapter.removeItem(SESSION_KEY);
+    if (session) {
+      pwaAuthStorageAdapter.setItem(SESSION_KEY, JSON.stringify(stripRefreshTokenForStorage(session)));
+    } else {
+      pwaAuthStorageAdapter.removeItem(SESSION_KEY);
+    }
   } catch {
     // ignore storage errors
   }
+  if (session?.user) setStaffSessionHintCookie();
+  else clearStaffSessionHintCookie();
 }
 
 function emitAuthEvent(event: AuthEvent, session: ApiSession | null) {
@@ -98,30 +121,103 @@ async function authHeader(): Promise<Record<string, string>> {
   return currentSession?.access_token ? { Authorization: `Bearer ${currentSession.access_token}` } : {};
 }
 
-async function tryRefreshSession(): Promise<boolean> {
-  const refreshToken = currentSession?.refresh_token;
-  if (!refreshToken) return false;
-  try {
-    const res = await fetch(apiUrl("/api/v1/auth/refresh"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    const body = await res.json().catch(() => null);
-    const session = body?.data?.session as ApiSession | undefined;
-    if (!res.ok || !session) {
-      if (res.status === 401) {
-        persistSession(null);
-        emitAuthEvent("SIGNED_OUT", null);
-      }
-      return false;
-    }
-    persistSession(session);
-    emitAuthEvent("TOKEN_REFRESHED", session);
-    return true;
-  } catch {
-    return false;
+type RefreshSessionResult = {
+  data: { session: ApiSession | null };
+  error: ApiError | null;
+};
+
+let refreshInFlight: Promise<RefreshSessionResult> | null = null;
+
+/**
+ * Single-flight refresh: concurrent 401 retries / boot checks share one rotation request,
+ * preventing refresh-token reuse races that revoke the session and force a re-login.
+ */
+type RefreshLockManager = {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+};
+
+function withRefreshLock<T>(callback: () => Promise<T>): Promise<T> {
+  const locks =
+    typeof navigator !== "undefined"
+      ? (navigator as Navigator & { locks?: RefreshLockManager }).locks
+      : undefined;
+  if (locks?.request) {
+    return locks.request("zontra-auth-refresh", callback);
   }
+  return callback();
+}
+
+function adoptNewerStoredSession(attemptedAccessToken: string | null): ApiSession | null {
+  const latest = readStoredSession();
+  if (
+    latest?.user &&
+    latest.access_token &&
+    latest.access_token !== attemptedAccessToken
+  ) {
+    currentSession = latest;
+    return latest;
+  }
+  return null;
+}
+
+function refreshSessionSingleFlight(allowCookieOnly = false): Promise<RefreshSessionResult> {
+  if (refreshInFlight) return refreshInFlight;
+
+  const storedSession = currentSession || readStoredSession();
+  const legacyRefreshToken = storedSession?.refresh_token || null;
+  const attemptedAccessToken = storedSession?.access_token || null;
+  if (!storedSession?.user && !allowCookieOnly) {
+    return Promise.resolve({
+      data: { session: null },
+      error: toApiError({ error: { message: "No active session" } }, 401),
+    });
+  }
+
+  refreshInFlight = withRefreshLock(async (): Promise<RefreshSessionResult> => {
+    // Another tab may have rotated the token while we waited for the cross-tab lock.
+    const alreadyRotated = adoptNewerStoredSession(attemptedAccessToken);
+    if (alreadyRotated) {
+      return { data: { session: alreadyRotated }, error: null };
+    }
+    try {
+      const res = await fetch(apiUrl("/api/v1/auth/refresh"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(legacyRefreshToken ? { refresh_token: legacyRefreshToken } : {}),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.data?.session) {
+        const error = toApiError(body, res.status, "Gagal memperbarui sesi");
+        if (res.status === 401 || res.status === 400) {
+          // Never wipe a newer session written by another tab during the rotation.
+          const newer = adoptNewerStoredSession(attemptedAccessToken);
+          if (newer) return { data: { session: newer }, error: null };
+          persistSession(null);
+          emitAuthEvent("SIGNED_OUT", null);
+        }
+        return { data: { session: null }, error };
+      }
+      const session = body.data.session as ApiSession;
+      persistSession(session);
+      emitAuthEvent("TOKEN_REFRESHED", session);
+      return { data: { session }, error: null };
+    } catch (err: any) {
+      return {
+        data: { session: null },
+        error: { message: err?.message || "Network error" } as ApiError,
+      };
+    }
+  }).finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+}
+
+async function tryRefreshSession(): Promise<boolean> {
+  const result = await refreshSessionSingleFlight();
+  return Boolean(result.data.session);
 }
 
 async function apiFetch(path: string, init: RequestInit = {}, retryOn401 = true): Promise<Response> {
@@ -131,7 +227,7 @@ async function apiFetch(path: string, init: RequestInit = {}, retryOn401 = true)
   };
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), { ...init, headers });
+    res = await fetch(apiUrl(path), { ...init, headers, credentials: init.credentials ?? "include" });
   } catch (err: any) {
     if (init.signal?.aborted || err?.name === "AbortError") {
       throw Object.assign(new Error("Aborted"), { name: "AbortError" });
@@ -141,7 +237,7 @@ async function apiFetch(path: string, init: RequestInit = {}, retryOn401 = true)
   if (
     res.status === 401 &&
     retryOn401 &&
-    currentSession?.refresh_token &&
+    currentSession?.user &&
     !path.startsWith("/api/v1/auth/")
   ) {
     const refreshed = await tryRefreshSession();
@@ -164,32 +260,8 @@ const auth = {
     return { data: { user: currentSession.user }, error: null as ApiError | null };
   },
 
-  async refreshSession() {
-    if (!currentSession?.refresh_token) {
-      return { data: { session: null }, error: toApiError({ error: { message: "No refresh token" } }, 400) };
-    }
-    try {
-      const res = await fetch(apiUrl("/api/v1/auth/refresh"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: currentSession.refresh_token }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.data?.session) {
-        const error = toApiError(body, res.status, "Gagal memperbarui sesi");
-        if (res.status === 401) {
-          persistSession(null);
-          emitAuthEvent("SIGNED_OUT", null);
-        }
-        return { data: { session: null }, error };
-      }
-      const session = body.data.session as ApiSession;
-      persistSession(session);
-      emitAuthEvent("TOKEN_REFRESHED", session);
-      return { data: { session }, error: null as ApiError | null };
-    } catch (err: any) {
-      return { data: { session: null }, error: { message: err?.message || "Network error" } as ApiError };
-    }
+  async refreshSession(options?: { allowCookieOnly?: boolean }) {
+    return refreshSessionSingleFlight(Boolean(options?.allowCookieOnly));
   },
 
   async signInWithPassword({ email, password }: { email: string; password: string }) {
@@ -244,8 +316,9 @@ const auth = {
     try {
       await fetch(apiUrl("/api/v1/auth/logout"), {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json", ...(await authHeader()) },
-        body: JSON.stringify({ refresh_token: refreshToken || "" }),
+        body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
       });
     } catch {
       // ignore network error on logout
@@ -808,12 +881,53 @@ function closeRealtimeSocket() {
   pendingSocketMessages.length = 0;
 }
 
+async function listAuditLogs(
+  params: {
+    page?: number;
+    limit?: number;
+    method?: string;
+    q?: string;
+    path?: string;
+    user_id?: string;
+    status?: number | string;
+    spam?: boolean | string;
+    from?: string;
+    to?: string;
+  } = {},
+  options?: { signal?: AbortSignal }
+) {
+  try {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "") return;
+      qs.set(key, String(value));
+    });
+    const query = qs.toString();
+    const res = await apiFetch(`/api/v1/audit-logs${query ? `?${query}` : ""}`, {
+      signal: options?.signal,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.error) {
+      return { data: null, error: toApiError(json, res.status, "Gagal memuat audit logs") };
+    }
+    return { data: json?.data ?? null, error: null as ApiError | null };
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      return { data: null, error: { message: "Aborted", name: "AbortError" } as any };
+    }
+    return { data: null, error: { message: err?.message || "Failed to fetch", code: "NETWORK" } as ApiError };
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Public client object                                                */
 /* ------------------------------------------------------------------ */
 
 export const api = {
   auth,
+  auditLogs: {
+    list: listAuditLogs,
+  },
   from(table: string) {
     return new QueryBuilder(table);
   },

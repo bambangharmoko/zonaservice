@@ -745,7 +745,7 @@ export default function CmsLandingEditor() {
                     rows={3}
                     value={bulletsText}
                     onChange={(e) => setBulletsText(e.target.value)}
-                    placeholder="Masukkan nomor tiket | Ketik kode tiket di kolom Lacak Service."
+                    placeholder="Masukkan kode tiket / WhatsApp / email | Ketik kata kunci di kolom Lacak Service."
                     className="rounded-xl font-mono text-xs"
                   />
                 </div>

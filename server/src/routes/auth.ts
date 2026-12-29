@@ -9,10 +9,17 @@ import {
   hasAnyRole,
   hashPassword,
   revokeRefreshToken,
+  buildSessionCookieAndBody,
   rotateRefreshToken,
   verifyAccessToken,
   verifyPassword,
 } from "../auth";
+import {
+  buildClearRefreshTokenCookie,
+  getCookieValue,
+  REFRESH_TOKEN_COOKIE,
+} from "../authCookies";
+import { config } from "../config";
 import { sql, withUserContext } from "../db";
 import { checkRateLimit, clearRateLimit, clientKey } from "../rateLimit";
 
@@ -167,8 +174,10 @@ export const authRoutes = new Elysia()
           full_name: row.raw_user_meta_data?.full_name ?? null,
           username: row.username,
         };
-        const session = await withUserContext(null, (tx) => createSession(tx as any, row.id, row.email, metadata));
-        return { data: { session }, error: null };
+        const issued = await withUserContext(null, (tx) => createSession(tx as any, row.id, row.email, metadata));
+        const response = buildSessionCookieAndBody(issued, request);
+        set.headers["set-cookie"] = response.setCookie;
+        return response.body;
       } catch (err: any) {
         set.status = 400;
         return { data: null, error: { message: err?.message || "Gagal login", code: err?.code || "LOGIN_ERROR", status: 400 } };
@@ -178,39 +187,56 @@ export const authRoutes = new Elysia()
   )
   .post(
     "/api/v1/auth/refresh",
-    async ({ body, set }: any) => {
-      const refreshToken = typeof body?.refresh_token === "string" ? body.refresh_token : "";
+    async ({ body, request, set }: any) => {
+      // Cookie is the primary transport; body fallback supports legacy sessions migrating to HttpOnly cookies.
+      const cookieToken = getCookieValue(request, REFRESH_TOKEN_COOKIE);
+      const bodyToken = config.allowLegacyRefreshBody && typeof body?.refresh_token === "string"
+        ? body.refresh_token
+        : "";
+      if (bodyToken && !cookieToken) {
+        console.warn("[Auth] Legacy refresh_token body used; migrate client to HttpOnly cookie");
+      }
+      const refreshToken = cookieToken || bodyToken;
       if (!refreshToken) {
         set.status = 400;
-        return { data: null, error: { message: "refresh_token wajib diisi", code: "BAD_REQUEST", status: 400 } };
+        return { data: null, error: { message: "refresh token tidak ditemukan", code: "BAD_REQUEST", status: 400 } };
       }
       try {
-        const session = await rotateRefreshToken(sql as any, refreshToken);
-        if (!session) {
+        const issued = await rotateRefreshToken(sql as any, refreshToken);
+        if (!issued) {
+          set.headers["set-cookie"] = buildClearRefreshTokenCookie(request);
           set.status = 401;
           return { data: null, error: { message: "Refresh token tidak valid atau kedaluwarsa", code: "INVALID_REFRESH", status: 401 } };
         }
-        return { data: { session }, error: null };
+        const response = buildSessionCookieAndBody(issued, request);
+        set.headers["set-cookie"] = response.setCookie;
+        return response.body;
       } catch (err: any) {
+        set.headers["set-cookie"] = buildClearRefreshTokenCookie(request);
         set.status = 401;
         return { data: null, error: { message: err?.message || "Gagal refresh sesi", code: "REFRESH_ERROR", status: 401 } };
       }
     },
-    { body: t.Any(), detail: { tags: ["Auth"], summary: "Rotate refresh token and issue new session" } }
+    { body: t.Any(), detail: { tags: ["Auth"], summary: "Rotate refresh token cookie and issue new session" } }
   )
   .post(
     "/api/v1/auth/logout",
     async ({ body, request, set }: any) => {
-      const refreshToken = typeof body?.refresh_token === "string" ? body.refresh_token : "";
+      const cookieToken = getCookieValue(request, REFRESH_TOKEN_COOKIE);
+      const bodyToken = config.allowLegacyRefreshBody && typeof body?.refresh_token === "string"
+        ? body.refresh_token
+        : "";
+      const refreshToken = cookieToken || bodyToken;
       if (refreshToken) await revokeRefreshToken(sql as any, refreshToken).catch(() => {});
       const token = getBearerToken(request);
       if (token) {
         // Access tokens are stateless; revoking refresh tokens is the server-side logout guarantee.
         await verifyAccessToken(token).catch(() => null);
       }
+      set.headers["set-cookie"] = buildClearRefreshTokenCookie(request);
       return { data: { success: true }, error: null };
     },
-    { body: t.Any(), detail: { tags: ["Auth"], summary: "Logout (revoke refresh token)" } }
+    { body: t.Any(), detail: { tags: ["Auth"], summary: "Logout (revoke refresh token and clear HttpOnly cookie)" } }
   )
   .post(
     "/api/v1/auth/password",

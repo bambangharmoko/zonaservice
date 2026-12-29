@@ -11,6 +11,8 @@ import { storageRoutes, ensureUploadDirs, serveUpload } from "./routes/storage";
 import { functionRoutes, runStaleReminder } from "./routes/functions";
 import { cmsRoutes, promoteDueScheduledCms } from "./routes/cms";
 import { seoRoutes } from "./routes/seo";
+import { auditRoutes } from "./routes/audit";
+import { auditHooks, purgeOldAuditLogs } from "./audit";
 import {
   handleClientMessage,
   registerRealtimeClient,
@@ -21,14 +23,16 @@ import {
 
 const allowedOrigins = config.appOrigin
   ? config.appOrigin.split(",").map((s) => s.trim()).filter(Boolean)
-  : true;
+  : [];
 
 const app = new Elysia()
   .use(
     cors({
-      origin: allowedOrigins,
+      // Same-origin production needs no CORS headers; only explicit origins get credentialed CORS.
+      origin: allowedOrigins.length > 0 ? allowedOrigins : false,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
+      credentials: true,
     })
   )
   .use(
@@ -49,11 +53,26 @@ const app = new Elysia()
           { name: "Storage" },
           { name: "Functions" },
           { name: "CMS" },
+          { name: "Audit" },
           { name: "Ops" },
         ],
       },
     })
   )
+  .use(auditHooks)
+  .onError(({ code, error, set }: any) => {
+    if (code === "NOT_FOUND") {
+      set.status = 404;
+      return { data: null, error: { message: "Endpoint tidak ditemukan", code: "NOT_FOUND", status: 404 } };
+    }
+    if (code === "VALIDATION") {
+      set.status = 400;
+      return { data: null, error: { message: "Parameter request tidak valid", code: "VALIDATION_ERROR", status: 400 } };
+    }
+    console.error("[API] Unhandled error:", error);
+    set.status = 500;
+    return { data: null, error: { message: error?.message || "Internal server error", code: "INTERNAL_ERROR", status: 500 } };
+  })
   .get("/api/v1/health", async () => {
     const [row] = await sql`SELECT 1 AS ok`;
     return { ok: row?.ok === 1, service: "zontra-api", timestamp: new Date().toISOString() };
@@ -65,6 +84,7 @@ const app = new Elysia()
   .use(functionRoutes)
   .use(cmsRoutes)
   .use(seoRoutes)
+  .use(auditRoutes)
   .get("/uploads/:bucket/*", ({ params, set }: any) => {
     return serveUpload(String(params.bucket || ""), String(params["*"] || ""), set);
   })
@@ -88,15 +108,6 @@ const app = new Elysia()
       const client = (ws as any).__zontraClient;
       if (client) unregisterRealtimeClient(client);
     },
-  })
-  .onError(({ code, error, set }: any) => {
-    if (code === "NOT_FOUND") {
-      set.status = 404;
-      return { data: null, error: { message: "Endpoint tidak ditemukan", code: "NOT_FOUND", status: 404 } };
-    }
-    console.error("[API] Unhandled error:", error);
-    set.status = 500;
-    return { data: null, error: { message: error?.message || "Internal server error", code: "INTERNAL_ERROR", status: 500 } };
   });
 
 await ensureUploadDirs();
@@ -104,10 +115,12 @@ await startDbListener();
 
 let schedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let cmsSchedulerTimer: ReturnType<typeof setTimeout> | null = null;
+let auditSchedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let schedulerStopped = false;
 if (process.env.ENABLE_SCHEDULER !== "false") {
   const STALE_INTERVAL_MS = 15 * 60 * 1000;
   const CMS_INTERVAL_MS = 60 * 1000;
+  const AUDIT_PURGE_INTERVAL_MS = 60 * 60 * 1000;
   const runWithLock = async () => {
     try {
       await sql.begin(async (tx) => {
@@ -134,6 +147,23 @@ if (process.env.ENABLE_SCHEDULER !== "false") {
       console.error("[Scheduler] CMS publish promotion failed:", err);
     }
   };
+  const runAuditPurge = async () => {
+    try {
+      await sql.begin(async (tx) => {
+        const [lock] = await tx<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('zontra_audit_retention')) AS locked`;
+        if (!lock?.locked) return;
+        let deleted = 0;
+        for (let i = 0; i < 10; i += 1) {
+          const count = await purgeOldAuditLogs(tx as unknown as Db, config.auditRetentionDays, 5000);
+          deleted += count;
+          if (count < 5000) break;
+        }
+        if (deleted > 0) console.info("[Scheduler] Audit retention purge:", { deleted });
+      });
+    } catch (err) {
+      console.error("[Scheduler] Audit retention purge failed:", err);
+    }
+  };
   const scheduleStale = (delayMs: number) => {
     schedulerTimer = setTimeout(async () => {
       if (schedulerStopped) return;
@@ -148,8 +178,16 @@ if (process.env.ENABLE_SCHEDULER !== "false") {
       if (!schedulerStopped) scheduleCms(CMS_INTERVAL_MS);
     }, delayMs);
   };
+  const scheduleAuditPurge = (delayMs: number) => {
+    auditSchedulerTimer = setTimeout(async () => {
+      if (schedulerStopped) return;
+      await runAuditPurge();
+      if (!schedulerStopped) scheduleAuditPurge(AUDIT_PURGE_INTERVAL_MS);
+    }, delayMs);
+  };
   scheduleStale(STALE_INTERVAL_MS);
   scheduleCms(CMS_INTERVAL_MS);
+  scheduleAuditPurge(AUDIT_PURGE_INTERVAL_MS);
 }
 
 const server = app.listen({ port: config.port, maxRequestBodySize: config.maxRequestBodySize });
@@ -159,6 +197,7 @@ const shutdown = async () => {
   schedulerStopped = true;
   if (schedulerTimer) clearTimeout(schedulerTimer);
   if (cmsSchedulerTimer) clearTimeout(cmsSchedulerTimer);
+  if (auditSchedulerTimer) clearTimeout(auditSchedulerTimer);
   await server.stop();
   await closeDb();
   process.exit(0);

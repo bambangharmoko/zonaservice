@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hashOtp, hashPassword, signAccessToken, verifyAccessToken, verifyPassword } from "./auth";
+import { buildSessionCookieAndBody, hashOtp, hashPassword, signAccessToken, toSessionResponse, verifyAccessToken, verifyPassword } from "./auth";
 
 describe("auth helpers", () => {
   test("hashes and verifies passwords", async () => {
@@ -23,5 +23,49 @@ describe("auth helpers", () => {
     expect(await verifyAccessToken(`${token}tampered`)).toBeNull();
   });
 
+  test("strips refresh_token from public session responses", () => {
+    const session = toSessionResponse({
+      access_token: "access-token",
+      refresh_token: "refresh-secret",
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: 9999999999,
+      user: {
+        id: "u1",
+        email: "owner@test.local",
+        user_metadata: {},
+        aud: "authenticated",
+        role: "authenticated",
+        app_metadata: { provider: "email" },
+      },
+    });
+    expect(session.access_token).toBe("access-token");
+    expect("refresh_token" in session).toBe(false);
+  });
 
+  test("builds a refresh cookie and sanitized session response together", () => {
+    const result = buildSessionCookieAndBody(
+      {
+        access_token: "access-token",
+        refresh_token: "refresh-secret",
+        token_type: "bearer",
+        expires_in: 3600,
+        expires_at: 9999999999,
+        user: {
+          id: "u1",
+          email: "owner@test.local",
+          user_metadata: {},
+          aud: "authenticated",
+          role: "authenticated",
+          app_metadata: { provider: "email" },
+        },
+      },
+      new Request("https://dashboard.zonaservice.id/api/v1/auth/login")
+    );
+    expect(result.setCookie).toContain("zontra_refresh_token=refresh-secret");
+    expect(result.setCookie).toContain("HttpOnly");
+    expect(result.setCookie).toContain("; Secure");
+    expect("refresh_token" in result.body.data.session).toBe(false);
+    expect(result.body.data.session.access_token).toBe("access-token");
+  });
 });

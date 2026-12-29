@@ -8,6 +8,7 @@ const PUBLIC_RPCS = new Set([
   "lookup_login_email",
   "get_public_order_by_ticket",
   "get_public_orders_by_phone",
+  "get_public_orders_by_search",
   "get_public_updates_by_ticket",
   "get_public_photos_by_ticket",
   "verify_customer_approval_token",
@@ -30,6 +31,7 @@ const SET_RETURNING_RPCS = new Set([
   "get_staff_identities",
   "get_public_order_by_ticket",
   "get_public_orders_by_phone",
+  "get_public_orders_by_search",
   "get_public_photos_by_ticket",
   "get_public_updates_by_ticket",
   "search_customers",
@@ -40,7 +42,7 @@ const VOID_RPCS = new Set(["increment_public_ad_metric"]);
 
 const IDENT_RE = /^[a-z_][a-z0-9_]*$/;
 
-function canCallRpc(user: AuthUser | null, name: string): { ok: boolean; message?: string; status?: number } {
+export function canCallRpc(user: AuthUser | null, name: string): { ok: boolean; message?: string; status?: number } {
   if (PUBLIC_RPCS.has(name)) return { ok: true };
   if (!user) return { ok: false, status: 401, message: "Sesi login tidak ditemukan" };
   if (!isApprovedStaff(user)) return { ok: false, status: 403, message: "Akun belum disetujui" };

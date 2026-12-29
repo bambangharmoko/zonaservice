@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
-import { isRunningAsPWA, openInPWA } from "@/utils/pwa-redirect";
-import { redirectToAdmin } from "@/lib/appUrls";
+import { getPublicUrl, redirectToAdmin } from "@/lib/appUrls";
+import { hasStaffSessionHintCookie } from "@/lib/staffSessionHint";
 import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { StatusTimeline } from "@/components/StatusTimeline";
@@ -93,29 +93,26 @@ export default function TrackPage() {
   const approvalToken = (searchParams.get("token") || "").trim();
 
   useEffect(() => {
-    api.auth.getSession().then(({ data: { session } }) => {
-      if (session && ticketId) {
-        if (!isRunningAsPWA()) {
-          const hasFired = sessionStorage.getItem(`pwa_intent_fired_${ticketId}`);
+    if (!ticketId) return;
+    const adminOrderPath = `/dashboard/orders/${encodeURIComponent(ticketId.toUpperCase())}`;
 
-          if (!hasFired) {
-            sessionStorage.setItem(`pwa_intent_fired_${ticketId}`, "true");
-            // Jika belum di dalam aplikasi PWA (masih di browser), paksa buka PWA
-            openInPWA();
-            // Fallback navigasi internal jika popup diblokir atau gagal
-            setTimeout(() => {
-              redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
-            }, 500);
-          } else {
-            // Jika sudah pernah dipanggil (berarti fallback), langsung navigasi
-            redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
-          }
-        } else {
-          // Jika sudah di dalam PWA, langsung pindah ke dashboard internal
-          redirectToAdmin(`/dashboard/orders/${ticketId.toUpperCase()}`);
-        }
+    // Cross-origin staff session hint (set on the admin dashboard login) lets the
+    // public origin redirect logged-in staff without exposing the JWT cookie.
+    if (hasStaffSessionHintCookie()) {
+      redirectToAdmin(adminOrderPath);
+      return;
+    }
+
+    // Same-origin session fallback (e.g. local dev / PWA or legacy public login).
+    let cancelled = false;
+    void api.auth.getSession().then(({ data: { session } }) => {
+      if (!cancelled && session?.user) {
+        redirectToAdmin(adminOrderPath);
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [ticketId]);
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -427,7 +424,7 @@ export default function TrackPage() {
           </div>
 
           <div className="flex flex-col items-center gap-1 w-24">
-            <QRCodeSVG value={`${window.location.origin}/track/${order.ticket_number}`} size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
+            <QRCodeSVG value={getPublicUrl(`/track/${order.ticket_number}`)} size={54} bgColor="#ffffff" fgColor="#000000" level="M" />
             <p className="text-[9px] font-medium mt-1 text-center leading-tight">Lacak Tiket</p>
           </div>
         </div>

@@ -1,3 +1,5 @@
+import { getPublicUrl } from "@/lib/appUrls";
+
 /**
  * Utility to launch WhatsApp cleanly (encoded exactly ONCE) + generate
  * status-aware customer chat templates and deduplicated unit names.
@@ -130,9 +132,10 @@ export function buildServiceWhatsAppMessage(
     ticketSpareparts?: WhatsAppEstimateItemInput[];
   } = {}
 ): string {
-  const origin =
+  const origin = (
     options.origin ??
-    (typeof window !== "undefined" ? window.location.origin : "https://zonaservice.vercel.app");
+    (typeof window !== "undefined" ? getPublicUrl("/") : "https://zonaservice.id/")
+  ).replace(/\/+$/, "");
   const ticketNo = toSafeText(order.ticket_number) || "-";
   const customerName = toSafeText(order.customer_name) || "Pelanggan";
   const statusRaw = toSafeText(order.status) || "-";

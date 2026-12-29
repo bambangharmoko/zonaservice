@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "ZONTRA API",
-    "description": "Self-hosted Bun + Elysia API backed by PostgreSQL (auth, data, storage, realtime, jobs). Request body limit: MAX_REQUEST_BODY_BYTES (default 12MB). CMS content limits: title 200, landing body 20k, blog content_html/content_md 1MB each, excerpt 2k, meta 10k, settings 50k. Revisions: max 50 per entity or 8MB cumulative snapshot storage per entity.",
+    "description": "Self-hosted Bun + Elysia API backed by PostgreSQL (auth, data, storage, realtime, jobs). Request body limit: MAX_REQUEST_BODY_BYTES (default 12MB). CMS content limits: title 200, landing body 20k, blog content_html/content_md 1MB each, excerpt 2k, meta 10k, settings 50k. Revisions: max 50 per entity or 8MB cumulative snapshot storage per entity. Audit logs: all non-GET /api/v1 requests are recorded; GET requests are recorded only when a caller (user id or client IP) exceeds 5 requests within 10 seconds. Sensitive fields (passwords, tokens, OTPs, secrets, auth headers) are recursively redacted before storage. Audit logs older than AUDIT_RETENTION_DAYS (default 180) are purged by the scheduler.",
     "version": "1.0.0"
   },
   "tags": [
@@ -23,6 +23,9 @@
     },
     {
       "name": "CMS"
+    },
+    {
+      "name": "Audit"
     },
     {
       "name": "Ops"
@@ -140,7 +143,15 @@
         },
         "responses": {
           "200": {
-            "description": "Session issued"
+            "description": "Session issued; sets HttpOnly zontra_refresh_token cookie. Response session omits refresh_token.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "HttpOnly refresh token cookie (Path=/api/v1/auth, SameSite=Lax, Secure on HTTPS)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "Invalid login credentials"
@@ -158,19 +169,17 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Rotate refresh token and issue new session",
+        "summary": "Rotate HttpOnly refresh cookie and issue new session",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "refresh_token"
-                ],
                 "properties": {
                   "refresh_token": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Legacy migration fallback; normally omitted because the HttpOnly cookie is used."
                   }
                 }
               }
@@ -179,10 +188,18 @@
         },
         "responses": {
           "200": {
-            "description": "Rotated session"
+            "description": "Rotated session; sets new HttpOnly cookie; response session omits refresh_token.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Rotated HttpOnly refresh token cookie",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
-            "description": "Invalid/expired refresh token"
+            "description": "Invalid/expired refresh token; clears cookie"
           }
         }
       }
@@ -194,7 +211,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Logout (revoke refresh token)",
+        "summary": "Logout (revoke refresh token and clear HttpOnly cookie)",
         "requestBody": {
           "required": false,
           "content": {
@@ -203,7 +220,8 @@
                 "type": "object",
                 "properties": {
                   "refresh_token": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Legacy fallback; cookie is cleared regardless."
                   }
                 }
               }
@@ -212,7 +230,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logged out; refresh token revoked"
+            "description": "Logged out; refresh cookie cleared"
           }
         }
       }
@@ -400,7 +418,7 @@
             "description": "Unknown function"
           }
         },
-        "description": "Calls whitelisted PostgreSQL function with named args. Public: lookup_login_email, get_public_order_by_ticket, get_public_orders_by_phone, get_public_updates_by_ticket, get_public_photos_by_ticket, verify_customer_approval_token, submit_customer_ticket_decision, increment_public_ad_metric. Staff: get_staff_identities, search_customers, upsert_saved_customer, sync_and_list_finance_employees (owner/finance). Owner: owner_promote_user_role, update_closed_ticket_warranty."
+        "description": "Calls whitelisted PostgreSQL function with named args. Public: lookup_login_email, get_public_order_by_ticket, get_public_orders_by_phone, get_public_orders_by_search, get_public_updates_by_ticket, get_public_photos_by_ticket, verify_customer_approval_token, submit_customer_ticket_decision, increment_public_ad_metric. Staff: get_staff_identities, search_customers, upsert_saved_customer, sync_and_list_finance_employees (owner/finance). Owner: owner_promote_user_role, update_closed_ticket_warranty."
       }
     },
     "/api/v1/storage/{bucket}/remove": {
@@ -2549,6 +2567,180 @@
         }
       }
     },
+    "/api/v1/audit-logs": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List audit logs (Owner only)",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Search path or action"
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Alias of q"
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            }
+          },
+          {
+            "name": "spam",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AuditLog"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BAD_REQUEST (invalid query parameter) or VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (Owner only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sitemap.xml": {
       "get": {
         "tags": [
@@ -2604,14 +2796,10 @@
         "type": "object",
         "required": [
           "access_token",
-          "refresh_token",
           "user"
         ],
         "properties": {
           "access_token": {
-            "type": "string"
-          },
-          "refresh_token": {
             "type": "string"
           },
           "expires_at": {
@@ -2773,6 +2961,83 @@
           "timestamp": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "AuditLog": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "actor_email": {
+            "type": "string",
+            "nullable": true
+          },
+          "actor_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "actor_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "route_pattern": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "integer",
+            "nullable": true
+          },
+          "duration_ms": {
+            "type": "integer",
+            "nullable": true
+          },
+          "ip_address": {
+            "type": "string",
+            "nullable": true
+          },
+          "user_agent": {
+            "type": "string",
+            "nullable": true
+          },
+          "query": {
+            "type": "object"
+          },
+          "params": {
+            "type": "object"
+          },
+          "request_body": {
+            "nullable": true
+          },
+          "spam": {
+            "type": "boolean"
+          },
+          "request_count": {
+            "type": "integer",
+            "nullable": true
           }
         }
       }

@@ -87,43 +87,46 @@ describe("IndexPage landing redesign", () => {
     expect(screen.getByTestId("public-ad-modal")).toBeInTheDocument();
   });
 
-  it("navigates to /track/:ticketId in uppercase when user enters a ticket code", () => {
+  const ticketResult = {
+    id: "ord-1",
+    ticket_number: "G26099",
+    customer_name: "Budi Santoso",
+    status: "Perbaikan",
+    device_type: "Laptop",
+    device_brand: "ASUS ROG",
+    service_type: "Ganti Thermal Paste",
+    created_at: "2026-12-28T10:00:00Z",
+  };
+
+  it("searches ticket code inline without redirecting to /track page", async () => {
+    mockRpc.mockResolvedValueOnce({ data: [ticketResult], error: null });
     renderPage();
 
-    const input = screen.getByLabelText("Nomor tiket atau nomor WhatsApp");
-    fireEvent.change(input, { target: { value: "g26028" } });
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
+    fireEvent.change(input, { target: { value: "g26099" } });
     fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
 
-    expect(mockNavigate).toHaveBeenCalledWith("/track/G26028");
-    expect(mockRpc).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith("get_public_orders_by_search", {
+        _query: "g26099",
+      });
+    });
+    expect(await screen.findByText("Hasil Pelacakan Tiket")).toBeInTheDocument();
+    expect(screen.getByText("G26099")).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("queries get_public_orders_by_phone and renders ticket results for phone input", async () => {
-    mockRpc.mockResolvedValueOnce({
-      data: [
-        {
-          id: "ord-1",
-          ticket_number: "G26099",
-          customer_name: "Budi Santoso",
-          status: "Perbaikan",
-          device_type: "Laptop",
-          device_brand: "ASUS ROG",
-          service_type: "Ganti Thermal Paste",
-          created_at: "2026-12-28T10:00:00Z",
-        },
-      ],
-      error: null,
-    });
-
+  it("queries get_public_orders_by_search and renders ticket results for phone input", async () => {
+    mockRpc.mockResolvedValueOnce({ data: [ticketResult], error: null });
     renderPage();
 
-    const input = screen.getByLabelText("Nomor tiket atau nomor WhatsApp");
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
     fireEvent.change(input, { target: { value: "085117081297" } });
     fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
 
     await waitFor(() => {
-      expect(mockRpc).toHaveBeenCalledWith("get_public_orders_by_phone", {
-        _phone: "085117081297",
+      expect(mockRpc).toHaveBeenCalledWith("get_public_orders_by_search", {
+        _query: "085117081297",
       });
     });
 
@@ -133,10 +136,80 @@ describe("IndexPage landing redesign", () => {
     expect(screen.getByText("Budi Santoso")).toBeInTheDocument();
   });
 
+  it("queries get_public_orders_by_search for email input", async () => {
+    mockRpc.mockResolvedValueOnce({ data: [ticketResult], error: null });
+    renderPage();
+
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
+    fireEvent.change(input, { target: { value: "budi@example.com" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith("get_public_orders_by_search", {
+        _query: "budi@example.com",
+      });
+    });
+    expect(await screen.findByText("G26099")).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("opens ticket trajectory detail in a modal when a result card is clicked", async () => {
+    mockRpc.mockImplementation((fn: string) => {
+      if (fn === "get_public_orders_by_search") {
+        return Promise.resolve({ data: [ticketResult], error: null });
+      }
+      if (fn === "get_public_order_by_ticket") {
+        return Promise.resolve({
+          data: [{ ...ticketResult, unit_condition: "Baik", notes: "Unit dicek teknisi" }],
+          error: null,
+        });
+      }
+      if (fn === "get_public_updates_by_ticket") {
+        return Promise.resolve({
+          data: [
+            {
+              status: "Diterima",
+              description: "Unit diterima",
+              created_at: "2026-12-28T10:00:00Z",
+              cancel_type: null,
+            },
+            {
+              status: "Perbaikan",
+              description: "Ganti thermal paste",
+              created_at: "2026-12-28T12:00:00Z",
+              cancel_type: null,
+            },
+          ],
+          error: null,
+        });
+      }
+      if (fn === "get_public_photos_by_ticket") {
+        return Promise.resolve({ data: [], error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    renderPage();
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
+    fireEvent.change(input, { target: { value: "budi@example.com" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
+
+    fireEvent.click(await screen.findByText("G26099"));
+
+    expect(await screen.findByText("Detail Progres Servis")).toBeInTheDocument();
+    expect(screen.getByText("Riwayat Perjalanan Servis")).toBeInTheDocument();
+    expect(screen.getByText("Ganti thermal paste")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith("get_public_order_by_ticket", { _ticket: "G26099" });
+      expect(mockRpc).toHaveBeenCalledWith("get_public_updates_by_ticket", { _ticket: "G26099" });
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it("ignores whitespace-only submissions without calling RPC or navigating", () => {
     renderPage();
 
-    const input = screen.getByLabelText("Nomor tiket atau nomor WhatsApp");
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
     fireEvent.change(input, { target: { value: "   " } });
     fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
 
@@ -153,7 +226,7 @@ describe("IndexPage landing redesign", () => {
 
     renderPage();
 
-    const input = screen.getByLabelText("Nomor tiket atau nomor WhatsApp");
+    const input = screen.getByLabelText("Kode tiket, nomor WhatsApp, atau email");
     fireEvent.change(input, { target: { value: "08123456789" } });
     fireEvent.click(screen.getAllByRole("button", { name: /^Lacak Service$/i })[0]);
 

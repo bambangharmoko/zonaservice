@@ -5,6 +5,7 @@ Scalar API Reference: `/docs` — OpenAPI JSON: `/docs/json`; machine-readable s
 
 ## Conventions
 - Protected endpoints use `Authorization: Bearer <access_token>` (HS256 JWT, 1h by default).
+- The rotating refresh token is stored only in the HttpOnly `zontra_refresh_token` cookie (`Path=/api/v1/auth`; `Secure` on HTTPS; `SameSite=Lax`). `/api/v1/auth/login` and `/api/v1/auth/refresh` set it; `/api/v1/auth/logout` clears it. Frontend fetches must use `credentials: "include"` (same-origin production and local dev with `VITE_API_URL`); responses never expose `refresh_token` in JSON. During a temporary migration window (`ALLOW_LEGACY_REFRESH_BODY=true`), a legacy `refresh_token` JSON body is also accepted on `/refresh` and `/logout`; leave it disabled after rollout.
 - Success envelope: `{ "data": ..., "error": null }` (functions return their own JSON objects, e.g. `{ "ok": true, ... }`).
 - Error envelope: `{ "data": null, "error": { "message": "..." , "code": "...", "status": 400, "details": "..." } }`.
 - `POST /api/v1/auth/login` accepts `{ identifier, password }` where `identifier` is email or username.
@@ -12,6 +13,7 @@ Scalar API Reference: `/docs` — OpenAPI JSON: `/docs/json`; machine-readable s
 - API request body limit: `MAX_REQUEST_BODY_BYTES` (default 12 MB); CMS text limits: title 200, subtitle/alt 500/300, landing body 20k, blog content_html/content_md 1 MB each, excerpt 2k, SEO description 1k, meta JSON 10k, settings JSON 50k.
 - Roles: `owner`, `admin`, `technician`, `finance` (+ `pending`); unapproved users can only read their own profile/roles.
 - Realtime WebSocket: `ws://<host>/ws?token=<access_token>` (token optional for public tracking/ads). Server pushes `{ type: "postgres_changes", table, eventType, new:{id}, old:{id} }` and relays client `{ type: "broadcast", channel, event, payload }`.
+- Audit logs: every non-GET `/api/v1/*` request is recorded (except noisy `/api/v1/health`, plus `OPTIONS`/`HEAD`); GET requests are recorded only when a caller (user id or client IP) exceeds 5 requests within 10 seconds (`spam: true`, `request_count`). Passwords, tokens, OTPs, secrets, auth headers/cookies and similar fields are recursively redacted (`[REDACTED]`), and large/nested payloads are truncated before insert. Audit write failures never affect API responses. Logs older than `AUDIT_RETENTION_DAYS` (default 180) are purged hourly by the scheduler.
 
 ## Endpoint Summary
 
@@ -20,9 +22,9 @@ Scalar API Reference: `/docs` — OpenAPI JSON: `/docs/json`; machine-readable s
 |---|---|---|---|---|
 | POST | `/api/v1/auth/register` | public | `{ email, username, full_name, password }` | Always `403 REGISTRATION_DISABLED` (self-registration disabled) |
 | POST | `/api/v1/auth/users` | owner | `{ email, username, full_name, password, role }` (`role`: owner/admin/technician/finance) | `201 { data: { user, needsApproval: false } }`; 400 validation; 409 duplicate email/username |
-| POST | `/api/v1/auth/login` | public | `{ identifier, password }` | `{ data: { session } }`; 401 invalid credentials; 429 rate limited |
-| POST | `/api/v1/auth/refresh` | public | `{ refresh_token }` | rotated `{ data: { session } }`; 401 invalid/expired |
-| POST | `/api/v1/auth/logout` | optional | `{ refresh_token }` | `{ data: { success: true } }` |
+| POST | `/api/v1/auth/login` | public | `{ identifier, password }` | Sets HttpOnly refresh cookie; returns `{ data: { session } }` (no `refresh_token` field); 401 invalid credentials; 429 rate limited |
+| POST | `/api/v1/auth/refresh` | public (cookie) | HttpOnly refresh cookie; legacy `{ refresh_token }` body accepted | Rotates cookie and returns `{ data: { session } }` (no `refresh_token` field); 401 invalid/expired clears cookie |
+| POST | `/api/v1/auth/logout` | optional (cookie/bearer) | HttpOnly refresh cookie; legacy `{ refresh_token }` body accepted | Revokes refresh token, clears cookie, returns `{ data: { success: true } }` |
 | POST | `/api/v1/auth/password` | bearer | `{ password }` (min 8) | `{ data: { success: true } }` |
 | GET | `/api/v1/auth/me` | bearer | — | `{ data: { user, profile, roles } }` |
 
@@ -43,7 +45,8 @@ Scalar API Reference: `/docs` — OpenAPI JSON: `/docs/json`; machine-readable s
 
 ### RPC
 `POST /api/v1/rpc/:name` with named SQL args. Whitelisted:
-- Public: `lookup_login_email`, `get_public_order_by_ticket`, `get_public_orders_by_phone`, `get_public_updates_by_ticket`, `get_public_photos_by_ticket`, `verify_customer_approval_token`, `submit_customer_ticket_decision`, `increment_public_ad_metric`.
+- Public: `lookup_login_email`, `get_public_order_by_ticket`, `get_public_orders_by_phone`, `get_public_orders_by_search`, `get_public_updates_by_ticket`, `get_public_photos_by_ticket`, `verify_customer_approval_token`, `submit_customer_ticket_decision`, `increment_public_ad_metric`.
+- `get_public_orders_by_search(_query)` matches ticket code (case-insensitive exact, e.g. `G26028`), phone/WhatsApp number (normalized `0`/`62` prefix and non-digits ignored), or email (case-insensitive exact). Returns public summary rows (same columns as `get_public_orders_by_phone`, newest first, max 50).
 - Staff: `get_staff_identities`, `search_customers`, `upsert_saved_customer`.
 - Owner/Finance: `sync_and_list_finance_employees`.
 - Owner: `owner_promote_user_role`, `update_closed_ticket_warranty`.
@@ -86,6 +89,11 @@ Public read endpoints include `Cache-Control: public, max-age=60, stale-while-re
 | `create-service-order` | approved Owner/Admin | order fields + `unit_checks`, `saved_customer_id`, `warranty_linked_ticket_id`, `assigned_technician` | inserts order + initial `service_updates`; idempotent on same `order_id` by same user |
 | `notify-staff-update` | approved staff | `{ action: "stale_reminder", order_id, updated_by }` or `{ user_ids, title, message, order_id, target_url }` | inserts in-app notifications (no push/FCM) |
 | `cron-stale-reminder` | approved staff | `{}` | scans 24h/72h stale orders, inserts notifications, returns `{ ok, stale_tickets, technicians_notified, notifications_created }`; also runs in-process every 15 min with advisory lock |
+
+### Audit (`/api/v1/audit-logs`)
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/api/v1/audit-logs` | owner | Query `page` (1–10000, default 1), `limit` (1–100, default 25), `method` (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `q`/`path` (max 200 chars), `user_id` (UUID), `status` (100–599), `spam` (`true`/`false`), `from`, `to` (ISO timestamps; `from <= to`). Invalid values return `400` (`BAD_REQUEST` from handler, `VALIDATION_ERROR` from Elysia schema). Returns `{ data: { items, total, page, limit }, error: null }`, newest first (tie-breaker `id DESC`); items include sanitized `query`, `params`, `request_body` and `spam`/`request_count` metadata. Admin UI: **Audit Logs** (`/dashboard/audit-logs`, Owner only). |
 
 ### Ops
 `GET /api/v1/health` → `{ ok, service, timestamp }`.

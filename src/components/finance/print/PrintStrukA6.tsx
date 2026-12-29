@@ -1,4 +1,5 @@
 import { QRCodeSVG } from "qrcode.react";
+import { getPublicUrl } from "@/lib/appUrls";
 import { FinanceInvoice, getInvoiceTransactionType } from "@/services/financeService";
 import {
   STORE_INFO,
@@ -63,9 +64,8 @@ export function printStrukA6(invoice: FinanceInvoice) {
  * - Mendukung page-break otomatis multi-halaman dengan indikator "Halaman X dari Y (X/Y)" di pojok kanan bawah
  */
 export function PrintStrukA6({ invoice }: { invoice: FinanceInvoice }) {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
   const trackingUrl = invoice.ticket_number
-    ? `${origin}/track/${invoice.ticket_number}`
+    ? getPublicUrl(`/track/${invoice.ticket_number}`)
     : STORE_INFO.whatsappUrl;
 
   const pages = paginateStrukA6Items(invoice.items || []);

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/integrations/api/client";
 import { useReconnectableChannel } from "@/hooks/useReconnectableChannel";
 import { useAuth } from "@/contexts/AuthContext";
+import { getPublicUrl } from "@/lib/appUrls";
 import {
   financeService,
   FinanceProduct,
@@ -1617,9 +1618,9 @@ export function useOrderDetail() {
       setOrder((prev: any) =>
         prev ? { ...prev, approval_token: token, approval_status: "pending" } : prev
       );
-      const link = `${window.location.origin}/track/${order.ticket_number}?token=${encodeURIComponent(
-        token
-      )}`;
+      const link = getPublicUrl(
+        `/track/${order.ticket_number}?token=${encodeURIComponent(token)}`
+      );
       await navigator.clipboard.writeText(link);
       toast.success("Tautan konfirmasi pelanggan berhasil disalin!");
     } catch {

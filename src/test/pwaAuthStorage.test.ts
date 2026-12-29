@@ -56,13 +56,20 @@ describe("PWA Persistent Auth Storage Adapter", () => {
     }));
   });
 
-  it("stores session token in sessionStorage in standard browser mode", () => {
+  it("persists session token in localStorage in standard browser mode across close/reopen", () => {
     expect(isInstalledPWA()).toBe(false);
 
-    pwaAuthStorageAdapter.setItem("sb-auth-token", "session-abc");
-    expect(window.sessionStorage.getItem("sb-auth-token")).toBe("session-abc");
-    expect(window.localStorage.getItem("sb-auth-token")).toBeNull();
-    expect(pwaAuthStorageAdapter.getItem("sb-auth-token")).toBe("session-abc");
+    pwaAuthStorageAdapter.setItem("sb-auth-token", "persistent-abc");
+    expect(window.localStorage.getItem("sb-auth-token")).toBe("persistent-abc");
+    expect(window.sessionStorage.getItem("sb-auth-token")).toBeNull();
+    expect(pwaAuthStorageAdapter.getItem("sb-auth-token")).toBe("persistent-abc");
+  });
+
+  it("migrates legacy sessionStorage token into localStorage on read", () => {
+    window.sessionStorage.setItem("sb-auth-token", "legacy-session");
+    expect(pwaAuthStorageAdapter.getItem("sb-auth-token")).toBe("legacy-session");
+    expect(window.localStorage.getItem("sb-auth-token")).toBe("legacy-session");
+    expect(window.sessionStorage.getItem("sb-auth-token")).toBeNull();
   });
 
   it("stores session token in localStorage when running as installed standalone PWA", () => {

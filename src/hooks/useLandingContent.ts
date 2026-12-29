@@ -22,10 +22,10 @@ import type { CmsPublicLandingPayload, LandingSettings, StoreInfo } from "@/serv
 export const DEFAULT_LANDING_SETTINGS: LandingSettings = {
   hero_title: "Lacak progres servis unit Anda secara real-time",
   hero_subtitle:
-    "Masukkan nomor tiket atau nomor WhatsApp untuk memantau status perbaikan laptop, PC desktop, dan masa garansi servis langsung dari tim teknisi Zona Service Balikpapan.",
+    "Masukkan kode tiket, nomor WhatsApp, atau email untuk memantau status perbaikan laptop, PC desktop, dan masa garansi servis langsung dari tim teknisi Zona Service Balikpapan.",
   hero_image: "/images/landing/hero-technician.jpg",
   hero_image_alt: "Teknisi Zona Service memeriksa laptop di meja kerja modern",
-  tracking_placeholder: "No. tiket (G26028) atau WhatsApp",
+  tracking_placeholder: "Kode tiket (G26028), WhatsApp, atau email",
   tracking_cta_label: "Lacak Service",
   workflow_heading: "Alur Servis di Zona Service",
   workflow_subtitle:
@@ -38,7 +38,7 @@ export const DEFAULT_LANDING_SETTINGS: LandingSettings = {
   cost_guides_heading: "Panduan Estimasi &\nPerawatan Perangkat",
   bottom_cta_title: "Servis transparan tanpa biaya terselubung — cek unit Anda sekarang juga.",
   bottom_cta_subtitle:
-    "Masukkan nomor tiket atau WhatsApp terdaftar untuk memantau progres servis langsung dari database toko.",
+    "Masukkan kode tiket, nomor WhatsApp, atau email terdaftar untuk memantau progres servis langsung dari database toko.",
   bottom_cta_image: "/images/landing/guide-thermal.jpg",
   bottom_cta_image_alt: "Komponen pendingin laptop presisi Zona Service",
   footer_tagline:
@@ -124,7 +124,7 @@ export function mergeLandingPayload(payload: CmsPublicLandingPayload): HydratedL
             title: item.title,
             description: item.body || "",
             pill: String(item.meta?.pill || "Info"),
-            image: resolveCmsAssetUrl(item.image_url) || "/images/landing/step-realtime.jpg",
+            image: resolveCmsAssetUrl(item.image_url) || "/images/landing/step-realtime-v2.jpg",
             imageAlt: item.image_alt || item.title,
             action: action as WorkflowCardItem["action"],
             aiPrompt: typeof item.meta?.prompt === "string" ? item.meta.prompt : undefined,

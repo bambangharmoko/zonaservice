@@ -1,12 +1,15 @@
 {
   "name": "ZONTRA — Zona Tracking & Real-Time Application",
   "short_name": "ZONTRA",
-  "description": "ZONTRA (Zona Tracking & Real-Time Application) — Layanan servis komputer & laptop serta sistem pelacakan tiket servis real-time Zona Service Balikpapan.",
+  "description": "Lacak progres servis laptop, PC, dan printer Zona Service Balikpapan secara real-time. Cari tiket dengan kode tiket, nomor WhatsApp, atau email terdaftar.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "orientation": "any",
@@ -90,11 +93,18 @@
   ],
   "screenshots": [
     {
-      "src": "/screenshot-narrow.jpg",
+      "src": "/screenshot-zontra-mobile.jpg",
       "sizes": "780x1688",
       "type": "image/jpeg",
       "form_factor": "narrow",
-      "label": "ZONTRA — Lacak status servis Zona Service secara real-time"
+      "label": "Lacak progres servis Zona Service dengan kode tiket, WhatsApp, atau email"
+    },
+    {
+      "src": "/screenshot-zontra-wide.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Landing page Zona Service dengan pencarian progres servis real-time"
     }
   ]
 }

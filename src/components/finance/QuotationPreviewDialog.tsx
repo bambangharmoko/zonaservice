@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FinanceQuotation, FinanceSettings, resolvePrimaryRole } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
+import { getPublicUrl } from "@/lib/appUrls";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -207,7 +208,7 @@ export function sendQuotationWhatsApp(
       `💰 *Total Estimasi Biaya:* ${formatRupiah(quote.grand_total)}\n` +
       dpWaNote +
       bankInfo +
-      `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${window.location.origin}/track/${quote.ticket_number}\n\n` +
+      `\n🔍 Pantau detail progres & rincian servis melalui:\n👉 ${getPublicUrl(`/track/${quote.ticket_number}`)}\n\n` +
       `Mohon informasikan kepada kami apabila penawaran ini telah disetujui agar teknisi kami dapat segera melanjutkan pengerjaan unit. Terima kasih! 🙏\n\n` +
       `*Zona Service Balikpapan*\n` +
       `Jalan Karya Mukti II No 28 RT 26\n` +
@@ -288,7 +289,7 @@ export function QuotationDocumentView({
 
   const rightQrValue =
     !isGoods && quote.ticket_number
-      ? `${window.location.origin}/track/${quote.ticket_number}`
+      ? getPublicUrl(`/track/${quote.ticket_number}`)
       : `https://wa.me/6285117081297?text=${encodeURIComponent(
           `Konfirmasi Penawaran ${quote.quotation_number}`
         )}`;

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/StatusBadge";
+import { getPublicUrl } from "@/lib/appUrls";
 import {
   ArrowLeft,
   MessageCircle,
@@ -109,7 +110,7 @@ export function OrderHeaderCard({ detail }: OrderHeaderCardProps) {
 
           <div className="flex flex-col items-center gap-1 w-24">
             <QRCodeSVG
-              value={`${window.location.origin}/track/${order.ticket_number}`}
+              value={getPublicUrl(`/track/${order.ticket_number}`)}
               size={54}
               bgColor="#ffffff"
               fgColor="#000000"

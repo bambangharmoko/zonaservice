@@ -2,6 +2,8 @@ import { createContext, useContext, useCallback, useEffect, useState, useRef, Re
 import type { ApiSession, ApiSessionUser } from "@/integrations/api/client";
 import { api, isInstalledPWA } from "@/integrations/api/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { clearStaffSessionHintCookie, hasStaffSessionHintCookie, setStaffSessionHintCookie } from "@/lib/staffSessionHint";
+import { isAdminOrigin } from "@/lib/appUrls";
 
 type User = ApiSessionUser;
 type Session = ApiSession;
@@ -38,8 +40,7 @@ const redirectToLogin = () => {
   if (isProtectedPath()) window.location.replace("/login");
 };
 
-const getActiveAuthStorage = (): Storage =>
-  isInstalledPWA() ? window.localStorage : window.sessionStorage;
+const getActiveAuthStorage = (): Storage => window.localStorage;
 
 const extendSessionHint = () => {
   try {
@@ -47,15 +48,28 @@ const extendSessionHint = () => {
   } catch {
     // ignore storage errors
   }
+  setStaffSessionHintCookie();
 };
 
-const clearSessionHint = () => {
+const clearLocalSessionHint = () => {
   try {
     window.localStorage.removeItem(STAFF_SESSION_VALID_UNTIL_KEY);
     window.sessionStorage.removeItem(STAFF_SESSION_VALID_UNTIL_KEY);
   } catch {
     // ignore storage errors
   }
+};
+
+const clearSessionHint = () => {
+  clearLocalSessionHint();
+  clearStaffSessionHintCookie();
+};
+
+const clearGuestSessionHint = () => {
+  clearLocalSessionHint();
+  // Only the admin origin owns the shared cross-subdomain hint cookie; public
+  // guests must not clear a valid staff session cookie from another origin.
+  if (isAdminOrigin()) clearStaffSessionHintCookie();
 };
 
 const hasRecentSessionHint = () => {
@@ -116,7 +130,7 @@ const getPersistedSession = (): Session | null => {
 
     const parsed = JSON.parse(storage.getItem(key) || "null");
     const candidate = parsed?.currentSession || parsed?.session || parsed;
-    return candidate?.access_token && candidate?.refresh_token && candidate?.user
+    return candidate?.access_token && candidate?.user
       ? (candidate as Session)
       : null;
   } catch {
@@ -138,7 +152,10 @@ const isExplicitRevokedAuthError = (error: unknown): boolean => {
 };
 
 const shouldRefreshSession = (candidate: Session | null) => {
-  if (!candidate?.refresh_token || !candidate.expires_at) return false;
+  if (!candidate) return false;
+  // Legacy sessions stored a refresh token in localStorage; refresh once to migrate to HttpOnly cookie.
+  if (candidate.refresh_token) return true;
+  if (!candidate.expires_at) return false;
   return candidate.expires_at * 1000 - Date.now() < SESSION_REFRESH_WINDOW_MS;
 };
 
@@ -319,7 +336,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setProfile(null);
             setRoles([]);
-            clearSessionHint();
+            clearGuestSessionHint();
             clearCachedProfileAndRoles();
             setLoading(false);
             setIsAuthInitialized(true);
@@ -362,11 +379,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(persistedSession.user);
         }
 
-        if (shouldRefreshSession(sessionRef.current || persistedSession) && navigator.onLine) {
-          const refreshRes = await withTimeout(api.auth.refreshSession(), SESSION_REFRESH_TIMEOUT_MS).catch(() => null);
-          if (refreshRes?.error && isExplicitRevokedAuthError(refreshRes.error)) {
+        const refreshCandidate = sessionRef.current || persistedSession;
+        const cookieOnlyRecovery =
+          !refreshCandidate &&
+          isAdminOrigin() &&
+          hasStaffSessionHintCookie() &&
+          navigator.onLine;
+        let cookieOnlyRecoveryFailedTransiently = false;
+        if ((shouldRefreshSession(refreshCandidate) || cookieOnlyRecovery) && navigator.onLine) {
+          const refreshRes = await withTimeout(
+            api.auth.refreshSession(cookieOnlyRecovery ? { allowCookieOnly: true } : undefined),
+            SESSION_REFRESH_TIMEOUT_MS
+          ).catch(() => null);
+          const refreshError = refreshRes?.error;
+          const refreshRejected =
+            Boolean(refreshError) &&
+            (isExplicitRevokedAuthError(refreshError) ||
+              refreshError?.status === 401 ||
+              refreshError?.status === 400 ||
+              String(refreshError?.code || "").toUpperCase().includes("INVALID_REFRESH"));
+          if (refreshRejected) {
             await api.auth.signOut().catch(() => null);
             return;
+          }
+          if (cookieOnlyRecovery && !refreshRes?.data?.session) {
+            cookieOnlyRecoveryFailedTransiently = true;
           }
         }
 
@@ -410,7 +447,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
           setProfile(null);
           setRoles([]);
-          clearSessionHint();
+          if (cookieOnlyRecoveryFailedTransiently) clearLocalSessionHint();
+          else clearGuestSessionHint();
           clearCachedProfileAndRoles();
           redirectToLogin();
         }
@@ -435,7 +473,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             void fetchUserData(fallbackSession.user.id);
           }
         } else if (mounted) {
-          clearSessionHint();
+          clearGuestSessionHint();
           clearCachedProfileAndRoles();
           redirectToLogin();
         }

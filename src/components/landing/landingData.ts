@@ -70,9 +70,9 @@ export const WORKFLOW_CARDS: WorkflowCardItem[] = [
     id: "realtime",
     title: "Pantau Status Secara Real-Time",
     description:
-      "Masukkan nomor tiket atau nomor WhatsApp Anda untuk memantau setiap tahapan pengerjaan langsung dari sistem bengkel.",
+      "Masukkan kode tiket, nomor WhatsApp, atau email Anda untuk memantau setiap tahapan pengerjaan langsung dari sistem bengkel.",
     pill: "Real-Time",
-    image: "/images/landing/step-realtime.jpg",
+    image: "/images/landing/step-realtime-v2.jpg",
     imageAlt: "Ilustrasi 3D pelacakan status servis real-time",
     action: "focus-tracking",
   },
@@ -82,7 +82,7 @@ export const WORKFLOW_CARDS: WorkflowCardItem[] = [
     description:
       "Setiap tindakan wajib persetujuan biaya terlebih dahulu, lengkap dengan garansi servis toko yang tercatat jelas di nota.",
     pill: "Garansi Toko",
-    image: "/images/landing/step-warranty.jpg",
+    image: "/images/landing/step-warranty-v2.jpg",
     imageAlt: "Ilustrasi 3D jaminan garansi dan transparansi",
     action: "scroll-guides",
   },
@@ -92,7 +92,7 @@ export const WORKFLOW_CARDS: WorkflowCardItem[] = [
     description:
       "Tanyakan gejala kerusakan laptop/PC, ketersediaan sparepart, atau estimasi awal perbaikan langsung dengan tim kami.",
     pill: "Chat WhatsApp",
-    image: "/images/landing/step-ai.jpg",
+    image: "/images/landing/step-ai-v2.jpg",
     imageAlt: "Ilustrasi konsultasi cepat via WhatsApp",
     action: "external-link",
     ctaUrl: "https://wa.me/6285117081297",
@@ -107,8 +107,8 @@ export const FAQ_ITEMS: FaqItem[] = [
       "Pelacakan unit di Zona Service Balikpapan cepat dan transparan — terhubung langsung ke database toko secara real-time:",
     bullets: [
       {
-        label: "Masukkan nomor tiket atau WhatsApp",
-        text: "Ketik kode tiket (contoh: G26028) atau nomor WhatsApp terdaftar pada kolom Lacak Service.",
+        label: "Masukkan kode tiket, WhatsApp, atau email",
+        text: "Ketik kode tiket (contoh: G26028), nomor WhatsApp, atau email terdaftar pada kolom Lacak Service.",
       },
       {
         label: "Pantau progres real-time",

@@ -31,6 +31,7 @@ import { useLandingContent } from "@/hooks/useLandingContent";
 import { resolveCmsAssetUrl, sanitizeClientUrl } from "@/services/cms/cmsService";
 import { useSeo, absoluteSeoUrl, getSiteOrigin } from "@/lib/seo";
 import { TrackingResultsPanel } from "@/components/landing/TrackingResultsPanel";
+import { TrackingDetailDialog } from "@/components/landing/TrackingDetailDialog";
 import { FaqSection } from "@/components/landing/FaqSection";
 import { FeaturedServicesCarousel } from "@/components/landing/FeaturedServicesCarousel";
 import { CostGuidesSection } from "@/components/landing/CostGuidesSection";
@@ -52,6 +53,10 @@ export default function IndexPage() {
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [detailTicket, setDetailTicket] = useState<string | null>(null);
+  const detailSummary = detailTicket
+    ? results.find((item) => item.ticket_number === detailTicket) || null
+    : null;
 
   const navigate = useNavigate();
   const { user, isAuthInitialized, loading: authLoading, isApproved, hasRole } = useAuth();
@@ -121,7 +126,7 @@ export default function IndexPage() {
   });
 
   const heroInputRef = useRef<HTMLInputElement>(null);
-  const lastPhoneRef = useRef<string | null>(null);
+  const lastQueryRef = useRef<string | null>(null);
   const orderIdsRef = useRef<string[]>([]);
 
   // Auto-redirect: hanya staf terverifikasi & aktif yang otomatis masuk ke dashboard
@@ -135,17 +140,17 @@ export default function IndexPage() {
     }
   }, [authLoading, hasRole, isApproved, isAuthInitialized, navigate, user]);
 
-  // ─── Fetch results by phone number ──────────────────────────────────────
-  const fetchByPhone = useCallback(async (phone: string): Promise<OrderResult[]> => {
+  // ─── Fetch results by ticket code, phone/WhatsApp, or email ─────────────
+  const fetchOrdersBySearch = useCallback(async (queryValue: string): Promise<OrderResult[]> => {
     const rpcClient = api.rpc as unknown as (
       fn: string,
-      args: { _phone: string }
+      args: { _query: string }
     ) => Promise<{ data: OrderResult[] | null; error: { message: string } | null }>;
-    const { data, error } = await rpcClient("get_public_orders_by_phone", {
-      _phone: phone,
+    const { data, error } = await rpcClient("get_public_orders_by_search", {
+      _query: queryValue,
     });
     if (error) {
-      console.error("Failed to query service orders by phone number:", error);
+      console.error("Failed to query service orders by search term:", error);
       toast.error("Gagal mencari tiket: " + error.message);
       return [];
     }
@@ -153,11 +158,11 @@ export default function IndexPage() {
   }, []);
 
   const fetchResults = useCallback(async () => {
-    if (!lastPhoneRef.current) return;
-    const fresh = await fetchByPhone(lastPhoneRef.current);
+    if (!lastQueryRef.current) return;
+    const fresh = await fetchOrdersBySearch(lastQueryRef.current);
     setResults(fresh);
     orderIdsRef.current = fresh.map((r) => r.id);
-  }, [fetchByPhone]);
+  }, [fetchOrdersBySearch]);
 
   // Handle incoming realtime events by updating local state directly
   const handleRealtimeUpdate = useCallback(
@@ -181,8 +186,9 @@ export default function IndexPage() {
     const ids = orderIdsRef.current;
     if (ids.length === 0) return api.channel("empty-channel");
 
-    const phone = lastPhoneRef.current || "";
-    const channel = api.channel(`public-search-${phone.replace(/\D/g, "")}`);
+    const querySeed =
+      (lastQueryRef.current || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 48) || "query";
+    const channel = api.channel(`public-search-${querySeed}`);
 
     channel.on(
       "postgres_changes",
@@ -200,12 +206,7 @@ export default function IndexPage() {
     const val = (forcedVal !== undefined ? forcedVal : searchInput).trim();
     if (!val) return;
 
-    if (/[a-zA-Z]/.test(val)) {
-      navigate(`/track/${val.toUpperCase()}`);
-      return;
-    }
-
-    lastPhoneRef.current = val;
+    lastQueryRef.current = val;
     setActiveQuery(val);
     setSearching(true);
     setSearched(true);
@@ -219,7 +220,7 @@ export default function IndexPage() {
       }, 80);
     }
 
-    const data = await fetchByPhone(val);
+    const data = await fetchOrdersBySearch(val);
     setResults(data);
     orderIdsRef.current = data.map((r) => r.id);
     setSearching(false);
@@ -229,8 +230,9 @@ export default function IndexPage() {
     setSearched(false);
     setResults([]);
     setActiveQuery("");
-    lastPhoneRef.current = null;
+    lastQueryRef.current = null;
     orderIdsRef.current = [];
+    setDetailTicket(null);
   };
 
   const focusTrackingBar = () => {
@@ -438,7 +440,7 @@ export default function IndexPage() {
                 <input
                   ref={heroInputRef}
                   type="text"
-                  aria-label="Nomor tiket atau nomor WhatsApp"
+                  aria-label="Kode tiket, nomor WhatsApp, atau email"
                   placeholder={cmsSettings.tracking_placeholder}
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -471,6 +473,9 @@ export default function IndexPage() {
                 )}
               </button>
             </motion.form>
+            <p className="mt-3 text-[11px] sm:text-xs text-white/80 drop-shadow-sm">
+              Cari menggunakan kode tiket (contoh: G26028), nomor WhatsApp, atau email terdaftar.
+            </p>
           </div>
         </div>
       </header>
@@ -483,7 +488,15 @@ export default function IndexPage() {
           results={results}
           query={activeQuery}
           onReset={handleResetSearch}
-          onSelectOrder={(ticketNumber) => navigate(`/track/${ticketNumber}`)}
+          onSelectOrder={(ticketNumber) => setDetailTicket(ticketNumber)}
+        />
+        <TrackingDetailDialog
+          open={Boolean(detailTicket)}
+          ticketNumber={detailTicket}
+          summary={detailSummary}
+          onOpenChange={(open) => {
+            if (!open) setDetailTicket(null);
+          }}
         />
 
         {/* ═══ SECTION 2: ALUR SERVIS (3-CARD GRID) ═══ */}
@@ -544,7 +557,7 @@ export default function IndexPage() {
                       <img
                         src={card.image}
                         alt={card.imageAlt}
-                        className="w-28 h-28 sm:w-32 sm:h-32 lg:w-40 lg:h-40 object-contain mix-blend-multiply brightness-[1.06] contrast-[1.06] transition-transform duration-300 group-hover:scale-105"
+                        className="w-28 h-28 sm:w-32 sm:h-32 lg:w-40 lg:h-40 object-contain mix-blend-multiply transition-transform duration-300 group-hover:scale-105"
                         loading="lazy"
                       />
                     </div>
@@ -630,8 +643,8 @@ export default function IndexPage() {
               >
                 <input
                   type="text"
-                  aria-label="Masukkan nomor tiket atau nomor WhatsApp"
-                  placeholder="Nomor tiket atau No. WhatsApp"
+                  aria-label="Masukkan kode tiket, nomor WhatsApp, atau email"
+                  placeholder="Kode tiket, No. WhatsApp, atau email"
                   value={bottomSearchInput}
                   onChange={(e) => setBottomSearchInput(e.target.value)}
                   className="w-full sm:flex-1 h-11 sm:h-12 px-3.5 sm:px-4 text-sm text-[#111111] placeholder:text-neutral-400 focus:outline-none min-w-0 shrink-0"

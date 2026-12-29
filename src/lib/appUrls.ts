@@ -48,3 +48,13 @@ export function getPublicUrl(path = "/"): string {
   const bareHost = hostname.replace(/^dashboard\./i, "");
   return `${protocol}//${bareHost}${portSuffix}${normalizedPath}`;
 }
+
+export function isAdminOrigin(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const admin = new URL(getAdminUrl("/"), window.location.origin);
+    return admin.origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}

@@ -3,6 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { config } from "./config";
 import { sql, withUserContext, type Db } from "./db";
+import { buildRefreshTokenCookie } from "./authCookies";
 
 const secret = new TextEncoder().encode(config.jwtSecret);
 
@@ -29,11 +30,26 @@ export interface PublicSessionUser {
 
 export interface SessionPayload {
   access_token: string;
-  refresh_token: string;
   token_type: "bearer";
   expires_in: number;
   expires_at: number;
   user: PublicSessionUser;
+}
+
+export interface IssuedSession extends SessionPayload {
+  refresh_token: string;
+}
+
+export function toSessionResponse(session: IssuedSession): SessionPayload {
+  const { refresh_token: _refreshToken, ...payload } = session;
+  return payload;
+}
+
+export function buildSessionCookieAndBody(issued: IssuedSession, request: Request) {
+  return {
+    setCookie: buildRefreshTokenCookie(issued.refresh_token, request),
+    body: { data: { session: toSessionResponse(issued) }, error: null },
+  };
 }
 
 export async function hashPassword(password: string) {
@@ -126,7 +142,7 @@ export function hasAnyRole(user: AuthUser | null, roles: StaffRole[]) {
   return Boolean(user && roles.some((r) => user.roles.includes(r)));
 }
 
-export async function createSession(db: Db, userId: string, email: string, metadata: Record<string, unknown> = {}): Promise<SessionPayload> {
+export async function createSession(db: Db, userId: string, email: string, metadata: Record<string, unknown> = {}): Promise<IssuedSession> {
   const { token: accessToken, exp } = await signAccessToken(userId);
   const refreshToken = randomBytes(48).toString("base64url");
   const expiresAt = new Date(Date.now() + config.refreshTokenTtlSeconds * 1000);

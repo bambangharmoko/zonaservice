@@ -1,4 +1,5 @@
 import { QRCodeSVG } from "qrcode.react";
+import { getPublicUrl } from "@/lib/appUrls";
 import { FinanceInvoice, FinanceSettings } from "@/services/financeService";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -52,9 +53,8 @@ export function PrintInvoiceA4({
   settings: FinanceSettings;
 }) {
   const { user, profile, roles } = useAuth();
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
   const rightQrValue = invoice.ticket_number
-    ? `${origin}/track/${invoice.ticket_number}`
+    ? getPublicUrl(`/track/${invoice.ticket_number}`)
     : `${STORE_INFO.whatsappUrl}?text=${encodeURIComponent(
         `Konfirmasi Invoice ${invoice.invoice_number}`
       )}`;

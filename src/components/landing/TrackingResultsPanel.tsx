@@ -70,7 +70,7 @@ export function TrackingResultsPanel({
       </div>
 
       <div className="mt-3.5 pt-3 border-t border-neutral-200/80 flex items-center justify-between text-xs text-neutral-500 group-hover:text-[#EE543D] transition-colors">
-        <span>Lihat rincian riwayat &amp; teknisi</span>
+        <span>Lihat rincian riwayat servis</span>
         <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
       </div>
     </motion.button>
@@ -146,7 +146,7 @@ export function TrackingResultsPanel({
                     Tidak ada data tiket ditemukan
                   </p>
                   <p className="text-xs sm:text-sm text-neutral-500 mt-1 max-w-md mx-auto leading-relaxed">
-                    Pastikan nomor tiket atau nomor WhatsApp yang Anda masukkan sesuai dengan yang didaftarkan saat penyerahan unit.
+                    Pastikan kode tiket, nomor WhatsApp, atau email yang Anda masukkan sesuai dengan yang didaftarkan saat penyerahan unit.
                   </p>
                 </div>
               ) : (

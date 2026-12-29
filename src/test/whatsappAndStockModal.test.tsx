@@ -70,6 +70,9 @@ describe("WhatsApp Formatting, Double-Encoding Fix & Status Templates", () => {
     expect(buildServiceWhatsAppMessage({ ...base, status: "Diterima" })).toContain(
       "rangkuman detail tiket penerimaan servis"
     );
+    expect(buildServiceWhatsAppMessage({ ...base, status: "Diterima" })).toContain(
+      "http://localhost:8080/track/K26015"
+    );
     expect(buildServiceWhatsAppMessage({ ...base, status: "Diagnosa" })).toContain(
       "pemeriksaan / diagnosa"
     );

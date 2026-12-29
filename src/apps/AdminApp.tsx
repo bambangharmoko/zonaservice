@@ -27,6 +27,7 @@ const CustomerManagement = lazyWithRetry(() => import("@/pages/CustomerManagemen
 const ClosedTicketsManager = lazyWithRetry(() => import("@/pages/ClosedTicketsManager"));
 const AdsManagement = lazyWithRetry(() => import("@/pages/AdsManagement"));
 const CmsOverview = lazyWithRetry(() => import("@/pages/cms/CmsOverview"));
+const AuditLogs = lazyWithRetry(() => import("@/pages/AuditLogs"));
 const CmsLandingEditor = lazyWithRetry(() => import("@/pages/cms/CmsLandingEditor"));
 const CmsBlogList = lazyWithRetry(() => import("@/pages/cms/CmsBlogList"));
 const CmsBlogEditor = lazyWithRetry(() => import("@/pages/cms/CmsBlogEditor"));
@@ -86,6 +87,7 @@ const AdminApp = () => (
                   <Route path="/dashboard/cms/categories" element={<ProtectedRoute><CmsRoute><CmsCategories /></CmsRoute></ProtectedRoute>} />
                   <Route path="/dashboard/cms/media" element={<ProtectedRoute><CmsRoute><CmsMediaLibrary /></CmsRoute></ProtectedRoute>} />
                   <Route path="/dashboard/users" element={<ProtectedRoute><OwnerRoute><UserManagement /></OwnerRoute></ProtectedRoute>} />
+                  <Route path="/dashboard/audit-logs" element={<ProtectedRoute><OwnerRoute><AuditLogs /></OwnerRoute></ProtectedRoute>} />
                   <Route path="/dashboard/closed-tickets" element={<ProtectedRoute><OwnerRoute><ClosedTicketsManager /></OwnerRoute></ProtectedRoute>} />
                   {/* Sub-Dashboard Finance Routes */}
                   <Route path="/dashboard/finance" element={<ProtectedRoute><FinanceRoute><FinanceOverview /></FinanceRoute></ProtectedRoute>} />

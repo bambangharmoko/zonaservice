@@ -1,4 +1,5 @@
 import { format, parseISO } from "date-fns";
+import { getPublicUrl } from "@/lib/appUrls";
 import { id as idLocale } from "date-fns/locale";
 import {
   FinanceInvoice,
@@ -795,8 +796,7 @@ export function downloadBlob(blob: Blob, filename: string) {
  * Formats WhatsApp receipt message text.
  */
 export function formatWhatsAppReceiptText(inv: FinanceInvoice): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const trackUrl = inv.ticket_number ? `${origin}/track/${inv.ticket_number}` : "";
+  const trackUrl = inv.ticket_number ? getPublicUrl(`/track/${inv.ticket_number}`) : "";
 
   const itemsText = (inv.items || [])
     .map(

@@ -6,12 +6,13 @@ Sistem Informasi Manajemen Servis & Pelacakan Tiket realtime untuk Zona Service 
 
 - **Multi-role dashboard**: Owner, Admin, Teknisi, Finance (+ approval akun pending oleh Owner).
 - **Manajemen tiket servis**: pembuatan tiket, penugasan teknisi, diagnosa, estimasi, approval pelanggan via token, alur status (`Diterima → Diagnosa → Menunggu Persetujuan Pelanggan / Menunggu Sparepart → Perbaikan → Selesai → Siap diAmbil → Close/Cancelled`), catatan internal, foto unit.
-- **Tracking publik realtime** (`/track/:ticketId`) dengan nomor tiket pendek (contoh `F26001`).
+- **Tracking publik realtime** (`/track/:ticketId`) dan pencarian langsung di landing page menggunakan kode tiket (contoh `F26001`), nomor WhatsApp, atau email terdaftar; rincian riwayat servis tampil dalam modal (desktop) atau bottom sheet (mobile) tanpa pindah halaman.
 - **Peringatan tiket tertunda** (SLA 24 jam, 72 jam untuk menunggu sparepart) + scheduler otomatis.
 - **PWA** (dapat diinstal di PC/Android/iOS) dengan caching Workbox.
 - **Notifikasi in-app realtime** (WebSocket + tabel `notifications`). Push notification/FCM dan fitur AI chat telah dihapus.
 - **Modul keuangan**: Ringkasan Keuangan, POS/dokumen (invoice, struk, surat jalan, quotation), stok barang, pengeluaran, gaji & karyawan, laporan/export Excel.
 - **Manajemen pelanggan, iklan publik, laporan, user management**.
+- **Audit Logs** (Owner): semua aksi non-GET `/api/v1/*` tercatat (kecuali `/api/v1/health`, `OPTIONS`, `HEAD`); request GET dicatat hanya jika pemanggil (user id atau IP) melebihi 5 request dalam 10 detik. Password, token, OTP, header auth, dan field sensitif lain disensor sebelum disimpan; retensi default 180 hari (`AUDIT_RETENTION_DAYS`).
 
 ## Teknologi
 

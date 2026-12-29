@@ -12,6 +12,7 @@ describe("apiClient (self-hosted Bun + Elysia API)", () => {
     vi.stubGlobal("fetch", fetchMock);
     window.sessionStorage.clear();
     window.localStorage.clear();
+    document.cookie = "zontra_staff_session=; Max-Age=0; Path=/";
   });
 
   afterEach(async () => {
@@ -83,6 +84,9 @@ describe("apiClient (self-hosted Bun + Elysia API)", () => {
     const login = await api.auth.signInWithPassword({ email: "owner@test.local", password: "pw" });
     expect(login.error).toBeNull();
     expect(login.data?.session?.access_token).toBe("access-1");
+    expect(window.localStorage.getItem("sb-zontra-auth-token")).toContain("access-1");
+    expect(window.localStorage.getItem("sb-zontra-auth-token")).not.toContain("refresh-1");
+    expect(document.cookie).toContain("zontra_staff_session=1");
 
     await api.from("profiles").select("id");
     const requestInit = fetchMock.mock.calls[1][1] as RequestInit;
@@ -91,10 +95,177 @@ describe("apiClient (self-hosted Bun + Elysia API)", () => {
     await api.auth.signOut();
     const status = await api.auth.getSession();
     expect(status.data.session).toBeNull();
+    expect(window.localStorage.getItem("sb-zontra-auth-token")).toBeNull();
     expect(window.sessionStorage.getItem("sb-zontra-auth-token")).toBeNull();
+    expect(document.cookie).not.toContain("zontra_staff_session=1");
+  });
+
+  it("deduplicates concurrent token refresh calls so rotation does not revoke the session", async () => {
+    const oldSession = {
+      access_token: "access-old",
+      refresh_token: "refresh-old",
+      expires_at: 1,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    const newSession = {
+      access_token: "access-new",
+      refresh_token: "refresh-new",
+      expires_at: 9999999999,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/login")) {
+        return Promise.resolve(jsonResponse({ data: { session: oldSession }, error: null }));
+      }
+      if (url.includes("/api/v1/auth/refresh")) {
+        return Promise.resolve(jsonResponse({ data: { session: newSession }, error: null }));
+      }
+      if (url.includes("/api/v1/db/profiles/query")) {
+        const headers = (init?.headers || {}) as Record<string, string>;
+        if (headers.Authorization === "Bearer access-new") {
+          return Promise.resolve(jsonResponse({ data: [], error: null }));
+        }
+        return Promise.resolve(
+          jsonResponse({ data: null, error: { message: "Sesi login tidak ditemukan", code: "UNAUTHENTICATED", status: 401 } }, 401)
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: {}, error: null }));
+    });
+
+    await api.auth.signInWithPassword({ email: "owner@test.local", password: "pw" });
+    const [first, second] = await Promise.all([
+      api.from("profiles").select("id"),
+      api.from("profiles").select("id"),
+    ]);
+
+    expect(first.error).toBeNull();
+    expect(second.error).toBeNull();
+    const refreshCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/v1/auth/refresh"));
+    expect(refreshCalls).toHaveLength(1);
+    const { data } = await api.auth.getSession();
+    expect(data.session?.access_token).toBe("access-new");
   });
 
 
+
+
+  it("refreshes with the HttpOnly cookie when the stored session has no refresh_token", async () => {
+    const initial = {
+      access_token: "access-cookie-old",
+      expires_at: 1,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    const refreshed = {
+      access_token: "access-cookie-new",
+      expires_at: 9999999999,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/login")) {
+        return Promise.resolve(jsonResponse({ data: { session: initial }, error: null }));
+      }
+      if (url.includes("/api/v1/auth/refresh")) {
+        expect(init?.credentials).toBe("include");
+        expect(JSON.parse(String(init?.body || "{}"))).toEqual({});
+        return Promise.resolve(jsonResponse({ data: { session: refreshed }, error: null }));
+      }
+      if (url.includes("/api/v1/db/profiles/query")) {
+        const headers = (init?.headers || {}) as Record<string, string>;
+        return Promise.resolve(
+          headers.Authorization === "Bearer access-cookie-new"
+            ? jsonResponse({ data: [], error: null })
+            : jsonResponse({ data: null, error: { message: "unauthorized", status: 401 } }, 401)
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: {}, error: null }));
+    });
+
+    await api.auth.signInWithPassword({ email: "owner@test.local", password: "pw" });
+    const res = await api.from("profiles").select("id");
+    expect(res.error).toBeNull();
+    expect(window.localStorage.getItem("sb-zontra-auth-token")).not.toContain("refresh");
+  });
+
+  it("can recover a cookie-only session when no local session exists", async () => {
+    const recovered = {
+      access_token: "access-recovered",
+      expires_at: 9999999999,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/v1/auth/refresh")) {
+        expect(init?.credentials).toBe("include");
+        expect(JSON.parse(String(init?.body || "{}"))).toEqual({});
+        return Promise.resolve(jsonResponse({ data: { session: recovered }, error: null }));
+      }
+      return Promise.resolve(jsonResponse({ data: {}, error: null }));
+    });
+
+    const result = await api.auth.refreshSession({ allowCookieOnly: true });
+    expect(result.error).toBeNull();
+    expect(result.data.session?.access_token).toBe("access-recovered");
+    expect(window.localStorage.getItem("sb-zontra-auth-token")).toContain("access-recovered");
+  });
+
+  it("reconciles a session refreshed by another tab before calling /auth/refresh", async () => {
+    const oldSession = {
+      access_token: "access-old",
+      refresh_token: "refresh-old",
+      expires_at: 1,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    const newSession = {
+      access_token: "access-new",
+      refresh_token: "refresh-new",
+      expires_at: 9999999999,
+      user: { id: "user-1", email: "owner@test.local" },
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/login")) {
+        return Promise.resolve(jsonResponse({ data: { session: oldSession }, error: null }));
+      }
+      if (url.includes("/api/v1/auth/refresh")) {
+        return Promise.resolve(jsonResponse({ data: null, error: { message: "should not refresh", status: 401 } }, 401));
+      }
+      if (url.includes("/api/v1/db/profiles/query")) {
+        const headers = (init?.headers || {}) as Record<string, string>;
+        return Promise.resolve(
+          headers.Authorization === "Bearer access-new"
+            ? jsonResponse({ data: [], error: null })
+            : jsonResponse({ data: null, error: { message: "unauthorized", status: 401 } }, 401)
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: {}, error: null }));
+    });
+
+    await api.auth.signInWithPassword({ email: "owner@test.local", password: "pw" });
+    // Simulate another tab rotating the shared localStorage session.
+    window.localStorage.setItem("sb-zontra-auth-token", JSON.stringify(newSession));
+
+    const result = await api.from("profiles").select("id");
+    expect(result.error).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/v1/auth/refresh"))
+    ).toHaveLength(0);
+    const { data } = await api.auth.getSession();
+    expect(data.session?.access_token).toBe("access-new");
+  });
+
+  it("syncs the in-memory session when another tab fires a storage event", async () => {
+    const newSession = {
+      access_token: "access-storage",
+      refresh_token: "refresh-storage",
+      expires_at: 9999999999,
+      user: { id: "user-2", email: "staff@test.local" },
+    };
+    window.localStorage.setItem("sb-zontra-auth-token", JSON.stringify(newSession));
+    window.dispatchEvent(new StorageEvent("storage", { key: "sb-zontra-auth-token" }));
+    const { data } = await api.auth.getSession();
+    expect(data.session?.access_token).toBe("access-storage");
+  });
 
   it("creates a staff account through the owner endpoint", async () => {
     fetchMock.mockResolvedValueOnce(

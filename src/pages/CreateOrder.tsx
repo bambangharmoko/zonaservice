@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { api } from "@/integrations/api/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { getPublicUrl } from "@/lib/appUrls";
 import { validateSafeImageFile } from "@/lib/security";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -512,7 +513,7 @@ const openTicketWhatsAppMessage = ({
   unitAccessories: string;
   currentStatus: string;
 }) => {
-  const trackLink = `${window.location.origin}/track/${ticketNumber}`;
+  const trackLink = getPublicUrl(`/track/${ticketNumber}`);
   const message = `Halo *${customerName}*, terima kasih telah mempercayakan perbaikan unit Anda di *Zona Service*. Berikut adalah rangkuman detail tiket penerimaan servis Anda:
 
 🧾 *Nomor Tiket:* ${ticketNumber}
@@ -554,7 +555,6 @@ const openMultiTicketWhatsAppMessage = ({
   entryDate: string;
   tickets: MultiUnitTicketSummary[];
 }) => {
-  const trackBase = `${window.location.origin}/track`;
   const blocks = tickets
     .map(
       (t, i) => `— *Unit ${i + 1}* —
@@ -564,7 +564,7 @@ const openMultiTicketWhatsAppMessage = ({
 ⚠️ *Kondisi Unit:* ${t.unitCondition}
 🎒 *Kelengkapan:* ${t.unitAccessories}
 📌 *Status Saat Ini:* ${t.currentStatus}
-👉 ${trackBase}/${t.ticketNumber}`,
+👉 ${getPublicUrl(`/track/${t.ticketNumber}`)}`,
     )
     .join("\n\n");
 

@@ -1,5 +1,6 @@
 import { api } from "@/integrations/api/client";
 import { runApiQuery, withRetry } from "@/lib/resilientFetch";
+import { getPublicUrl } from "@/lib/appUrls";
 import { formatDeviceUnitName } from "@/lib/whatsapp";
 import {
   assertCurrentUserIsTechnician,
@@ -150,10 +151,9 @@ export const posService = {
       order?.problem_explanation ||
       "Perbaikan unit sesuai hasil diagnosa teknisi";
 
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const approvalUrl = `${origin}/track/${order?.ticket_number}?token=${encodeURIComponent(
-      approvalToken
-    )}`;
+    const approvalUrl = getPublicUrl(
+      `/track/${order?.ticket_number}?token=${encodeURIComponent(approvalToken)}`
+    );
 
     return (
       `Halo Kak ${order?.customer_name || "Pelanggan"},\n\n` +
