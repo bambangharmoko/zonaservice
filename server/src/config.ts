@@ -9,6 +9,20 @@ export const config = {
   resendApiKey: process.env.RESEND_API_KEY || "",
   ownerAuthEmail: process.env.OWNER_AUTH_EMAIL || "bambanghrmko@gmail.com",
   resendFrom: process.env.RESEND_FROM || "ZONTRA - Zona Service <onboarding@resend.dev>",
+  smtpHost: (process.env.SMTP_HOST || "").trim(),
+  smtpPort: Number(process.env.SMTP_PORT || 587),
+  smtpSecure:
+    process.env.SMTP_SECURE !== undefined
+      ? process.env.SMTP_SECURE === "true"
+      : Number(process.env.SMTP_PORT || 587) === 465,
+  smtpRequireTls: process.env.SMTP_REQUIRE_TLS !== "false",
+  smtpRejectUnauthorized: process.env.SMTP_REJECT_UNAUTHORIZED !== "false",
+  smtpUser: process.env.SMTP_USER || "",
+  smtpPass: process.env.SMTP_PASS || "",
+  smtpFrom:
+    process.env.SMTP_FROM ||
+    process.env.RESEND_FROM ||
+    "ZONTRA - Zona Service <no-reply@zonaservice.id>",
   maxRequestBodySize: Number(process.env.MAX_REQUEST_BODY_BYTES || 12 * 1024 * 1024),
   publicSiteUrl: (process.env.PUBLIC_SITE_URL || "https://zonaservice.id").replace(/\/+$/, ""),
   auditRetentionDays: Math.max(1, Math.floor(Number(process.env.AUDIT_RETENTION_DAYS) || 180)),

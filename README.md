@@ -21,7 +21,7 @@ Sistem Informasi Manajemen Servis & Pelacakan Tiket realtime untuk Zona Service 
 - **Database:** PostgreSQL 17 dengan migrasi SQL di `db/migrations/`.
 - **Realtime:** Elysia WebSocket + PostgreSQL `LISTEN/NOTIFY`.
 - **Storage:** volume lokal `/uploads` (`unit-photos`, `ads-banners`).
-- **Email OTP:** Resend.
+- **Email OTP:** SMTP (Stalwart) dengan fallback Resend.
 - **Deploy:** Docker/Podman Compose (PostgreSQL + API + Caddy) dengan pemisahan origin: landing/tracking (`zonaservice.id`) dan dashboard admin (`dashboard.zonaservice.id`).
 
 ## Menjalankan Lokal
@@ -77,7 +77,7 @@ podman compose run --rm migrate
 
 ## Deploy dengan Docker Compose / Podman
 ```bash
-cp .env.example .env   # isi POSTGRES_PASSWORD, JWT_SECRET, RESEND_API_KEY
+cp .env.example .env   # isi POSTGRES_PASSWORD, JWT_SECRET, SMTP_HOST/USER/PASS (atau RESEND_API_KEY)
 podman compose up -d --build
 # atau: docker compose up -d --build
 ```

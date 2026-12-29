@@ -28,7 +28,15 @@ Set at least:
 ```env
 POSTGRES_PASSWORD=change-this-strong-password
 JWT_SECRET=change-this-long-random-secret
-RESEND_API_KEY=re_xxxxxxxxx        # optional: needed for OTP emails
+OWNER_AUTH_EMAIL=you@example.com
+SMTP_HOST=stalwart-or-pi-host       # Stalwart/SMTP server
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_REQUIRE_TLS=true
+SMTP_USER=no-reply@zonaservice.id
+SMTP_PASS=change-me
+SMTP_FROM=ZONTRA - Zona Service <no-reply@zonaservice.id>
+# RESEND_API_KEY=re_xxxxxxxxx       # fallback only if SMTP_HOST is empty
 WEB_PORT=8088
 ADMIN_PORT=8089
 # Leave VITE_API_URL empty for production builds (same-origin API)
@@ -215,7 +223,7 @@ Manual browser checks:
 | Dashboard redirects to login repeatedly | Login is only accepted on `dashboard.zonaservice.id`; use that domain, check browser clock, and verify `JWT_SECRET` hasn't changed |
 | Admin domain shows landing page | You're hitting port `8088` — use `https://dashboard.zonaservice.id` mapped to `8089` |
 | Public domain shows dashboard | You're hitting port `8089` — use `https://zonaservice.id` mapped to `8088` |
-| OTP email fails | Set `RESEND_API_KEY` in `.env` and restart `api` (`podman compose up -d --force-recreate api`) |
+| OTP email fails | Set `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`/`SMTP_FROM` (or `RESEND_API_KEY` fallback) in `.env`, restart `api` (`podman compose up -d --force-recreate api`), and check `podman compose logs api` |
 | Uploads fail / 403 | Only approved staff can upload; check JWT session and `UPLOAD_DIR` volume permissions |
 | Migration did not run | `podman compose run --rm migrate`; check `public.schema_migrations` in Postgres |
 

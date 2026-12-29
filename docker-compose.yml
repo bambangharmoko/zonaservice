@@ -55,10 +55,21 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       OWNER_AUTH_EMAIL: ${OWNER_AUTH_EMAIL:-bambanghrmko@gmail.com}
       RESEND_FROM: ${RESEND_FROM:-ZONTRA - Zona Service <onboarding@resend.dev>}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
+      SMTP_REJECT_UNAUTHORIZED: ${SMTP_REJECT_UNAUTHORIZED:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-ZONTRA - Zona Service <no-reply@zonaservice.id>}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-180}
       ALLOW_LEGACY_REFRESH_BODY: ${ALLOW_LEGACY_REFRESH_BODY:-false}
     volumes:
       - zontra_uploads:/app/uploads
+    networks:
+      - default
+      - mailnet
 
   web:
     build:
@@ -69,6 +80,12 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-8088}:8088"   # guest landing + tracking
       - "127.0.0.1:${ADMIN_PORT:-8089}:8089" # admin dashboard
+
+networks:
+  default:
+  # Shared external network for Stalwart/SMTP mail server (e.g. container "stalwart").
+  mailnet:
+    external: true
 
 volumes:
   zontra_pgdata:

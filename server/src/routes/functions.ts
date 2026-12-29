@@ -2,6 +2,7 @@
 import { Elysia, t } from "elysia";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { config } from "../config";
+import { sendOtpEmail } from "../email";
 import { sql, withUserContext, type Db } from "../db";
 import {
   getAuthUser,
@@ -37,35 +38,6 @@ async function requireOwner(request: Request, set: any): Promise<AuthUser | null
     return null;
   }
   return user;
-}
-
-async function sendOtpEmail(otp: string, purpose: string, requestedEmail: string) {
-  if (!config.resendApiKey) throw new Error("Konfigurasi email belum tersedia");
-  const purposeLabel = purpose === "owner_register" ? "Registrasi Owner" : "Reset Password";
-  const esc = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.resendApiKey}` },
-    body: JSON.stringify({
-      from: config.resendFrom,
-      to: [config.ownerAuthEmail],
-      subject: `Kode OTP ${purposeLabel} - ZONTRA`,
-      html: `<div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">
-        <h2 style="color: #2563EB; margin: 0 0 16px;">ZONTRA — Zona Service Balikpapan</h2>
-        <p>Permintaan otorisasi: <strong>${purposeLabel}</strong></p>
-        <p>Email akun/form: <strong>${esc(requestedEmail)}</strong></p>
-        <div style="background:#eff6ff;padding:22px;text-align:center;border-radius:8px;margin:22px 0;border:1px solid #bfdbfe;">
-          <span style="font-size:32px;font-weight:700;letter-spacing:8px;color:#2563EB;">${otp}</span>
-        </div>
-        <p style="color:#4b5563;font-size:14px;">Kode berlaku ${OTP_TTL_MINUTES} menit dan hanya boleh diberikan jika permintaan ini disetujui.</p>
-      </div>`,
-    }),
-  });
-  if (!res.ok) {
-    console.error("[OTP] Resend error:", await res.text());
-    throw new Error("Gagal mengirim email OTP");
-  }
 }
 
 async function handleSendOtp(body: any, request: Request, set: any) {
@@ -155,7 +127,7 @@ async function handleSendOtp(body: any, request: Request, set: any) {
         INSERT INTO public.otp_verifications (purpose, email, target_email, code_hash, expires_at)
         VALUES (${purpose}, ${email}, ${config.ownerAuthEmail}, ${hash}, ${new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString()})
       `;
-      await sendOtpEmail(otp, purpose, email);
+      await sendOtpEmail(otp, purpose, email, OTP_TTL_MINUTES);
       return { success: true };
     }
 

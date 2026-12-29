@@ -85,7 +85,7 @@ Public read endpoints include `Cache-Control: public, max-age=60, stale-while-re
 ### Functions
 | Name | Auth | Body | Behavior |
 |---|---|---|---|
-| `send-otp` | mostly public; `confirm-email`/`delete-user` Owner | `{ action: request\|verify\|reset-password\|confirm-email\|delete-user, purpose, email, otp_code, new_password, userId }` | OTP hashed with `md5('super-computer-otp:'+code)`, 10 min TTL, 5 attempts, max 5 requests/15 min, sends OTP email via Resend to `OWNER_AUTH_EMAIL` |
+| `send-otp` | mostly public; `confirm-email`/`delete-user` Owner | `{ action: request\|verify\|reset-password\|confirm-email\|delete-user, purpose, email, otp_code, new_password, userId }` | OTP hashed with `md5('super-computer-otp:'+code)`, 10 min TTL, 5 attempts, max 5 requests/15 min, sends OTP email via configured SMTP (e.g. Stalwart) or Resend fallback to `OWNER_AUTH_EMAIL` |
 | `create-service-order` | approved Owner/Admin | order fields + `unit_checks`, `saved_customer_id`, `warranty_linked_ticket_id`, `assigned_technician` | inserts order + initial `service_updates`; idempotent on same `order_id` by same user |
 | `notify-staff-update` | approved staff | `{ action: "stale_reminder", order_id, updated_by }` or `{ user_ids, title, message, order_id, target_url }` | inserts in-app notifications (no push/FCM) |
 | `cron-stale-reminder` | approved staff | `{}` | scans 24h/72h stale orders, inserts notifications, returns `{ ok, stale_tickets, technicians_notified, notifications_created }`; also runs in-process every 15 min with advisory lock |
