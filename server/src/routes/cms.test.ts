@@ -89,6 +89,13 @@ describe("cmsSanitize helpers", () => {
 
 describe("cmsRoutes auth guard", () => {
   test("returns 401 UNAUTHENTICATED (not FORBIDDEN) when calling admin endpoints without token", async () => {
+    const mediaForm = new FormData();
+    mediaForm.append(
+      "file",
+      new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], "test.png", {
+        type: "image/png",
+      })
+    );
     const endpoints = [
       new Request("http://localhost/api/v1/cms/admin/overview"),
       new Request("http://localhost/api/v1/cms/admin/settings/landing_settings"),
@@ -100,6 +107,10 @@ describe("cmsRoutes auth guard", () => {
       }),
       new Request("http://localhost/api/v1/cms/admin/blog/posts"),
       new Request("http://localhost/api/v1/cms/admin/media"),
+      new Request("http://localhost/api/v1/cms/admin/media", {
+        method: "POST",
+        body: mediaForm,
+      }),
       new Request("http://localhost/api/v1/cms/admin/revisions/550e8400-e29b-41d4-a716-446655440000"),
     ];
 

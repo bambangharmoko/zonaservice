@@ -72,6 +72,10 @@ const app = new Elysia()
       set.status = 400;
       return { data: null, error: { message: "Parameter request tidak valid", code: "VALIDATION_ERROR", status: 400 } };
     }
+    if (code === "PARSE") {
+      set.status = 400;
+      return { data: null, error: { message: "Format payload request tidak valid", code: "INVALID_BODY", status: 400 } };
+    }
     console.error("[API] Unhandled error:", error);
     set.status = 500;
     return { data: null, error: { message: error?.message || "Internal server error", code: "INTERNAL_ERROR", status: 500 } };

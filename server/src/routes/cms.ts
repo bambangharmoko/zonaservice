@@ -7,6 +7,7 @@ import { getAuthUser, hasAnyRole, isApprovedStaff, type AuthUser } from "../auth
 import { config } from "../config";
 import { sql, type Db } from "../db";
 import { detectImageFormat, mimeForImageFormat } from "../imageValidation";
+import { readMultipartFields } from "../multipart";
 import {
   estimateReadingMinutes,
   isValidUuid,
@@ -1082,20 +1083,18 @@ export const cmsRoutes = new Elysia({ prefix: "/api/v1/cms" })
   )
   .post(
     "/admin/media",
-    async ({ request, set }: any) => {
+    async ({ body, request, set }: any) => {
       const auth = await requireCmsEditor(request, set);
       if (!auth.user) return auth.error;
       const user = auth.user;
 
-      let form: FormData;
-      try {
-        form = await request.formData();
-      } catch {
+      const form = await readMultipartFields(request, body);
+      if (!form) {
         return errorResponse(set, 400, "UPLOAD_ERROR", "Format request harus multipart/form-data");
       }
 
-      const file = form.get("file");
-      if (!(file instanceof File)) {
+      const file = form.getFile("file");
+      if (!file) {
         return errorResponse(set, 400, "UPLOAD_ERROR", "File gambar wajib dikirim");
       }
       if (file.size === 0) {
@@ -1113,7 +1112,7 @@ export const cmsRoutes = new Elysia({ prefix: "/api/v1/cms" })
       const ext = format;
       const mime = mimeForImageFormat(format);
 
-      const folder = sanitizeFolderName(String(form.get("folder") || "general"));
+      const folder = sanitizeFolderName(form.getString("folder") || "general");
       const mediaId = randomUUID();
       const baseDir = path.join(config.uploadDir, "cms-media", folder);
       await mkdir(baseDir, { recursive: true });
@@ -1127,8 +1126,8 @@ export const cmsRoutes = new Elysia({ prefix: "/api/v1/cms" })
         const storagePath = `/uploads/cms-media/${folder}/${mainFilename}`;
 
         let thumbPath: string | null = null;
-        const thumb = form.get("thumb");
-        if (thumb instanceof File && thumb.size > 0 && thumb.size <= MAX_UPLOAD_BYTES) {
+        const thumb = form.getFile("thumb");
+        if (thumb && thumb.size > 0 && thumb.size <= MAX_UPLOAD_BYTES) {
           const thumbBuf = Buffer.from(await thumb.arrayBuffer());
           const thumbFormat = detectImageFormat(thumbBuf);
           if (thumbFormat) {
@@ -1140,9 +1139,9 @@ export const cmsRoutes = new Elysia({ prefix: "/api/v1/cms" })
           }
         }
 
-        const altText = String(form.get("alt_text") || "").trim();
-        const width = Number.parseInt(String(form.get("width") || ""), 10) || null;
-        const height = Number.parseInt(String(form.get("height") || ""), 10) || null;
+        const altText = form.getString("alt_text").trim();
+        const width = Number.parseInt(form.getString("width"), 10) || null;
+        const height = Number.parseInt(form.getString("height"), 10) || null;
         const originalName = String(file.name || mainFilename).slice(0, 200);
 
         const [row] = await sql<any[]>`

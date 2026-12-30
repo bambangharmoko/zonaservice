@@ -6,6 +6,7 @@ import path from "node:path";
 import { config } from "../config";
 import { getAuthUser, isApprovedStaff } from "../auth";
 import { detectImageFormat, mimeForImageFormat } from "../imageValidation";
+import { readMultipartFields } from "../multipart";
 
 const ALLOWED_BUCKETS = new Set(["unit-photos", "ads-banners", "cms-media"]);
 const SAFE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
@@ -33,7 +34,7 @@ export async function ensureUploadDirs() {
 export const storageRoutes = new Elysia()
   .post(
     "/api/v1/storage/:bucket/*",
-    async ({ params, request, set }: any) => {
+    async ({ params, body, request, set }: any) => {
       const user = await getAuthUser(request);
       if (!isApprovedStaff(user)) {
         set.status = 403;
@@ -43,9 +44,11 @@ export const storageRoutes = new Elysia()
         const bucket = String(params.bucket || "");
         const rel = sanitizePath(String(params["*"] || ""));
         if (!rel) throw new Error("Path wajib diisi");
-        const form = await request.formData();
-        const file = form.get("file");
-        if (!(file instanceof File)) throw new Error("File wajib dikirim");
+        const form = await readMultipartFields(request, body);
+        if (!form) throw new Error("Format request harus multipart/form-data");
+        const file = form.getFile("file");
+        if (!file) throw new Error("File wajib dikirim");
+        if (file.size === 0) throw new Error("File gambar tidak boleh kosong");
         if (file.size > MAX_FILE_SIZE) throw new Error("Ukuran file maksimal 5MB");
         const ext = (rel.split(".").pop() || "").toLowerCase();
         if (!SAFE_EXTENSIONS.has(ext)) throw new Error(`Ekstensi file tidak diizinkan: ${ext}`);
